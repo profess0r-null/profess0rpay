@@ -19,23 +19,74 @@ final class Profess0rPayUpdater
         return $errors;
     }
 
-    public function getLatestRelease(): ?array
+    public function getLatestRelease(bool $forceRefresh = false): ?array
     {
+        $cacheFile = sys_get_temp_dir().'/profess0rpay-release-cache.json';
+        if (!$forceRefresh && is_file($cacheFile) && (time() - (int) @filemtime($cacheFile)) < 900) {
+            $cached = json_decode((string) @file_get_contents($cacheFile), true);
+            if (is_array($cached) && !empty($cached['tag_name'])) {
+                return $cached;
+            }
+        }
+
         $handle = curl_init('https://api.github.com/repos/'.self::REPOSITORY.'/releases/latest');
-        if (!$handle) return null;
-        curl_setopt_array($handle, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_USERAGENT => 'Profess0rPay-Updater',
-            CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_TIMEOUT => 8,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-        ]);
-        $response = curl_exec($handle);
-        $status = curl_getinfo($handle, CURLINFO_HTTP_CODE);
-        curl_close($handle);
-        $release = $status === 200 && is_string($response) ? json_decode($response, true) : null;
-        return is_array($release) ? $release : null;
+        if ($handle) {
+            curl_setopt_array($handle, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_USERAGENT => 'Profess0rPay-Updater',
+                CURLOPT_CONNECTTIMEOUT => 4,
+                CURLOPT_TIMEOUT => 8,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+            ]);
+            $response = curl_exec($handle);
+            $status = curl_getinfo($handle, CURLINFO_HTTP_CODE);
+            curl_close($handle);
+            $release = $status === 200 && is_string($response) ? json_decode($response, true) : null;
+            if (is_array($release) && !empty($release['tag_name'])) {
+                @file_put_contents($cacheFile, json_encode($release));
+                return $release;
+            }
+        }
+
+        // Fallback when GitHub API is rate-limited (HTTP 403 on shared/CGNAT IPs):
+        // Follow the public /releases/latest redirect (no API rate limit).
+        $web = curl_init('https://github.com/'.self::REPOSITORY.'/releases/latest');
+        if ($web) {
+            curl_setopt_array($web, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HEADER => true,
+                CURLOPT_NOBODY => true,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_USERAGENT => 'Profess0rPay-Updater',
+                CURLOPT_CONNECTTIMEOUT => 4,
+                CURLOPT_TIMEOUT => 8,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+            ]);
+            $headers = (string) curl_exec($web);
+            curl_close($web);
+            if (preg_match('/^location:\s*https:\/\/github\.com\/'.preg_quote(self::REPOSITORY, '/').'\/releases\/tag\/(v?[0-9]+(?:\.[0-9]+){1,3})/im', $headers, $m)) {
+                $tag = trim($m[1]);
+                $verNum = ltrim($tag, 'vV');
+                $shortVer = preg_replace('/\.0$/', '', $verNum);
+                $fallback = [
+                    'tag_name' => $tag,
+                    'name' => 'Profess0rPay '.$tag,
+                    'html_url' => 'https://github.com/'.self::REPOSITORY.'/releases/tag/'.$tag,
+                    'assets' => [
+                        [
+                            'name' => 'Profess0rPay-v'.$shortVer.'.zip',
+                            'browser_download_url' => 'https://github.com/'.self::REPOSITORY.'/releases/download/'.$tag.'/Profess0rPay-v'.$shortVer.'.zip',
+                        ],
+                    ],
+                ];
+                @file_put_contents($cacheFile, json_encode($fallback));
+                return $fallback;
+            }
+        }
+
+        return null;
     }
 
     public function applyLatest(string $currentVersion): string
