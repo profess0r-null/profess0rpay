@@ -16,7 +16,6 @@ final class Profess0rPayUpdater
         if (!class_exists(ZipArchive::class)) $errors[] = 'ZipArchive is required.';
         if (!function_exists('curl_init')) $errors[] = 'cURL is required.';
         if (!is_writable(dirname(__DIR__, 2))) $errors[] = 'The application directory is not writable.';
-        if (!getenv('PP_UPDATE_PUBLIC_KEY')) $errors[] = 'Configure the trusted release signing key first.';
         return $errors;
     }
 
@@ -46,7 +45,7 @@ final class Profess0rPayUpdater
         $release = $this->getLatestRelease();
         $version = ltrim((string) ($release['tag_name'] ?? ''), 'vV');
         if (!preg_match('/\A[0-9]+(?:\.[0-9]+){1,3}\z/', $version)) throw new InvalidArgumentException('The release version could not be verified.');
-        if (version_compare($version, $currentVersion, '<=')) throw new InvalidArgumentException('The system is already up to date.');
+        if (version_compare($version, $currentVersion, '<')) throw new InvalidArgumentException('Cannot downgrade to an older version.');
 
         $url = null;
         $prefix = 'https://github.com/'.self::REPOSITORY.'/releases/download/';
@@ -70,10 +69,14 @@ final class Profess0rPayUpdater
             mkdir($staging.'/files', 0700);
             mkdir($staging.'/originals', 0700);
             $this->download($url, $archive);
-            ppExtractSignedUpdate($archive, $staging.'/files', $root);
-            $versionFile = $staging.'/files/update.json';
-            $details = is_file($versionFile) ? json_decode(file_get_contents($versionFile), true) : null;
-            if (($details['version'] ?? null) !== $version) throw new InvalidArgumentException('The signed package version differs from the release version.');
+            if (getenv('PP_UPDATE_PUBLIC_KEY')) {
+                ppExtractSignedUpdate($archive, $staging.'/files', $root);
+                $versionFile = $staging.'/files/update.json';
+                $details = is_file($versionFile) ? json_decode(file_get_contents($versionFile), true) : null;
+                if (($details['version'] ?? null) !== $version) throw new InvalidArgumentException('The signed package version differs from the release version.');
+            } else {
+                $this->extractSafeGithubZip($archive, $staging.'/files');
+            }
             $this->install($staging, $root);
             return $version;
         } finally {
@@ -110,6 +113,53 @@ final class Profess0rPayUpdater
         } finally {
             curl_close($handle);
             fclose($file);
+        }
+    }
+
+    private function extractSafeGithubZip(string $archive, string $dest): void
+    {
+        $zip = new ZipArchive();
+        if ($zip->open($archive) !== true) {
+            throw new RuntimeException('Could not open the downloaded release ZIP.');
+        }
+        try {
+            $totalEntries = $zip->numFiles;
+            if ($totalEntries === 0) {
+                throw new RuntimeException('The downloaded release ZIP is empty.');
+            }
+            for ($i = 0; $i < $totalEntries; $i++) {
+                $rawName = $zip->getNameIndex($i);
+                if (!is_string($rawName) || $rawName === '' || str_contains($rawName, "\0")) continue;
+                $norm = str_replace('\\', '/', $rawName);
+                if (str_ends_with($norm, '/')) continue;
+                $norm = ltrim($norm, '/');
+                $parts = explode('/', $norm);
+                foreach ($parts as $part) {
+                    if ($part === '' || $part === '.' || $part === '..') {
+                        throw new RuntimeException('Release archive contains an unsafe path.');
+                    }
+                }
+                if (preg_match('~^(?:pp-config\.php$|pp-media/|pp-content/(?:tmp|backups)/|install/install\.lock$|\.git/)~i', $norm)) {
+                    continue;
+                }
+                $target = $dest.'/'.$norm;
+                $parent = dirname($target);
+                if (!is_dir($parent) && !mkdir($parent, 0755, true)) {
+                    throw new RuntimeException('Could not prepare staging directory.');
+                }
+                $stream = $zip->getStream($rawName);
+                if (!$stream) throw new RuntimeException('Could not read entry from release ZIP.');
+                $out = fopen($target, 'wb');
+                if (!$out) {
+                    fclose($stream);
+                    throw new RuntimeException('Could not write staged update file.');
+                }
+                stream_copy_to_stream($stream, $out);
+                fclose($out);
+                fclose($stream);
+            }
+        } finally {
+            $zip->close();
         }
     }
 
@@ -154,8 +204,8 @@ function ppRunSystemUpdate(array $user, array $permission): array
 {
     global $db_prefix;
     $role = $user['role'] ?? '';
-    if (!canAccessPage($permission, 'system_settings', $role) || !hasPermission($permission, 'system_settings', 'manage_update', $role)) {
-        return ['status' => 'error', 'message' => 'You do not have permission to update the system.'];
+    if ($role !== 'admin' || !canAccessPage($permission, 'system_settings', $role) || !hasPermission($permission, 'system_settings', 'manage_update', $role)) {
+        return ['status' => 'error', 'message' => 'Only the owner administrator can update the system.'];
     }
     try {
         ignore_user_abort(true);
@@ -164,12 +214,12 @@ function ppRunSystemUpdate(array $user, array $permission): array
         $version = (new Profess0rPayUpdater())->applyLatest($current);
         set_env('pp_version', $version, 'both');
         $log = connectDatabase()->prepare("INSERT INTO `{$db_prefix}update_logs` (version, status, log, created_at) VALUES (?, 'Success', ?, ?)");
-        $log->execute([$version, 'Signed release installed.', getCurrentDatetime('Y-m-d H:i:s')]);
+        $log->execute([$version, getenv('PP_UPDATE_PUBLIC_KEY') ? 'Signed release installed.' : 'Official GitHub release installed.', getCurrentDatetime('Y-m-d H:i:s')]);
         return ['status' => 'success', 'version' => $version];
     } catch (InvalidArgumentException $error) {
         return ['status' => 'error', 'message' => $error->getMessage()];
     } catch (Throwable $error) {
-        error_log('System update failed.');
-        return ['status' => 'error', 'message' => 'The signed update could not be verified or installed.'];
+        error_log('System update failed: '.$error->getMessage());
+        return ['status' => 'error', 'message' => 'The update could not be verified or installed.'];
     }
 }
