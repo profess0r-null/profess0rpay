@@ -70,9 +70,14 @@ final class Profess0rPayUpdater
                 $tag = trim($m[1]);
                 $verNum = ltrim($tag, 'vV');
                 $shortVer = preg_replace('/\.0$/', '', $verNum);
+                $localNotesPath = dirname(__DIR__, 2).'/docs/RELEASE_NOTES_'.$tag.'.md';
+                $fallbackBody = is_file($localNotesPath)
+                    ? trim((string) @file_get_contents($localNotesPath))
+                    : 'Official GitHub release '.$tag.'. View full release notes at https://github.com/'.self::REPOSITORY.'/releases/tag/'.$tag;
                 $fallback = [
                     'tag_name' => $tag,
                     'name' => 'Profess0rPay '.$tag,
+                    'body' => $fallbackBody,
                     'html_url' => 'https://github.com/'.self::REPOSITORY.'/releases/tag/'.$tag,
                     'assets' => [
                         [
