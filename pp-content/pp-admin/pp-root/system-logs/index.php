@@ -16,6 +16,17 @@ try {
     if (!$logsDatabase) {
         throw new RuntimeException('Log database unavailable');
     }
+    $logsDatabase->exec("CREATE TABLE IF NOT EXISTS `{$db_prefix}system_logs` (
+        `id` int(11) NOT NULL AUTO_INCREMENT,
+        `error_level` varchar(50) DEFAULT NULL,
+        `message` text DEFAULT NULL,
+        `file_name` varchar(255) DEFAULT NULL,
+        `line_number` int(11) DEFAULT NULL,
+        `url` text DEFAULT NULL,
+        `ip_address` varchar(100) DEFAULT NULL,
+        `created_at` datetime DEFAULT NULL,
+        PRIMARY KEY (`id`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $logsQuery = $logsDatabase->query("SELECT id, error_level, message, file_name, line_number, url, ip_address, created_at
         FROM {$db_prefix}system_logs ORDER BY id DESC LIMIT 500");
     if (!$logsQuery) {

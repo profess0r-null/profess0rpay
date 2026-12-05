@@ -8609,85 +8609,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if ($action == "process-system-update") {
                 if ($global_user_login == true) {
-                    $step = escape_string($_POST['step'] ?? '');
-                    
                     while (ob_get_level() > 0) ob_end_clean();
                     header('Content-Type: application/json');
-                    
-                    require_once __DIR__ . '/class-updater.php';
-                    $updater = new Profess0rPayUpdater();
-                    
-                    try {
-                        if ($step == '1') {
-                            
-                            $release = $updater->getLatestRelease();
-                            if (!$release || isset($release['message'])) throw new \Exception("Could not fetch release from GitHub.");
-                            
-                            $zipUrl = '';
-                            foreach ($release['assets'] as $asset) {
-                                if (substr($asset['name'], -4) === '.zip' && $asset['name'] !== 'update.json') {
-                                    $zipUrl = $asset['browser_download_url'];
-                                    break;
-                                }
-                            }
-                            if (!$zipUrl) throw new \Exception("No update.zip found.");
-                            
-                            $updater->lock(); 
-                            $updater->stepDownload($zipUrl);
-                            
-                            echo json_encode(['status' => 'success']);
-                        } 
-                        elseif ($step == '2') {
-                            $updater->stepExtract();
-                            echo json_encode(['status' => 'success']);
-                        }
-                        elseif ($step == '3') {
-                            $updater->stepInstall();
-                            
-                            
-                            $targetVersion = escape_string($_POST['target_version'] ?? '');
-                            if ($targetVersion) {
-                                $pdo = connectDatabase();
-                                $stmt = $pdo->prepare("SELECT COUNT(*) FROM `{$db_prefix}env` WHERE `option_name` = 'pp_version'");
-                                $stmt->execute();
-                                if($stmt->fetchColumn() > 0) {
-                                    $pdo->prepare("UPDATE `{$db_prefix}env` SET `value` = ? WHERE `option_name` = 'pp_version'")->execute([$targetVersion]);
-                                } else {
-                                    $pdo->prepare("INSERT INTO `{$db_prefix}env` (`brand_id`, `option_name`, `value`, `created_date`) VALUES ('both', 'pp_version', ?, ?)")->execute([$targetVersion, date('Y-m-d H:i:s')]);
-                                }
-                            }
-                            echo json_encode(['status' => 'success']);
-                        }
-                        elseif ($step == '4') {
-                            $updater->stepCleanup();
-                            
-                            $targetVersion = escape_string($_POST['target_version'] ?? '');
-                            if ($targetVersion) {
-                                $pdo = connectDatabase();
-                                $pdo->prepare("INSERT INTO `{$db_prefix}update_logs` (`version`, `status`, `log`, `created_at`) VALUES (?, 'Success', 'System successfully updated to latest version.', ?)")->execute([$targetVersion, getCurrentDatetime('Y-m-d H:i:s')]);
-                            }
-                            
-                            echo json_encode(['status' => 'success']);
-                        }
-                        else {
-                            throw new \Exception("Invalid step.");
-                        }
-                        exit;
-                        
-                    } catch (\Throwable $e) {
-                        try { $updater->unlock(); } catch (\Throwable $ue) {}
-                        
-                        $targetVersion = escape_string($_POST['target_version'] ?? '');
-                        if ($targetVersion) {
-                            try {
-                                $pdo = connectDatabase();
-                                $pdo->prepare("INSERT INTO `{$db_prefix}update_logs` (`version`, `status`, `log`) VALUES (?, 'Failed', ?)")->execute([$targetVersion, substr($e->getMessage(), 0, 255)]);
-                            } catch (\Throwable $dbE) {}
-                        }
-                        
-                        echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+
+                    if (!empty($pp_demo_mode)) {
+                        echo json_encode(['status' => 'error', 'message' => 'This feature is disabled in the demo version.']);
                         exit;
                     }
+
+                    require_once __DIR__ . '/class-updater.php';
+                    $userRow = $global_user_response['response'][0] ?? [];
+                    $permData = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true) ?: [];
+                    echo json_encode(ppRunSystemUpdate($userRow, $permData));
+                    exit;
                 } else {
                     echo json_encode(['status' => 'error', 'message' => 'Unauthorized']);
                     exit;
