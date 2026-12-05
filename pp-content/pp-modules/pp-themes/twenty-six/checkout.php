@@ -19,10 +19,9 @@
     if(isset($_GET['cancel'])){
         pp_set_transaction_status($data['transaction']['ref'], 'canceled');
 
-        // Fetch gateway info for logo/color — use gateway_id from $data (now passed from index.php)
         global $db_prefix;
         $c_gateway_color = '#e2136e';
-        $c_gateway_logo  = pp_site_address().'assets/images/bkash.png'; // default to bKash logo as requested
+        $c_gateway_logo  = pp_site_address().'assets/images/bkash.png'; 
         $c_gateway_slug  = '';
         $c_gateway_id    = $data['transaction']['gateway_id'] ?? '';
         if(!empty($c_gateway_id)){
@@ -39,7 +38,6 @@
             }
         }
 
-        // Brand info
         $c_amount   = money_round($data['transaction']['amount'] ?? 0, 2);
         if(floor($c_amount) == $c_amount) $c_amount = number_format($c_amount, 0, '.', '');
         $c_currency = $data['transaction']['currency'] ?? 'BDT';
@@ -51,40 +49,39 @@
         $c_favicon = $data['brand']['favicon'] ?? '';
         $c_logo    = $c_gateway_logo ?: ($data['brand']['logo'] ?? '');
 
-        // Support info
         $c_support = [];
         if(isset($data['brand']['support']))
             $c_support = is_string($data['brand']['support']) ? json_decode($data['brand']['support'],true) : $data['brand']['support'];
         $c_wa = !empty($c_support['whatsapp']) ? preg_replace('/[^0-9]/','', $c_support['whatsapp']) : '';
 
-        // Determine redirect destination
         $return_url = trim($data['transaction']['raw_return_url'] ?? $data['transaction']['return_url'] ?? '');
         $has_return  = (!empty($return_url) && $return_url !== '--');
 
         if ($has_return) {
-            // eCommerce: redirect back to merchant with cancel status
+
             $redirect_to = addQueryParams($return_url, [
                 'pp_status'       => 'canceled',
                 'transaction_ref' => $c_invoice,
             ]);
         } else {
-            // Default/custom payment link: use brand's redirect_url setting
+
             $brand_redir = trim($data['brand']['redirect_url'] ?? '');
             if (!empty($brand_redir) && $brand_redir !== '--') {
                 $redirect_to = $brand_redir;
                 $has_return  = true;
             } else {
-                // If NO return_url and NO brand redirect_url, fallback to the brand's payment link page to generate a new invoice
+
                 $brand_slug = $data['brand']['slug'] ?? '';
                 $redirect_to = pp_site_address() . $brand_slug;
             }
-            // Always set true so the progress bar and redirect timer always work
+
             $has_return = true;
         }
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= htmlspecialchars($data['brand']['locale']['language'] ?? ($_SESSION['ui_language'] ?? 'en'), ENT_QUOTES, 'UTF-8') ?>" dir="<?= pp_lang_dir($data['brand']['locale']['language'] ?? null) ?>">
 <head>
+    <?php pp_browser_error_script('checkout'); ?>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <title>Invoice Canceled – <?php echo htmlspecialchars($c_shopName); ?></title>
@@ -94,7 +91,7 @@
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body {
             font-family: 'Inter', sans-serif;
-            background: #f3f4f6;
+            background: var(--pp-dark-soft, #f3f4f6);
             min-height: 100vh;
             display: flex;
             align-items: center;
@@ -102,14 +99,14 @@
             padding: 20px 16px;
         }
         .cancel-card {
-            background: #ffffff;
+            background: var(--pp-dark-surface, #ffffff);
             border-radius: 12px;
             width: 100%;
             max-width: 450px;
             box-shadow: 0 4px 15px rgba(0,0,0,0.05);
             padding: 40px 30px;
             text-align: center;
-            border: 1px solid #f3f4f6;
+            border: 1px solid var(--pp-dark-line, #f3f4f6);
         }
         .cancel-icon-wrapper {
             width: 80px;
@@ -123,7 +120,7 @@
             box-shadow: 0 0 0 8px rgba(239, 68, 68, 0.05);
             animation: gentle-zoom 2.5s ease-in-out infinite;
         }
-        
+
         @keyframes gentle-zoom {
             0% { transform: scale(1); }
             50% { transform: scale(1.08); }
@@ -149,32 +146,31 @@
         .cancel-title {
             font-size: 22px;
             font-weight: 700;
-            color: #1f2937;
+            color: var(--pp-dark-ink, #1f2937);
             margin-bottom: 10px;
             letter-spacing: -0.3px;
         }
         .cancel-desc {
             font-size: 14px;
-            color: #6b7280;
+            color: var(--pp-dark-muted, #6b7280);
             line-height: 1.5;
             margin-bottom: 30px;
             padding: 0 10px;
         }
-        
-        /* Redirect section */
+
         .redirect-section {
             margin-top: 10px;
         }
         .redirect-text {
             font-size: 11px;
-            color: #6b7280;
+            color: var(--pp-dark-muted, #6b7280);
             margin-bottom: 8px;
             font-weight: 500;
         }
         .progress-track {
             width: 100%;
-            height: 10px; /* Thicker progress bar */
-            background: #f3f4f6;
+            height: 10px; 
+            background: var(--pp-dark-soft, #f3f4f6);
             border-radius: 5px;
             overflow: hidden;
             position: relative;
@@ -187,6 +183,7 @@
             transition: width 1s linear;
         }
     </style>
+    <link rel="stylesheet" href="<?= htmlspecialchars(pp_site_address(), ENT_QUOTES, 'UTF-8') ?>assets/css/pp-dark-mode.css?v=1">
 </head>
 <body>
     <div class="cancel-card">
@@ -199,7 +196,7 @@
                 </svg>
             </div>
         </div>
-        
+
         <h2 class="cancel-title">Invoice Canceled</h2>
         <p class="cancel-desc">Your request to cancel the invoice has been processed successfully.</p>
 
@@ -229,12 +226,12 @@
         // Start from 100% and shrink down to 0%
         // Initially the width is 100% in CSS.
         // We calculate width dynamically: at 5s = 100%, 4s = 80%, etc.
-        
+
         zcTimer = setInterval(function() {
             zcLeft--;
             if (zcSecEl) zcSecEl.textContent = zcLeft;
             if (zcFill)  zcFill.style.width  = (zcLeft * 20) + '%';
-            
+
             if (zcLeft <= 0) { 
                 zcRedirect(); 
             }
@@ -247,12 +244,6 @@
         exit();
     }
 
-
-
-
-
-
-
     $pp_gateways_mfs = pp_gateways('mfs', $data);
     $pp_gateways_bank = pp_gateways('bank', $data);
     $pp_gateways_global = pp_gateways('global', $data);
@@ -260,10 +251,10 @@
     if ($data['transaction']['currency'] === 'USDT' || $data['transaction']['currency'] === 'USD') {
         $pp_gateways_mfs['status'] = false;
         $pp_gateways_bank['status'] = false;
-        
-        if ($pp_gateways_global['status'] === true && !empty($pp_gateways_global['gateway'])) {
+
+        if ($data['transaction']['currency'] === 'USDT' && $pp_gateways_global['status'] === true && !empty($pp_gateways_global['gateway'])) {
             $filtered_crypto = [];
-            $crypto_slugs = ['binance-personal', 'nowpayments', 'oxapay'];
+            $crypto_slugs = ['binance-personal', 'bybit-personal', 'nowpayments', 'oxapay'];
             foreach ($pp_gateways_global['gateway'] as $gw) {
                 if (in_array($gw['slug'], $crypto_slugs)) {
                     $filtered_crypto[] = $gw;
@@ -280,39 +271,80 @@
         global $db_prefix;
         $trxid = escape_string($_POST['trxid'] ?? '');
         $ref = $data['transaction']['ref'];
-        
+
         $columns = ['status', 'trx_id', 'updated_date'];
         $values = ['pending', $trxid, getCurrentDatetime('Y-m-d H:i:s')];
         $condition = "ref = '".$ref."'";
         updateData($db_prefix.'transaction', $columns, $values, $condition);
-        
+
         $final_return_url = pp_checkout_address(); 
         echo json_encode(['status' => 'pending', 'redirect' => $final_return_url]);
         exit;
     }
 
+    if (!function_exists('pp_gateway_corner_badge')) {
+        function pp_gateway_corner_badge($row) {
+            $fmt = function($n) {
+                $v = round((float)$n, 2);
+                return rtrim(rtrim(number_format($v, 2, '.', ''), '0'), '.');
+            };
+            $cur = strtoupper(trim((string)($row['currency'] ?? 'BDT')));
+            $sym = ($cur === 'BDT') ? '৳' : (($cur === 'USD' || $cur === 'USDT') ? '$' : ($cur . ' '));
+
+            $fixDisc = (float)($row['fixed_discount'] ?? 0);
+            $pctDisc = (float)($row['percentage_discount'] ?? 0);
+            $fixChg  = (float)($row['fixed_charge'] ?? 0);
+            $pctChg  = (float)($row['percentage_charge'] ?? 0);
+
+            $discParts = [];
+            if ($pctDisc > 0) $discParts[] = $fmt($pctDisc) . '%';
+            if ($fixDisc > 0) $discParts[] = $sym . $fmt($fixDisc);
+
+            $chgParts = [];
+            if ($pctChg > 0) $chgParts[] = $fmt($pctChg) . '%';
+            if ($fixChg > 0) $chgParts[] = $sym . $fmt($fixChg);
+
+            $badges = '';
+            if (!empty($discParts)) {
+                $badges .= '<span class="gw-corner-badge is-discount">-' . htmlspecialchars(implode(' ', $discParts), ENT_QUOTES, 'UTF-8') . '</span>';
+            }
+            if (!empty($chgParts)) {
+                $badges .= '<span class="gw-corner-badge is-fee">+' . htmlspecialchars(implode(' +', $chgParts), ENT_QUOTES, 'UTF-8') . '</span>';
+            }
+            return $badges !== '' ? '<div class="gw-corner-badges">' . $badges . '</div>' : '';
+        }
+    }
+
     if (!function_exists('pp_render_gateway_grid')) {
         function pp_render_gateway_grid($gateways, $checkout_addr, $site_addr, $type) {
             if (empty($gateways)) return;
-            
+
             $grouped = [];
             foreach ($gateways as $row) {
                 $logo = (isset($row['slug']) && strpos(strtolower($row['slug']), 'bkash') !== false) ? rtrim($site_addr, '/') . '/assets/images/bkash.png?v='.(file_exists(__DIR__.'/../../../../assets/images/bkash.png') ? filemtime(__DIR__.'/../../../../assets/images/bkash.png') : time()) : $row['logo'];
                 $grouped[$logo][] = $row;
             }
-            
+
             foreach ($grouped as $logo => $items) {
                 if (count($items) == 1) {
                     $row = $items[0];
+                    $badgeHtml = pp_gateway_corner_badge($row);
                     ?>
                     <div class="gateway-card" onclick="location.href='<?php echo $checkout_addr; ?>?gateway=<?php echo $row['gateway_id']; ?>'">
+                        <?php echo $badgeHtml; ?>
                         <img src="<?php echo $logo; ?>" alt="<?php echo htmlspecialchars($row['display'] ?? ''); ?>" class="gateway-logo">
                     </div>
                     <?php
                 } else {
                     $modal_id = 'modal-gateway-group-' . md5($logo . $type);
+                    $groupBadge = '';
+                    foreach ($items as $it) {
+                        $b = pp_gateway_corner_badge($it);
+                        if ($b !== '') { $groupBadge = $b; break; }
+                    }
                     ?>
                     <div class="gateway-card" data-bs-toggle="modal" data-bs-target="#<?php echo $modal_id; ?>">
+                        <?php echo $groupBadge; ?>
                         <img src="<?php echo $logo; ?>" alt="Gateway" class="gateway-logo">
                     </div>
                     <?php
@@ -322,13 +354,13 @@
 
         function pp_render_gateway_modals($gateways, $checkout_addr, $site_addr, $type) {
             if (empty($gateways)) return;
-            
+
             $grouped = [];
             foreach ($gateways as $row) {
                 $logo = (isset($row['slug']) && strpos(strtolower($row['slug']), 'bkash') !== false) ? rtrim($site_addr, '/') . '/assets/images/bkash.png?v='.(file_exists(__DIR__.'/../../../../assets/images/bkash.png') ? filemtime(__DIR__.'/../../../../assets/images/bkash.png') : time()) : $row['logo'];
                 $grouped[$logo][] = $row;
             }
-            
+
             foreach ($grouped as $logo => $items) {
                 if (count($items) > 1) {
                     $modal_id = 'modal-gateway-group-' . md5($logo . $type);
@@ -337,14 +369,14 @@
                         <div class="modal-dialog modal-dialog-centered" style="max-width: 384px;">
                             <div class="modal-content" style="border-radius: 16px; border: none; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);">
                                 <div class="modal-header" style="border-bottom: none; padding: 24px 24px 8px;">
-                                    <h5 class="modal-title fw-bold" style="color: #1f2937; font-size: 1.125rem;">Select Payment Method</h5>
+                                    <h5 class="modal-title fw-bold" style="color: var(--pp-dark-ink, #1f2937); font-size: 1.125rem;">Select Payment Method</h5>
                                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                 </div>
                                 <div class="modal-body" style="padding: 8px 24px 24px;">
-                                    <p class="text-muted mb-4" style="font-size: 0.875rem; color: #6b7280 !important; line-height: 1.5;">This merchant offers multiple options for this gateway. Please choose one to continue.</p>
+                                    <p class="text-muted mb-4" style="font-size: 0.875rem; color: var(--pp-dark-muted, #6b7280) !important; line-height: 1.5;">This merchant offers multiple options for this gateway. Please choose one to continue.</p>
                                     <?php foreach ($items as $item) { 
                                         $title = !empty($item['display']) ? $item['display'] : 'Payment Method';
-                                        // Custom logic to clean up slug for subtitle
+
                                         $subtitle = '';
                                         if (!empty($item['slug'])) {
                                             $parts = explode('-', $item['slug']);
@@ -372,8 +404,9 @@
 ?>
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= htmlspecialchars($data['brand']['locale']['language'] ?? ($_SESSION['ui_language'] ?? 'en'), ENT_QUOTES, 'UTF-8') ?>" dir="<?= pp_lang_dir($data['brand']['locale']['language'] ?? null) ?>">
 <head>
+    <?php pp_browser_error_script('checkout'); ?>
     <meta charset="utf-8">
     <meta name="author" content="Softnio">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
@@ -386,12 +419,12 @@
 
     <style>
         :root {
-            --zini-blue: #0284c7; /* Tailwind sky-600 */
-            --zini-blue-light: #e0f2fe; /* Tailwind sky-100 */
-            --zini-blue-border: #bae6fd; /* Tailwind sky-200 */
-            --zini-bg: #f0f9ff; /* Tailwind sky-50 */
-            --zini-text-main: #1e293b; /* slate-800 */
-            --zini-text-muted: #64748b; /* slate-500 */
+            --zini-blue: #0284c7; 
+            --zini-blue-light: var(--pp-dark-blue-bg, #e0f2fe); 
+            --zini-blue-border: var(--pp-dark-blue-line, #bae6fd); 
+            --zini-bg: var(--pp-dark-page, #f0f9ff); 
+            --zini-text-main: var(--pp-dark-ink, #1e293b); 
+            --zini-text-muted: var(--pp-dark-muted, #64748b); 
         }
 
         body {
@@ -415,31 +448,29 @@
             background: var(--zini-bg);
         }
 
-        /* Desktop Card Style */
         @media (min-width: 640px) {
             body {
                 align-items: center;
                 padding: 20px;
             }
             .container {
-                max-width: 672px; /* sm:max-w-2xl */
+                max-width: 672px; 
                 min-height: auto;
-                background: rgba(255, 255, 255, 0.4);
+                background: var(--pp-dark-soft, rgba(255, 255, 255, 0.4));
                 backdrop-filter: blur(12px);
                 border-radius: 24px;
                 box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-                border: 1px solid rgba(255,255,255,0.6);
+                border: 1px solid var(--pp-dark-line, rgba(255,255,255,0.6));
             }
         }
 
-        /* Top Bar */
         .checkout-header-bar {
             display: flex;
             align-items: center;
             justify-content: space-between;
             margin: 8px;
             padding: 8px;
-            background: rgba(255, 255, 255, 0.65);
+            background: var(--pp-dark-soft, rgba(255, 255, 255, 0.65));
             backdrop-filter: blur(8px);
             border: 1px solid #e0f2fe;
             border-radius: 12px;
@@ -459,14 +490,13 @@
             align-items: center;
             justify-content: center;
             cursor: pointer;
-            color: #475569;
+            color: var(--pp-dark-muted, #475569);
             border-radius: 8px;
             transition: all 0.2s;
         }
-        .header-icon-btn:hover { background: rgba(0,0,0,0.05); }
+        .header-icon-btn:hover { background: var(--pp-dark-hover, rgba(0,0,0,0.05)); }
         .header-icon-btn svg { width: 28px; height: 28px; stroke-width: 2.5px; }
 
-        /* Brand Row (Avatar + Name) */
         .brand-row {
             display: flex;
             align-items: center;
@@ -480,7 +510,7 @@
             height: 72px;
             object-fit: cover;
             border-radius: 50% !important;
-            border: 2px solid #fff;
+            border: 2px solid var(--pp-dark-line, #fff);
             box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
             flex-shrink: 0;
         }
@@ -504,7 +534,7 @@
         }
         @media (max-width: 639px) {
             .company-name {
-                font-size: 1.1rem;
+                font-size: 1.22rem;
             }
         }
 
@@ -522,18 +552,17 @@
         }
         @media (max-width: 639px) {
             .view-details {
-                font-size: 0.65rem;
-                padding: 2px 8px;
+                font-size: 0.78rem;
+                padding: 4px 12px;
             }
         }
-        .view-details:hover { background: #dbeafe; }
+        .view-details:hover { background: var(--pp-dark-blue-bg, #dbeafe); }
 
-        /* Support Icons */
         .support-row {
             display: flex;
             justify-content: center;
-            gap: 8px;
-            margin-top: 8px;
+            gap: 10px;
+            margin-top: 12px;
         }
         @media (min-width: 640px) {
             .support-row {
@@ -549,18 +578,18 @@
             align-items: center;
             justify-content: center;
             border-radius: 18px;
-            background: #fff;
+            background: var(--pp-dark-surface, #fff);
             cursor: pointer;
-            color: #4285f4;
+            color: var(--pp-dark-blue, #4285f4);
             transition: all 0.2s;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
             border: 2.5px solid #bfdbfe;
         }
         @media (max-width: 639px) {
             .support-icon {
-                width: 40px;
-                height: 40px;
-                border-radius: 12px;
+                width: 42px;
+                height: 42px;
+                border-radius: 13px;
             }
         }
         @media (min-width: 640px) {
@@ -573,7 +602,7 @@
         .support-icon:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08); }
         .support-icon.whatsapp { 
             color: #25d366; 
-            border-color: #bbf7d0; 
+            border-color: var(--pp-dark-green-line, #bbf7d0); 
         }
         .support-icon svg { width: 30px; height: 30px; }
         .support-icon.headphone svg { width: 27px; height: 27px; }
@@ -586,48 +615,48 @@
             .support-icon.headphone svg { width: 29px; height: 29px; }
         }
 
-        /* Tabs */
         .tabs-container {
             display: flex;
-            gap: 8px;
-            margin: 24px 24px 16px;
+            gap: 10px;
+            margin: 20px 18px 14px;
             overflow-x: auto;
-            scrollbar-width: none; /* Firefox */
+            scrollbar-width: none; 
         }
-        .tabs-container::-webkit-scrollbar { display: none; } /* Chrome */
+        .tabs-container::-webkit-scrollbar { display: none; } 
         @media (min-width: 640px) {
             .tabs-container {
                 justify-content: center;
-                gap: 16px;
+                gap: 14px;
                 margin: 24px 32px 16px;
+                overflow: visible;
             }
         }
 
         .btn-tab {
             flex: 1;
             min-width: 0;
-            padding: 10px 4px;
-            background: #fff;
+            padding: 11px 8px;
+            background: var(--pp-dark-surface, #fff);
             color: var(--zini-text-muted);
-            font-weight: 500;
-            font-size: 13px;
-            border-radius: 8px !important; /* Force all corners to be rounded */
-            margin: 0 !important; /* Prevent global CSS margin interference */
+            font-weight: 600;
+            font-size: 13.5px;
+            border-radius: 10px !important; 
+            margin: 0 !important; 
             text-align: center;
             cursor: pointer;
-            border: 1px solid #e2e8f0;
+            border: 1px solid var(--pp-dark-line, #e2e8f0);
             box-shadow: 0 2px 4px rgba(0,0,0,0.02);
             transition: all 0.2s;
-            white-space: nowrap; /* Prevent text from wrapping to two lines */
+            white-space: nowrap; 
             line-height: 1.3;
             overflow: hidden;
             text-overflow: ellipsis;
         }
         @media (min-width: 640px) {
             .btn-tab {
-                flex: none;
-                width: 186px; /* Slightly reduced to guarantee fit */
-                font-size: 16px;
+                flex: 1 1 0;
+                max-width: 182px;
+                font-size: 15.5px;
                 padding: 10px 12px;
             }
         }
@@ -638,17 +667,16 @@
             box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
         }
 
-        /* Gateways Grid */
         .gateways-grid {
             display: grid;
             grid-template-columns: repeat(2, 1fr);
             gap: 12px;
-            padding: 0 24px 112px; /* Space for bottom button on mobile */
+            padding: 0 18px 112px; 
         }
         @media (min-width: 640px) {
             .gateways-grid {
                 display: grid;
-                grid-template-columns: repeat(3, 1fr); /* 3 columns strictly */
+                grid-template-columns: repeat(3, 1fr); 
                 gap: 16px;
                 padding: 0 32px;
                 margin-top: 32px;
@@ -656,24 +684,26 @@
         }
 
         .gateway-card {
-            background: #fff;
-            border: 1px solid #f1f5f9;
+            position: relative;
+            overflow: hidden;
+            background: var(--pp-dark-surface, #fff);
+            border: 1px solid var(--pp-dark-line, #f1f5f9);
             border-radius: 14px;
-            padding: 8px;
+            padding: 10px 12px;
             display: flex;
             align-items: center;
             justify-content: center;
             cursor: pointer;
-            height: 60px;
+            height: 70px;
             box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
             transition: all 0.2s;
             width: 100%;
         }
         @media (max-width: 639px) {
             .gateway-card {
-                height: 60px;
-                border-radius: 10px;
-                padding: 6px;
+                height: 70px;
+                border-radius: 12px;
+                padding: 10px 12px;
             }
         }
         @media (min-width: 640px) {
@@ -687,6 +717,42 @@
             border-color: #e0f2fe;
             transform: translateY(-2px);
         }
+        .gw-corner-badges {
+            position: absolute;
+            top: 0;
+            right: 0;
+            z-index: 2;
+            display: inline-flex;
+            align-items: center;
+            overflow: hidden;
+            border-radius: 0 13px 0 10px;
+            pointer-events: none;
+        }
+        .gw-corner-badge {
+            padding: 3px 8px;
+            font-family: 'Inter', 'Anek Bangla', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1.25;
+            letter-spacing: 0.01em;
+            white-space: nowrap;
+        }
+        .gw-corner-badge.is-discount {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: #ffffff;
+            box-shadow: 0 2px 6px rgba(16, 185, 129, 0.28);
+        }
+        .gw-corner-badge.is-fee {
+            background: #fff7ed;
+            color: #c2410c;
+            border-left: 1px solid #fed7aa;
+            border-bottom: 1px solid #fed7aa;
+        }
+        [data-bs-theme="dark"] .gw-corner-badge.is-fee {
+            background: rgba(234, 88, 12, 0.22);
+            color: #fdba74;
+            border-color: rgba(251, 146, 60, 0.35);
+        }
         .gateway-logo {
             max-width: 90%;
             max-height: 56px;
@@ -694,12 +760,11 @@
         }
         @media (max-width: 639px) {
             .gateway-logo {
-                max-height: 48px;
-                max-width: 90%;
+                max-height: 46px;
+                max-width: 86%;
             }
         }
 
-        /* Bottom Pay Button */
         .pay-btn-wrapper {
             position: fixed;
             bottom: 0;
@@ -707,28 +772,28 @@
             right: 0;
             padding: 16px;
             z-index: 20;
-            /* Background gradient to fade out list behind it */
+
             background: linear-gradient(to top, var(--zini-bg) 70%, transparent);
             max-width: 100%;
             margin: 0 auto;
         }
-        
+
         @media (min-width: 640px) {
             .pay-btn-wrapper {
                 position: static;
                 background: none;
                 padding: 0;
-                margin: 32px 32px 24px; /* Align horizontal margin to 32px like the grid and tabs */
+                margin: 32px 32px 24px; 
             }
         }
 
         .pay-btn-bottom {
             background: var(--zini-blue-light);
-            color: #0369a1; /* text-sky-700 */
+            color: var(--pp-dark-blue, #0369a1); 
             font-weight: 700;
-            font-size: 18px; /* text-lg */
-            padding: 14px 0; /* py-3.5 */
-            border-radius: 12px; /* rounded-xl */
+            font-size: 18px; 
+            padding: 14px 0; 
+            border-radius: 12px; 
             text-align: center;
             width: 100%;
             border: none;
@@ -738,11 +803,10 @@
             display: block;
         }
         .pay-btn-bottom:hover {
-            background: #bae6fd;
+            background: var(--pp-dark-blue-bg, #bae6fd);
             transform: translateY(-1px);
         }
 
-        /* Modals & Utils */
         .invoice-detail-row {
             display: flex;
             justify-content: space-between;
@@ -753,9 +817,9 @@
             margin-bottom: 10px;
             font-size: 0.82rem;
         }
-        .invoice-detail-row .label { color: #64748b; font-weight: 600; text-transform: uppercase; font-size: 0.72rem; }
-        .invoice-detail-row .value { font-weight: 700; color: #1e293b; }
-        .invoice-detail-row.amount-row { background: #dbeafe; margin-top: 4px; }
+        .invoice-detail-row .label { color: var(--pp-dark-muted, #64748b); font-weight: 600; text-transform: uppercase; font-size: 0.72rem; }
+        .invoice-detail-row .value { font-weight: 700; color: var(--pp-dark-ink, #1e293b); }
+        .invoice-detail-row.amount-row { background: var(--pp-dark-blue-bg, #dbeafe); margin-top: 4px; }
         .modal-invoice .modal-content { border-radius: 16px; border: none; }
         .modal-invoice .modal-header { border-bottom: none; padding: 20px 20px 8px; }
         .modal-invoice .modal-body { padding: 8px 20px 20px; }
@@ -763,24 +827,56 @@
             width: 100%; background: var(--zini-blue); color: #fff; border: none; border-radius: 10px;
             padding: 13px; font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
         }
-        .modal-support .modal-content { border-radius: 12px; border: none; }
-        .modal-support .modal-header { border-bottom: none; padding-bottom: 0; }
-        .modal-support .modal-body { padding-top: 10px; }
+        .modal-support .modal-dialog { max-width: 400px; margin: 16px auto; }
+        .modal-support .modal-content { border-radius: 22px; border: 1px solid var(--pp-dark-line, #e2e8f0); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16); overflow: hidden; }
+        .modal-support .modal-header { border-bottom: 1px solid var(--pp-dark-line, #f1f5f9); padding: 18px 22px 14px; }
+        .modal-support .modal-title { font-size: 16px; font-weight: 700; color: var(--pp-dark-ink, #0f172a); }
+        .modal-support .modal-body { padding: 16px 22px 22px; }
         .support-card {
-            border-radius: 8px; padding: 15px; margin-bottom: 10px; display: flex; align-items: center; gap: 15px;
-            cursor: pointer; text-decoration: none; transition: all 0.2s;
+            border-radius: 14px; padding: 13px 15px; margin-bottom: 10px; display: flex; align-items: center; gap: 13px;
+            cursor: pointer; text-decoration: none; transition: all 0.18s ease;
+            border: 1px solid var(--pp-dark-line, #e2e8f0); background: var(--pp-dark-soft, #f8fafc);
+        }
+        .support-card:hover { transform: translateY(-1px); text-decoration: none; box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06); }
+        .support-card .icon-wrapper {
+            width: 40px; height: 40px; border-radius: 11px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+        }
+        .support-card.whatsapp { background: #f0fdf4; border-color: #bbf7d0; }
+        .support-card.whatsapp .icon-wrapper { background: #22c55e; color: #ffffff; }
+        .support-card.telegram { background: #f0f9ff; border-color: #bae6fd; }
+        .support-card.telegram .icon-wrapper { background: #0ea5e9; color: #ffffff; }
+        .support-card.email { background: #eff6ff; border-color: #bfdbfe; }
+        .support-card.email .icon-wrapper { background: #2563eb; color: #ffffff; }
+        .support-card .info { flex: 1; min-width: 0; }
+        .support-card .info p { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--pp-dark-ink, #0f172a); line-height: 1.25; }
+        .support-card .info span { display: block; font-size: 12px; color: var(--pp-dark-muted, #64748b); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .support-card .support-chevron { color: var(--pp-dark-muted, #94a3b8); flex-shrink: 0; }
+        .support-inv-box {
+            margin-top: 14px; padding: 10px 12px; border-radius: 12px;
+            background: var(--pp-dark-soft, #f8fafc); border: 1px solid var(--pp-dark-line, #e2e8f0);
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        }
+        .support-inv-meta { min-width: 0; }
+        .support-inv-meta small { display: block; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pp-dark-muted, #94a3b8); }
+        .support-inv-meta strong { display: block; font-size: 12px; font-family: ui-monospace, SFMono-Regular, monospace; color: var(--pp-dark-ink, #0f172a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .support-inv-copy {
+            border: 1px solid var(--pp-dark-line, #e2e8f0); background: var(--pp-dark-surface, #ffffff);
+            color: var(--pp-dark-ink, #334155); border-radius: 8px; height: 30px; padding: 0 9px;
+            display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+        }
+        .support-inv-copy:hover { border-color: #2563eb; color: #2563eb; }
         }
         .support-card:hover { transform: translateY(-2px); }
-        .support-card.whatsapp { background: #e8f5e9; color: #2e7d32; }
-        .support-card.telegram { background: #e3f2fd; color: #1565c0; }
-        .support-card.email { background: #fff3e0; color: #e65100; }
-        .support-card .icon-wrapper { background: white; border-radius: 50%; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; }
+        .support-card.whatsapp { background: var(--pp-dark-green-bg, #e8f5e9); color: var(--pp-dark-green, #2e7d32); }
+        .support-card.telegram { background: var(--pp-dark-blue-bg, #e3f2fd); color: var(--pp-dark-blue, #1565c0); }
+        .support-card.email { background: var(--pp-dark-amber-bg, #fff3e0); color: var(--pp-dark-amber, #e65100); }
+        .support-card .icon-wrapper { background: var(--pp-dark-surface, white); border-radius: 50%; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; }
         .support-card .info p { margin: 0; font-size: 0.95rem; font-weight: 600; }
         .support-card .info span { font-size: 0.8rem; opacity: 0.8; }
-        
+
         .gateway-option-card {
-            background: #ffffff;
-            border: 1px solid #e5e7eb;
+            background: var(--pp-dark-surface, #ffffff);
+            border: 1px solid var(--pp-dark-line, #e5e7eb);
             border-radius: 12px;
             padding: 0 16px;
             display: flex;
@@ -793,8 +889,8 @@
             height: 71px;
         }
         .gateway-option-card:hover {
-            background: #f9fafb;
-            border-color: #d1d5db;
+            background: var(--pp-dark-soft, #f9fafb);
+            border-color: var(--pp-dark-line-strong, #d1d5db);
         }
         .gateway-option-card img {
             max-width: 65px;
@@ -807,23 +903,119 @@
         }
         .gateway-option-card .title {
             font-weight: 600;
-            color: #1f2937;
+            color: var(--pp-dark-ink, #1f2937);
             font-size: 0.95rem;
         }
         .gateway-option-card .subtitle {
             font-size: 0.8rem;
-            color: #6b7280;
+            color: var(--pp-dark-muted, #6b7280);
             text-transform: capitalize;
         }
 
         .footer-branding { display: none !important; }
+
+        .pp-header-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .pp-expiry-pill {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: #f1f5f9;
+            border: none;
+            color: #475569;
+            font-size: 0.85rem;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            transition: 0.3s;
+            user-select: none;
+            white-space: nowrap;
+        }
+        .pp-expiry-pill svg {
+            width: 14px;
+            height: 14px;
+            flex: none;
+            color: currentColor;
+        }
+        .pp-expiry-pill.is-warn {
+            background: #fef3c7;
+            color: #b45309;
+        }
+        .pp-expiry-pill.is-danger {
+            background: #fee2e2;
+            color: #dc2626;
+            animation: ppPulse 1.2s ease-in-out infinite;
+        }
+        @keyframes ppPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .65; }
+        }
+        #pp-expired-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, .55);
+            backdrop-filter: blur(4px);
+            z-index: 10000;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .pp-expired-card {
+            background: #ffffff;
+            border-radius: 16px;
+            width: 100%;
+            max-width: 400px;
+            padding: 32px 26px;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(15, 23, 42, .22);
+            font-family: 'Inter', 'Anek Bangla', sans-serif;
+        }
+        .pp-expired-icon {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            background: #fff1f2;
+            color: #dc2626;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 16px;
+        }
+        .pp-expired-card h3 {
+            margin: 0 0 8px;
+            font-size: 20px;
+            font-weight: 700;
+            color: #09090b;
+        }
+        .pp-expired-card p {
+            margin: 0 0 22px;
+            font-size: 14px;
+            color: #64748b;
+            line-height: 1.55;
+        }
+        .pp-expired-btn {
+            width: 100%;
+            height: 44px;
+            border: 0;
+            border-radius: 10px;
+            background: #2563eb;
+            color: #fff;
+            font-size: 14.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .pp-expired-btn:hover { background: #1d4ed8; }
     </style>
 
     <?php
         $seoTitle = trim($data['options']['seo_title'] ?? '');
         $seoDesc  = trim($data['options']['seo_description'] ?? '');
         $seoKey   = trim($data['options']['seo_keywords'] ?? '');
-        $analyticsCode = trim($data['options']['analytics_code'] ?? '');
 
         if ($seoTitle !== '' && $seoTitle !== '--') {
             echo '<title>' . htmlspecialchars($seoTitle) . '</title>' . PHP_EOL;
@@ -840,11 +1032,7 @@
             echo '<meta name="keywords" content="' . htmlspecialchars($seoKey) . '">' . PHP_EOL;
         }
 
-        if ($analyticsCode !== '' && $analyticsCode !== '--') {
-            echo $analyticsCode;
-        }
-
-        $bgStyle = 'background-color:#e8f2fa;';
+        $bgStyle = 'background-color:var(--pp-dark-blue-bg, #e8f2fa);';
         if (!empty($data['options']['enable_bg_image']) &&$data['options']['enable_bg_image'] === 'enabled' &&!empty($data['options']['background_image'])) {
             $bgImage = $data['options']['background_image'];
             $bgStyle = "
@@ -856,25 +1044,70 @@
             ";
         }
     ?>
+    <link rel="stylesheet" href="<?= htmlspecialchars(pp_site_address(), ENT_QUOTES, 'UTF-8') ?>assets/css/pp-dark-mode.css?v=1">
 </head>
 <body style="font-family: 'Anek Bangla', 'Inter', sans-serif;">
     <?php
         $support = is_array($data['brand']['support']) ? $data['brand']['support'] : json_decode($data['brand']['support'] ?? '[]', true);
         $wa_num = !empty($support['whatsapp']) ? preg_replace('/[^0-9]/', '', $support['whatsapp']) : '';
+
+        $pp_brand_id = $data['transaction']['brand_id'] ?? ($data['brand']['id'] ?? '');
+        $pp_expiry_min = intval(get_env('checkout_expiry_time', $pp_brand_id, '15'));
+        $pp_remaining_sec = 0;
+        $pp_is_expired = false;
+        if ($pp_expiry_min > 0 && !empty($data['transaction']['created_date'])) {
+            try {
+                $dtCreated = new DateTime($data['transaction']['created_date'], new DateTimeZone('UTC'));
+                $expiresAt = $dtCreated->getTimestamp() + ($pp_expiry_min * 60);
+                $pp_remaining_sec = $expiresAt - time();
+                if ($pp_remaining_sec <= 0) {
+                    $pp_remaining_sec = 0;
+                    $pp_is_expired = true;
+                }
+            } catch (Exception $e) {
+                $pp_remaining_sec = $pp_expiry_min * 60;
+            }
+        }
     ?>
     <div class="container">
-              
-        <!-- Header -->
+
+        <?php
+            $pp_top_return = '';
+            foreach ([
+                $data['transaction']['cancel_url'] ?? '',
+                $data['transaction']['raw_return_url'] ?? '',
+                $data['transaction']['return_url'] ?? '',
+                $data['brand']['redirect_url'] ?? '',
+                $data['brand']['website'] ?? '',
+            ] as $candUrl) {
+                $candUrl = trim((string)$candUrl);
+                if ($candUrl !== '' && $candUrl !== '--') {
+                    if (!preg_match('#^https?://#i', $candUrl)) $candUrl = 'https://' . ltrim($candUrl, '/');
+                    $pp_top_return = $candUrl;
+                    break;
+                }
+            }
+            if ($pp_top_return === '') {
+                $pp_top_return = rtrim((string)pp_site_address(), '/') . '/';
+            }
+        ?>
         <div class="checkout-header-bar">
-            <div onclick="event.preventDefault(); event.stopPropagation(); <?php echo $has_return ? 'location.href=\''.addslashes($return_url).'\';' : 'history.back();'; ?>" class="header-icon-btn" title="Back">
+            <div onclick="event.preventDefault(); event.stopPropagation(); window.location.replace(<?php echo htmlspecialchars(json_encode($pp_top_return), ENT_QUOTES, 'UTF-8'); ?>);" class="header-icon-btn" title="Back">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l14 0" /><path d="M5 12l6 6" /><path d="M5 12l6 -6" /></svg>
             </div>
-            <div onclick="event.preventDefault(); event.stopPropagation(); showCancelModal();" class="header-icon-btn" title="Close">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>
+            <div class="pp-header-right">
+                <?php if ($pp_expiry_min > 0): ?>
+                <div class="pp-expiry-pill <?= $pp_is_expired ? 'is-danger' : ($pp_remaining_sec <= 60 ? 'is-danger' : ($pp_remaining_sec <= 120 ? 'is-warn' : '')) ?>" id="pp-expiry-pill" title="Checkout session time remaining">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                    <span id="pp-expiry-text"><?= $pp_is_expired ? 'Expired' : sprintf('%02d:%02d remaining', floor($pp_remaining_sec / 60), $pp_remaining_sec % 60) ?></span>
+                </div>
+                <?php endif; ?>
+                <div onclick="event.preventDefault(); event.stopPropagation(); showCancelModal();" class="header-icon-btn" title="Close">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>
+                </div>
             </div>
         </div>
 
-        <!-- Logo & Name -->
         <div class="brand-row">
             <img src="<?php echo !empty($data['brand']['favicon']) ? $data['brand']['favicon'] : $data['brand']['logo']; ?>" alt="" class="company-logo">
             <div class="brand-info">
@@ -883,7 +1116,6 @@
             </div>
         </div>
 
-        <!-- Support Icons -->
         <div class="support-row">
             <div class="support-icon headphone" data-bs-toggle="modal" data-bs-target="#modal-contact-support" title="Contact Support">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-headphones"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
@@ -899,22 +1131,20 @@
             <?php } ?>
         </div>
 
-        <!-- Tabs -->
         <div class="tabs-container">
             <?php if ($pp_gateways_mfs['status'] === true && !empty($pp_gateways_mfs['gateway'])) { ?>
                 <div class="btn-tab active" data-tab="mfs"><?php echo str_replace(' ', "\n", $data['lang']['mobile_banking']); ?></div>
             <?php } ?>
-            
+
             <?php if ($pp_gateways_bank['status'] === true && !empty($pp_gateways_bank['gateway'])) { ?>
                 <div class="btn-tab" data-tab="bank"><?php echo str_replace(' ', "\n", $data['lang']['net_banking']); ?></div>
             <?php } ?>
-            
+
             <?php if ($pp_gateways_global['status'] === true && !empty($pp_gateways_global['gateway'])) { ?>
-                <div class="btn-tab" data-tab="global">Crypto</div>
+                <div class="btn-tab" data-tab="global">Global / Crypto</div>
             <?php } ?>
         </div>
 
-        <!-- Gateways Grid -->
         <div id="gateways-mfs" class="gateways-grid" style="display: none;">
             <?php 
                 if ($pp_gateways_mfs['status'] === true) {
@@ -953,7 +1183,6 @@
 
     </div>
 
-    <!-- Invoice Details Modal -->
     <div class="modal fade modal-invoice" id="modal-invoice-details" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
@@ -966,7 +1195,7 @@
                         <span class="label">Invoice ID</span>
                         <span class="value" style="display:flex; align-items:center; gap:8px; max-width: 60vw;">
                             <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><?php echo htmlspecialchars($data['transaction']['ref']); ?></span>
-                            <div style="cursor:pointer; color:#64748b; display:flex; flex-shrink: 0;" onclick="pp_copy('<?php echo htmlspecialchars($data['transaction']['ref']); ?>', 'Invoice ID copied!')" title="Copy">
+                            <div style="cursor:pointer; color:var(--pp-dark-muted, #64748b); display:flex; flex-shrink: 0;" onclick="pp_copy('<?php echo htmlspecialchars($data['transaction']['ref']); ?>', 'Invoice ID copied!')" title="Copy">
                                 <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="14px" width="14px" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>
                             </div>
                         </span>
@@ -1000,65 +1229,126 @@
         </div>
     </div>
 
-    <!-- Contact Support Modal -->
+    <?php
+        $rawSup = $data['brand']['support'] ?? [];
+        $support = is_array($rawSup) ? $rawSup : (json_decode((string)$rawSup, true) ?: []);
+
+        $supWaNum = !empty($support['whatsapp']) && $support['whatsapp'] !== '--'
+            ? preg_replace('/[^0-9]/', '', (string)$support['whatsapp']) : '';
+
+        $supTgRaw = !empty($support['telegram']) ? trim((string)$support['telegram']) : '';
+        $supTgHandle = ltrim(preg_replace('#^https?://(?:www\.)?t\.me/#i', '', $supTgRaw), '@/');
+        $supTgUrl = ($supTgHandle !== '' && $supTgHandle !== '--') ? 'https://t.me/' . $supTgHandle : '';
+        $supTgLabel = ($supTgHandle !== '' && $supTgHandle !== '--') ? '@' . $supTgHandle : '';
+
+        $supMsgRaw = !empty($support['messenger']) ? trim((string)$support['messenger']) : '';
+        $supMsgHandle = ltrim(preg_replace('#^https?://(?:www\.)?m\.me/#i', '', $supMsgRaw), '/');
+        $supMsgUrl = ($supMsgHandle !== '' && $supMsgHandle !== '--') ? 'https://m.me/' . $supMsgHandle : '';
+
+        $supEmail = !empty($support['email']) && $support['email'] !== '--' ? trim((string)$support['email']) : '';
+        $supPhone = !empty($support['phone']) && $support['phone'] !== '--' ? trim((string)$support['phone']) : '';
+
+        $hasAnySupport = ($supWaNum !== '' || $supTgUrl !== '' || $supMsgUrl !== '' || $supEmail !== '' || $supPhone !== '');
+    ?>
     <div class="modal fade modal-support" id="modal-contact-support" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
-                <div class="modal-header px-4 pt-4">
+                <div class="modal-header">
                     <h5 class="modal-title d-flex align-items-center gap-2">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon text-primary"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2l0 -3" /><path d="M15 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2l0 -3" /><path d="M4 15v-3a8 8 0 0 1 16 0v3" /></svg>
+                        <span style="width:32px;height:32px;border-radius:9px;background:#eff6ff;color:#2563eb;display:inline-flex;align-items:center;justify-content:center;">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2l0 -3" /><path d="M15 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2l0 -3" /><path d="M4 15v-3a8 8 0 0 1 16 0v3" /></svg>
+                        </span>
                         Contact Support
-                    </h5> 
+                    </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <div class="modal-body px-4 pb-4"> 
-                    <p class="text-muted small mb-4">Need help with your payment? Contact <?php echo $data['brand']['name'];?> through any of these channels:</p>
+                <div class="modal-body">
+                    <p class="text-muted small mb-3" style="line-height:1.5;">Need help with your payment? Reach <strong><?php echo htmlspecialchars((string)$data['brand']['name'], ENT_QUOTES, 'UTF-8'); ?></strong> through any channel below:</p>
 
-                    <?php if(!empty($support['whatsapp']) && $support['whatsapp'] != '--'): ?>
-                        <a href="https://wa.me/<?php echo $support['whatsapp']?>?text=Hello, I need help with my payment (Invoice ID: <?php echo $data['transaction']['ref']; ?>)" target="_blank" class="support-card whatsapp">
+                    <?php if ($supWaNum !== ''): ?>
+                        <a href="https://wa.me/<?php echo htmlspecialchars($supWaNum, ENT_QUOTES, 'UTF-8'); ?>?text=<?php echo rawurlencode('Hello, I need help with my payment (Invoice ID: ' . ($data['transaction']['ref'] ?? '') . ')'); ?>" target="_blank" rel="noopener noreferrer" class="support-card whatsapp">
                             <div class="icon-wrapper">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9" /><path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1" /></svg>
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9" /><path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1" /></svg>
                             </div>
                             <div class="info">
                                 <p>WhatsApp</p>
-                                <span>+<?php echo $support['whatsapp']?></span>
+                                <span>+<?php echo htmlspecialchars($supWaNum, ENT_QUOTES, 'UTF-8'); ?></span>
                             </div>
+                            <svg class="support-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                         </a>
                     <?php endif; ?>
 
-                    <?php if(!empty($support['telegram']) && $support['telegram'] != '--' && $support['telegram'] != 'https://t.me/--'): ?>
-                        <a href="<?php echo $support['telegram']?>" target="_blank" class="support-card telegram">
+                    <?php if ($supTgUrl !== ''): ?>
+                        <a href="<?php echo htmlspecialchars($supTgUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="support-card telegram">
                             <div class="icon-wrapper">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4" /></svg>
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4" /></svg>
                             </div>
                             <div class="info">
                                 <p>Telegram</p>
-                                <span><?php echo str_replace('https://t.me/', '@', $support['telegram'])?></span>
+                                <span><?php echo htmlspecialchars($supTgLabel, ENT_QUOTES, 'UTF-8'); ?></span>
                             </div>
+                            <svg class="support-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                         </a>
                     <?php endif; ?>
 
-                    <?php if(!empty($support['email']) && $support['email'] != '--'): ?>
-                        <a href="mailto:<?php echo $support['email']?>?subject=Payment Help - <?php echo $data['transaction']['ref']; ?>" target="_blank" class="support-card email">
+                    <?php if ($supMsgUrl !== ''): ?>
+                        <a href="<?php echo htmlspecialchars($supMsgUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="support-card email">
                             <div class="icon-wrapper">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" /><path d="M3 7l9 6l9 -6" /></svg>
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20l1.3 -3.9a9 8 0 1 1 3.4 2.9l-4.7 1" /><path d="M8 13l3 -2l2 2l3 -2" /></svg>
+                            </div>
+                            <div class="info">
+                                <p>Messenger</p>
+                                <span>m.me/<?php echo htmlspecialchars($supMsgHandle, ENT_QUOTES, 'UTF-8'); ?></span>
+                            </div>
+                            <svg class="support-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                        </a>
+                    <?php endif; ?>
+
+                    <?php if ($supPhone !== ''): ?>
+                        <a href="tel:<?php echo htmlspecialchars(preg_replace('/[^0-9+]/', '', $supPhone), ENT_QUOTES, 'UTF-8'); ?>" class="support-card whatsapp">
+                            <div class="icon-wrapper">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5l-2.5 1.5a11 11 0 0 0 5 5l1.5 -2.5l5 2v4a2 2 0 0 1 -2 2a16 16 0 0 1 -15 -15a2 2 0 0 1 2 -2" /></svg>
+                            </div>
+                            <div class="info">
+                                <p>Phone</p>
+                                <span><?php echo htmlspecialchars($supPhone, ENT_QUOTES, 'UTF-8'); ?></span>
+                            </div>
+                            <svg class="support-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                        </a>
+                    <?php endif; ?>
+
+                    <?php if ($supEmail !== ''): ?>
+                        <a href="mailto:<?php echo htmlspecialchars($supEmail, ENT_QUOTES, 'UTF-8'); ?>?subject=<?php echo rawurlencode('Payment Help - ' . ($data['transaction']['ref'] ?? '')); ?>" target="_blank" rel="noopener noreferrer" class="support-card email">
+                            <div class="icon-wrapper">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" /><path d="M3 7l9 6l9 -6" /></svg>
                             </div>
                             <div class="info">
                                 <p>Email</p>
-                                <span><?php echo $support['email']?></span>
+                                <span><?php echo htmlspecialchars($supEmail, ENT_QUOTES, 'UTF-8'); ?></span>
                             </div>
+                            <svg class="support-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                         </a>
                     <?php endif; ?>
 
-                    <div class="text-center mt-4">
-                        <p class="small text-muted" style="font-size: 0.75rem;">Include your invoice ID: <strong><?php echo $data['transaction']['ref']; ?></strong> when contacting support</p>
+                    <?php if (!$hasAnySupport): ?>
+                        <div class="text-center py-3 text-muted small">No support channels configured yet.</div>
+                    <?php endif; ?>
+
+                    <div class="support-inv-box">
+                        <div class="support-inv-meta">
+                            <small>Invoice ID</small>
+                            <strong><?php echo htmlspecialchars((string)($data['transaction']['ref'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></strong>
+                        </div>
+                        <button type="button" class="support-inv-copy" onclick="navigator.clipboard?.writeText(<?php echo htmlspecialchars(json_encode((string)($data['transaction']['ref'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>);this.lastElementChild.textContent='Copied';setTimeout(()=>this.lastElementChild.textContent='Copy',1500);">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+                            <span>Copy</span>
+                        </button>
                     </div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Gateway Group Modals -->
     <?php
         if ($pp_gateways_mfs['status'] === true) pp_render_gateway_modals($pp_gateways_mfs['gateway'], pp_checkout_address(), pp_site_address(), 'mfs');
         if ($pp_gateways_bank['status'] === true) pp_render_gateway_modals($pp_gateways_bank['gateway'], pp_checkout_address(), pp_site_address(), 'bank');
@@ -1145,19 +1435,134 @@
 
     </script>
 
+    <style>
+        @keyframes ppCancelPop {
+            from { opacity: 0; transform: translateY(8px) scale(0.96); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        #zini-cancel-modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.56);
+            z-index: 9999;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+        }
+        #zini-cancel-modal {
+            position: relative;
+            background: var(--pp-dark-surface, #ffffff);
+            border: 1px solid var(--pp-dark-line, rgba(15, 23, 42, 0.08));
+            border-radius: 16px;
+            width: 100%;
+            max-width: 376px;
+            padding: 28px 24px 22px;
+            text-align: center;
+            box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24), 0 4px 16px rgba(15, 23, 42, 0.08);
+            font-family: 'Inter', 'Anek Bangla', sans-serif;
+            animation: ppCancelPop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+            box-sizing: border-box;
+        }
+        .pp-cm-close {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            border: none;
+            background: transparent;
+            color: var(--pp-dark-muted, #94a3b8);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+        .pp-cm-close:hover {
+            background: var(--pp-dark-soft, #f1f5f9);
+            color: var(--pp-dark-ink, #0f172a);
+        }
+        .pp-cm-icon {
+            width: 52px;
+            height: 52px;
+            margin: 0 auto 16px;
+            border-radius: 50%;
+            background: var(--pp-dark-red-bg, #fef2f2);
+            box-shadow: 0 0 0 7px rgba(239, 68, 68, 0.08);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #dc2626;
+        }
+        .pp-cm-title {
+            margin: 0 0 8px;
+            font-size: 18px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--pp-dark-ink, #0f172a);
+        }
+        .pp-cm-desc {
+            margin: 0 auto 22px;
+            max-width: 290px;
+            font-size: 13.5px;
+            line-height: 1.55;
+            color: var(--pp-dark-muted, #64748b);
+        }
+        .pp-cm-actions {
+            display: flex;
+            gap: 10px;
+            padding-top: 16px;
+            border-top: 1px solid var(--pp-dark-line, #f1f5f9);
+        }
+        .pp-cm-btn {
+            flex: 1;
+            height: 42px;
+            border-radius: 10px;
+            font-size: 13.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            font-family: inherit;
+        }
+        .pp-cm-btn-back {
+            background: var(--pp-dark-surface, #ffffff);
+            color: var(--pp-dark-ink, #334155);
+            border: 1px solid var(--pp-dark-line-strong, #e2e8f0);
+        }
+        .pp-cm-btn-back:hover {
+            background: var(--pp-dark-soft, #f8fafc);
+            border-color: var(--pp-dark-line-strong, #cbd5e1);
+        }
+        .pp-cm-btn-danger {
+            background: #dc2626;
+            color: #ffffff;
+            border: 1px solid #dc2626;
+            box-shadow: 0 4px 12px rgba(220, 38, 38, 0.25);
+        }
+        .pp-cm-btn-danger:hover {
+            background: #b91c1c;
+            border-color: #b91c1c;
+        }
+    </style>
 
-    <!-- Cancel Invoice Modal -->
-    <div id="zini-cancel-modal-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center; backdrop-filter: blur(3px);">
-        <div id="zini-cancel-modal" style="background:#fff; border-radius:12px; width:90%; max-width:420px; padding:30px; text-align:center; box-shadow:0 10px 40px rgba(0,0,0,0.2); font-family: 'Inter', sans-serif;">
+    <div id="zini-cancel-modal-overlay" onclick="if(event.target===this) closeCancelModal();">
+        <div id="zini-cancel-modal">
+            <button type="button" class="pp-cm-close" onclick="closeCancelModal()" aria-label="Close">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>
+            </button>
             <div id="zini-cancel-step1">
-                <div style="width:52px; height:52px; background:#fee2e2; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 16px;">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+                <div class="pp-cm-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
                 </div>
-                <h3 style="margin:0 0 12px; font-size:20px; font-weight:700; color:#333;">Cancel Payment</h3>
-                <p style="margin:0 0 26px; font-size:14px; color:#666; line-height:1.5;">Are you sure you want to cancel this payment? This action cannot be undone.</p>
-                <div style="display:flex; gap:12px;">
-                    <button onclick="closeCancelModal()" style="padding:12px 18px; border:none; background:#f1f3f5; color:#495057; border-radius:6px; font-weight:600; font-size:14px; cursor:pointer; flex:1; transition:0.2s;">Go Back</button>
-                    <button onclick="processCancel()" style="padding:12px 18px; border:none; background:#e63946; color:#fff; border-radius:6px; font-weight:600; font-size:14px; cursor:pointer; flex:1; transition:0.2s;">Yes, Cancel</button>
+                <h3 class="pp-cm-title">Cancel Payment?</h3>
+                <p class="pp-cm-desc">Are you sure you want to cancel this payment? This action cannot be undone.</p>
+                <div class="pp-cm-actions">
+                    <button type="button" class="pp-cm-btn pp-cm-btn-back" onclick="closeCancelModal()">Go Back</button>
+                    <button type="button" class="pp-cm-btn pp-cm-btn-danger" onclick="processCancel()">Yes, Cancel</button>
                 </div>
             </div>
         </div>
@@ -1173,5 +1578,76 @@
             location.href = '?cancel';
         }
     </script>
+
+    <?php if ($pp_expiry_min > 0):
+        $pp_expired_return = '';
+        foreach ([
+            $data['transaction']['cancel_url'] ?? '',
+            $data['transaction']['raw_return_url'] ?? '',
+            $data['transaction']['return_url'] ?? '',
+            $data['brand']['redirect_url'] ?? '',
+            $data['brand']['website'] ?? '',
+        ] as $candUrl) {
+            $candUrl = trim((string)$candUrl);
+            if ($candUrl !== '' && $candUrl !== '--') {
+                if (!preg_match('#^https?://#i', $candUrl)) $candUrl = 'https://' . ltrim($candUrl, '/');
+                $pp_expired_return = $candUrl;
+                break;
+            }
+        }
+        if ($pp_expired_return === '') {
+            $pp_expired_return = rtrim((string)pp_site_address(), '/') . '/';
+        }
+    ?>
+    <div id="pp-expired-overlay" <?= $pp_is_expired ? 'style="display:flex;"' : '' ?>>
+        <div class="pp-expired-card">
+            <div class="pp-expired-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            </div>
+            <h3>Session Expired</h3>
+            <p>This checkout session has expired after <?= (int)$pp_expiry_min ?> minute<?= $pp_expiry_min === 1 ? '' : 's' ?>. Please start a new payment from the merchant page.</p>
+            <button type="button" class="pp-expired-btn" onclick="window.location.replace(<?= htmlspecialchars(json_encode($pp_expired_return), ENT_QUOTES, 'UTF-8') ?>)">Return to Merchant</button>
+        </div>
+    </div>
+    <script>
+    (function () {
+        var remaining = <?= (int)$pp_remaining_sec ?>;
+        var pill = document.getElementById('pp-expiry-pill');
+        var text = document.getElementById('pp-expiry-text');
+        var overlay = document.getElementById('pp-expired-overlay');
+        if (!pill || !text) return;
+
+        function fmt(sec) {
+            var h = Math.floor(sec / 3600);
+            var m = Math.floor((sec % 3600) / 60);
+            var s = sec % 60;
+            var mm = (m < 10 ? '0' : '') + m;
+            var ss = (s < 10 ? '0' : '') + s;
+            return h > 0 ? h + ':' + mm + ':' + ss : mm + ':' + ss;
+        }
+
+        function render() {
+            if (remaining <= 0) {
+                text.textContent = 'Expired';
+                pill.classList.remove('is-warn');
+                pill.classList.add('is-danger');
+                if (overlay) overlay.style.display = 'flex';
+                return false;
+            }
+            text.textContent = fmt(remaining) + ' remaining';
+            pill.classList.toggle('is-warn', remaining <= 120 && remaining > 60);
+            pill.classList.toggle('is-danger', remaining <= 60);
+            return true;
+        }
+
+        if (render()) {
+            var t = setInterval(function () {
+                remaining--;
+                if (!render()) clearInterval(t);
+            }, 1000);
+        }
+    })();
+    </script>
+    <?php endif; ?>
 </body>
 </html>

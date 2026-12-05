@@ -1,0 +1,401 @@
+body:has(.pp-bank-checkout) {
+    --bank-bg: #f6f8fb;
+    --bank-surface: #ffffff;
+    --bank-soft: #f8fafc;
+    --bank-ink: #0f172a;
+    --bank-ink-2: #334155;
+    --bank-muted: #64748b;
+    --bank-line: #eef2f6;
+    --bank-line-strong: #e2e8f0;
+    --bank-accent: #2563eb;
+    --bank-accent-hover: #1d4ed8;
+    --bank-accent-soft: #eff6ff;
+    --bank-accent-line: #dbeafe;
+    background: var(--bank-bg) !important;
+    padding: clamp(20px, 5vh, 48px) 16px 32px !important;
+}
+
+[data-bs-theme="dark"] body:has(.pp-bank-checkout),
+body[data-bs-theme="dark"]:has(.pp-bank-checkout) {
+    --bank-bg: #0b1120;
+    --bank-surface: #111827;
+    --bank-soft: #1e293b;
+    --bank-ink: #f8fafc;
+    --bank-ink-2: #cbd5e1;
+    --bank-muted: #94a3b8;
+    --bank-line: #1e293b;
+    --bank-line-strong: #334155;
+    --bank-accent: #3b82f6;
+    --bank-accent-hover: #2563eb;
+    --bank-accent-soft: rgba(59, 130, 246, 0.14);
+    --bank-accent-line: rgba(59, 130, 246, 0.3);
+    background: var(--bank-bg) !important;
+}
+
+/* Sleek tall portrait card */
+.zini-gateway-card:has(.pp-bank-checkout) {
+    max-width: 396px !important;
+    width: 100%;
+    padding: 24px 22px 20px !important;
+    border: 1px solid var(--bank-line-strong) !important;
+    border-radius: 24px !important;
+    background: var(--bank-surface) !important;
+    box-shadow: 0 20px 50px -16px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.03) !important;
+}
+
+.zini-gateway-card:has(.pp-bank-checkout) > .footer-branding {
+    border-top: 1px solid var(--bank-line);
+    margin-top: 20px !important;
+    padding-top: 14px;
+    font-size: 11.5px !important;
+    color: var(--bank-muted) !important;
+}
+
+.zini-manual-card.pp-bank-checkout {
+    max-width: none;
+    color: var(--bank-ink);
+}
+
+/* Top header — clean, no heavy box */
+.pp-bank-checkout .btr-topbar {
+    padding: 0 0 18px;
+    margin: 0 0 18px;
+    border-bottom: 1px solid var(--bank-line);
+}
+
+.pp-bank-checkout .btr-topbar-left { gap: 12px; }
+.pp-bank-checkout .btr-bank-id { gap: 10px; }
+
+.pp-bank-checkout .btr-back {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid var(--bank-line-strong);
+    background: var(--bank-surface);
+    color: var(--bank-ink-2);
+}
+
+.pp-bank-checkout .btr-back:hover {
+    background: var(--bank-soft);
+    color: var(--bank-ink);
+}
+
+.pp-bank-checkout .btr-bank-logo {
+    width: 38px;
+    height: 38px;
+    padding: 4px;
+    border: 1px solid var(--bank-line-strong);
+    border-radius: 10px;
+    background: #ffffff;
+    filter: none;
+}
+
+.pp-bank-checkout .btr-bank-name {
+    margin: 0;
+    color: var(--bank-ink);
+    font-size: 16.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+
+.pp-bank-checkout .btr-bank-sub {
+    margin-top: 2px;
+    color: var(--bank-muted);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+/* Vertical portrait rhythm — NO boxes inside boxes */
+.pp-bank-checkout .zini-manual-body {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+/* Hero amount block — soft, spacious, centered-feel */
+.btr-amount-panel {
+    padding: 18px 18px 16px;
+    border: 1px solid var(--bank-line-strong);
+    border-radius: 16px;
+    background: var(--bank-soft);
+}
+
+.btr-amount-panel h2 {
+    margin: 0;
+    color: var(--bank-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.btr-amount-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 6px 0 8px;
+}
+
+.btr-amount-display {
+    min-width: 0;
+    font-size: 34px;
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.035em;
+    color: var(--bank-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+.btr-amount-display small {
+    color: var(--bank-muted);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.btr-amount-panel p {
+    margin: 0;
+    color: var(--bank-muted);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.btr-amount-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--bank-line-strong);
+    border-radius: 10px;
+    background: var(--bank-surface);
+    color: var(--bank-ink-2);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.btr-amount-copy svg { width: 16px; height: 16px; }
+.btr-amount-copy:hover {
+    border-color: var(--bank-accent);
+    color: var(--bank-accent);
+    background: var(--bank-accent-soft);
+}
+
+/* Recipient details — borderless open section (clean & airy) */
+.pp-bank-checkout .zini-instruction-box {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.btr-panel-heading {
+    margin: 0 0 10px;
+    color: var(--bank-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.pp-bank-checkout .btr-acct-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 14px;
+    background: var(--bank-accent-soft);
+    border: 1px solid var(--bank-accent-line);
+    border-radius: 14px;
+    margin-bottom: 10px;
+}
+
+.pp-bank-checkout .btr-acct-head > div { min-width: 0; }
+
+.pp-bank-checkout .btr-acct-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--bank-accent);
+    margin-bottom: 3px;
+}
+
+.pp-bank-checkout .btr-acct-num {
+    color: var(--bank-ink);
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.025em;
+    overflow-wrap: anywhere;
+}
+
+.pp-bank-checkout .btr-acct-copy {
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 9px;
+    border: 1px solid var(--bank-accent-line);
+    background: var(--bank-surface);
+    color: var(--bank-accent);
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.pp-bank-checkout .btr-acct-copy:hover {
+    background: var(--bank-accent);
+    border-color: var(--bank-accent);
+    color: #ffffff;
+}
+
+.pp-bank-checkout .btr-rows-wrap { padding: 0 2px; }
+
+.pp-bank-checkout .zini-instruction-item {
+    min-height: 44px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--bank-line);
+}
+
+.pp-bank-checkout .zini-instruction-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.pp-bank-checkout .zini-instruction-label { color: var(--bank-muted); font-size: 13px; font-weight: 500; }
+.pp-bank-checkout .zini-instruction-value { min-width: 0; color: var(--bank-ink); font-size: 13.5px; font-weight: 600; }
+.pp-bank-checkout .zini-copy-btn { width: 30px; height: 30px; border-radius: 8px; color: var(--bank-muted); }
+.pp-bank-checkout .zini-copy-btn:hover { background: var(--bank-accent-soft); color: var(--bank-accent); }
+
+/* Bottom verification / proof section — clean divider, no extra box */
+.pp-bank-checkout .zini-form {
+    margin: 0;
+    padding: 18px 0 0;
+    border: 0;
+    border-top: 1px solid var(--bank-line);
+    border-radius: 0;
+    background: transparent;
+}
+
+.btr-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--bank-accent-soft);
+    border: 1px solid var(--bank-accent-line);
+}
+
+.btr-status-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--bank-accent);
+}
+
+.btr-status-spinner {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    border: 2px solid var(--bank-accent-line);
+    border-top-color: var(--bank-accent);
+    border-radius: 50%;
+    animation: bankSpin .8s linear infinite;
+}
+
+.btr-countdown {
+    border-radius: 7px;
+    background: var(--bank-surface);
+    color: var(--bank-ink);
+    padding: 3px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--bank-accent-line);
+}
+
+.btr-status-note p {
+    margin: 10px 0 14px;
+    color: var(--bank-muted);
+    font-size: 12.5px;
+    text-align: center;
+}
+
+.btr-proof-action {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    height: 46px;
+    padding: 0 16px;
+    border: 1px solid var(--bank-line-strong);
+    border-radius: 12px;
+    background: var(--bank-surface);
+    color: var(--bank-ink);
+    font-weight: 600;
+    font-size: 13.5px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.btr-proof-action:hover {
+    border-color: var(--bank-accent);
+    color: var(--bank-accent);
+    background: var(--bank-accent-soft);
+}
+
+.pp-bank-checkout #bank-auto-wait.is-received {
+    padding: 12px 14px;
+    border-radius: 12px;
+    filter: none;
+}
+
+.btr-field-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--bank-ink-2);
+}
+
+.btr-field-label span { color: var(--bank-muted); font-weight: 400; }
+.pp-bank-checkout input#bank-trxid { height: 44px; border-radius: 11px; }
+.pp-bank-checkout .zini-form-control:focus { border-color: var(--bank-accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+.pp-bank-checkout .custom-file-upload { margin-bottom: 12px; filter: none; border-radius: 12px; }
+.pp-bank-checkout .custom-file-upload:hover { border-color: var(--bank-accent); }
+.pp-bank-checkout .btr-upload-ico { background: var(--bank-accent-soft); color: var(--bank-accent); }
+.pp-bank-checkout .zini-btn-submit {
+    height: 46px;
+    border-radius: 12px;
+    background: var(--bank-accent);
+    color: #ffffff;
+    box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.45);
+}
+.pp-bank-checkout .zini-btn-submit:hover { background: var(--bank-accent-hover); }
+
+.pp-bank-checkout .btr-proof-return {
+    display: block;
+    margin: 10px auto 0;
+    color: var(--bank-muted);
+    font-size: 12.5px;
+}
+.pp-bank-checkout .btr-proof-return:hover { color: var(--bank-accent); }
+
+.pp-bank-checkout :is(button, input):focus-visible,
+.pp-bank-checkout .custom-file-upload:has(input:focus-visible) {
+    outline: 2px solid var(--bank-accent);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pp-bank-checkout *, .pp-bank-checkout *::before, .pp-bank-checkout *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+    }
+    .pp-bank-checkout .bank-check-badge path { stroke-dashoffset: 0; }
+}

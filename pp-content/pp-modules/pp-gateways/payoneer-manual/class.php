@@ -31,6 +31,7 @@
                     'name'  => 'payoneer_email',
                     'label' => 'Enter payoneer email address',
                     'type'  => 'text',
+                    'required' => true,
                 ],
             ];
         }

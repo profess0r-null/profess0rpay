@@ -1,31 +1,13 @@
 <?php
 
-/**
- * PHP Class for handling Google Authenticator 2-factor authentication.
- *
- * @author Michael Kliewe
- * @copyright 2012 Michael Kliewe
- * @license http://www.opensource.org/licenses/bsd-license.php BSD License
- *
- * @link http://www.phpgangsta.de/
- */
 class PHPGangsta_GoogleAuthenticator
 {
     protected $_codeLength = 6;
 
-    /**
-     * Create new secret.
-     * 16 characters, randomly chosen from the allowed base32 characters.
-     *
-     * @param int $secretLength
-     *
-     * @return string
-     */
     public function createSecret($secretLength = 16)
     {
         $validChars = $this->_getBase32LookupTable();
 
-        // Valid secret lengths are 80 to 640 bits
         if ($secretLength < 16 || $secretLength > 128) {
             throw new Exception('Bad secret length');
         }
@@ -52,14 +34,6 @@ class PHPGangsta_GoogleAuthenticator
         return $secret;
     }
 
-    /**
-     * Calculate the code, with given secret and point in time.
-     *
-     * @param string   $secret
-     * @param int|null $timeSlice
-     *
-     * @return string
-     */
     public function getCode($secret, $timeSlice = null)
     {
         if ($timeSlice === null) {
@@ -68,19 +42,17 @@ class PHPGangsta_GoogleAuthenticator
 
         $secretkey = $this->_base32Decode($secret);
 
-        // Pack time into binary string
         $time = chr(0).chr(0).chr(0).chr(0).pack('N*', $timeSlice);
-        // Hash it with users secret key
+
         $hm = hash_hmac('SHA1', $time, $secretkey, true);
-        // Use last nipple of result as index/offset
+
         $offset = ord(substr($hm, -1)) & 0x0F;
-        // grab 4 bytes of the result
+
         $hashpart = substr($hm, $offset, 4);
 
-        // Unpak binary value
         $value = unpack('N', $hashpart);
         $value = $value[1];
-        // Only 32 bits
+
         $value = $value & 0x7FFFFFFF;
 
         $modulo = pow(10, $this->_codeLength);
@@ -88,16 +60,6 @@ class PHPGangsta_GoogleAuthenticator
         return str_pad($value % $modulo, $this->_codeLength, '0', STR_PAD_LEFT);
     }
 
-    /**
-     * Get QR-Code URL for image, from google charts.
-     *
-     * @param string $name
-     * @param string $secret
-     * @param string $title
-     * @param array  $params
-     *
-     * @return string
-     */
     public function getQRCodeGoogleUrl($name, $secret, $title = null, $params = array())
     {
         $width = !empty($params['width']) && (int) $params['width'] > 0 ? (int) $params['width'] : 200;
@@ -113,16 +75,6 @@ class PHPGangsta_GoogleAuthenticator
 
     }
 
-    /**
-     * Check if the code is correct. This will accept codes starting from $discrepancy*30sec ago to $discrepancy*30sec from now.
-     *
-     * @param string   $secret
-     * @param string   $code
-     * @param int      $discrepancy      This is the allowed time drift in 30 second units (8 means 4 minutes before or after)
-     * @param int|null $currentTimeSlice time slice if we want use other that time()
-     *
-     * @return bool
-     */
     public function verifyCode($secret, $code, $discrepancy = 1, $currentTimeSlice = null)
     {
         if ($currentTimeSlice === null) {
@@ -143,13 +95,6 @@ class PHPGangsta_GoogleAuthenticator
         return false;
     }
 
-    /**
-     * Set the code length, should be >=6.
-     *
-     * @param int $length
-     *
-     * @return PHPGangsta_GoogleAuthenticator
-     */
     public function setCodeLength($length)
     {
         $this->_codeLength = $length;
@@ -157,13 +102,6 @@ class PHPGangsta_GoogleAuthenticator
         return $this;
     }
 
-    /**
-     * Helper class to decode base32.
-     *
-     * @param $secret
-     *
-     * @return bool|string
-     */
     protected function _base32Decode($secret)
     {
         if (empty($secret)) {
@@ -204,31 +142,17 @@ class PHPGangsta_GoogleAuthenticator
         return $binaryString;
     }
 
-    /**
-     * Get array with all 32 characters for decoding from/encoding to base32.
-     *
-     * @return array
-     */
     protected function _getBase32LookupTable()
     {
         return array(
-            'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', //  7
-            'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', // 15
-            'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', // 23
-            'Y', 'Z', '2', '3', '4', '5', '6', '7', // 31
-            '=',  // padding char
+            'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 
+            'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 
+            'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 
+            'Y', 'Z', '2', '3', '4', '5', '6', '7', 
+            '=',  
         );
     }
 
-    /**
-     * A timing safe equals comparison
-     * more info here: http://blog.ircmaxell.com/2014/11/its-all-about-time.html.
-     *
-     * @param string $safeString The internal (safe) value to be checked
-     * @param string $userString The user submitted (unsafe) value
-     *
-     * @return bool True if the two strings are identical
-     */
     private function timingSafeEquals($safeString, $userString)
     {
         if (function_exists('hash_equals')) {
@@ -247,7 +171,6 @@ class PHPGangsta_GoogleAuthenticator
             $result |= (ord($safeString[$i]) ^ ord($userString[$i]));
         }
 
-        // They are only identical strings if $result is exactly 0...
         return $result === 0;
     }
 }

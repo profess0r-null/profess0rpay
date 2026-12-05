@@ -4,416 +4,388 @@ if (!defined('Profess0rPay_INIT')) {
     exit('Direct access not allowed');
 }
 
-    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
-        http_response_code(403);
-        exit('Access denied. You need permission to perform this action. Please contact the admin.');
-    }
+$plcPerm = json_decode($global_response_permission['response'][0]['permission'], true);
+$plcRole = $global_user_response['response'][0]['role'];
 
-    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'create', $global_user_response['response'][0]['role'])) {
-        http_response_code(403);
-        exit('Access denied. You need permission to perform this action. Please contact the admin.');
-    }
+if (!canAccessPage($plcPerm, 'payment_link', $plcRole) || !hasPermission($plcPerm, 'payment_link', 'create', $plcRole)) {
+    http_response_code(403);
+    exit('Access denied. You need permission to perform this action. Please contact the admin.');
+}
 
-    $params = json_decode($_POST['params'] ?? '{}', true);
-    $is_temp_mode = isset($params['type']) && $params['type'] == 'temp';
+$params = json_decode($_POST['params'] ?? '{}', true);
+$is_temp_mode = isset($params['type']) && $params['type'] == 'temp';
+$brandId = $global_response_brand['response'][0]['brand_id'];
+
+$currenciesRes = json_decode(getData($db_prefix . 'currency', 'WHERE brand_id ="' . $brandId . '" ORDER BY 1 DESC'), true);
+$currencies = (!empty($currenciesRes['status']) && !empty($currenciesRes['response'])) ? $currenciesRes['response'] : [];
+
+$gateways = [];
+if ($is_temp_mode) {
+    $gwRes = json_decode(getData($db_prefix . 'gateways', 'WHERE brand_id ="' . $brandId . '" AND status="active" ORDER BY 1 DESC'), true);
+    $gateways = (!empty($gwRes['status']) && !empty($gwRes['response'])) ? $gwRes['response'] : [];
+}
 ?>
-
 <style>
-    .customer-list .d-flex {
-        align-items: stretch; /* KEY FIX */
-    }
+.plf-head{padding:0 12px}
+.plf-crumb{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--pp-dark-muted,#71717a);margin-bottom:6px}
+.plf-crumb a{color:var(--pp-dark-muted,#71717a);text-decoration:none;cursor:pointer}
+.plf-crumb a:hover{color:var(--pp-dark-blue,#2563eb)}
+.plf-crumb svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.plf-title{font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--pp-dark-ink,#09090b);margin:0}
 
-    .customer-list .choices {
-        width: 100%;
-        margin-bottom: 0;
-    }
+#plf-workspace{width:100%;max-width:none;padding:0 12px 36px;font-family:inherit}
+#plf-workspace>.container-xl{max-width:none;padding-inline:0}
+#plf-workspace .plf-split{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(280px,1fr);gap:20px;align-items:start}
+@media (max-width: 991px){#plf-workspace .plf-split{grid-template-columns:1fr}}
+#plf-workspace .plf-card{background:var(--pp-dark-surface,#fff);border:1px solid var(--pp-dark-line,#e4e4e7);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);margin-bottom:18px;overflow:visible}
+#plf-workspace .plf-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 22px;border-bottom:1px solid var(--pp-dark-line,#f1f5f9);border-radius:12px 12px 0 0}
+#plf-workspace .plf-card-title{font-size:15.5px;font-weight:600;color:var(--pp-dark-ink,#09090b);margin:0;line-height:1.3}
+#plf-workspace .plf-card-sub{font-size:13px;color:var(--pp-dark-muted,#71717a);margin:2px 0 0}
+#plf-workspace .plf-card-body{padding:22px}
 
-    .customer-list .choices__inner {
-        min-height: 40px;
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-    }
+#plf-workspace .plf-label{display:block;font-size:13.5px;font-weight:500;color:var(--pp-dark-ink,#18181b);margin-bottom:6px;line-height:1.4}
+#plf-workspace .plf-label .req{color:#dc2626;margin-left:1px;font-size:12px;vertical-align:super;line-height:0}
+#plf-workspace .form-control,#plf-workspace .form-select,#plf-workspace .choices__inner{height:40px;border:1px solid var(--pp-dark-line-strong,#d4d4d8);border-radius:10px;font-size:14px;color:var(--pp-dark-ink,#09090b);background-color:var(--pp-dark-surface,#fff);box-shadow:0 1px 2px rgba(15,23,42,.05);transition:border-color .15s,box-shadow .15s}
+#plf-workspace textarea.form-control{height:auto;min-height:96px;padding:10px 13px;line-height:1.5}
+#plf-workspace .form-control{padding:8px 13px}
+#plf-workspace .choices__inner{min-height:40px;height:auto;display:flex;align-items:center;padding:4px 12px;flex-wrap:wrap}
+#plf-workspace .choices{margin-bottom:0;width:100%}
+#plf-workspace .choices.is-focused .choices__inner,#plf-workspace .choices.is-open .choices__inner{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.14),0 1px 2px rgba(15,23,42,.05)}
+#plf-workspace .choices[data-type*=select-one]::after{content:"";border:0;width:16px;height:16px;right:12px;top:50%;margin-top:-8px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2371717a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7.5L10 12.5L15 7.5'/%3E%3C/svg%3E") center/contain no-repeat;transition:transform .16s ease}
+#plf-workspace .choices[data-type*=select-one].is-open::after{margin-top:-8px;transform:rotate(180deg)}
+#plf-workspace .choices[data-type*=select-one] .choices__inner{padding-right:36px}
+#plf-workspace .choices__list--single{padding:2px 24px 2px 0}
+#plf-workspace .choices[data-type*=select-one] .choices__button{right:32px;top:50%;margin-top:-8px;width:16px;height:16px;border:0;opacity:.65;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2371717a' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M6 6l8 8M14 6l-8 8'/%3E%3C/svg%3E") center/14px no-repeat;transition:opacity .14s}
+#plf-workspace .choices[data-type*=select-one] .choices__button:hover{opacity:1}
+#plf-workspace .choices__list--dropdown,#plf-workspace .choices__list[aria-expanded]{z-index:50;border:1px solid var(--pp-dark-line-strong,#d4d4d8);border-radius:10px;margin-top:4px;box-shadow:0 10px 25px -5px rgba(15,23,42,.12),0 4px 10px -4px rgba(15,23,42,.06);overflow:hidden}
+#plf-workspace .form-control:focus,#plf-workspace .form-select:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.14),0 1px 2px rgba(15,23,42,.05)}
+#plf-workspace .input-group{border-radius:10px;box-shadow:0 1px 2px rgba(15,23,42,.05)}
+#plf-workspace .input-group .form-control{box-shadow:none;border-top-left-radius:0;border-bottom-left-radius:0}
+#plf-workspace .input-group-text{background:#fafafa;border:1px solid var(--pp-dark-line-strong,#d4d4d8);border-right:0;border-radius:10px 0 0 10px;color:#52525b;font-size:13px;font-weight:600;padding:0 12px}
 
-    .customer-list .btnCreateItem {
-        display: flex;
-        justify-content: center;
-        align-self: stretch;
-        padding: 0 12px;
-        border-top-left-radius: 0;
-        border-bottom-left-radius: 0;
-        white-space: nowrap;
-    }
+#plf-workspace .plf-dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;min-height:140px;padding:20px 16px;border:1.5px dashed #d4d4d8;border-radius:10px;background:#fafafa;cursor:pointer;transition:border-color .15s,background .15s}
+#plf-workspace .plf-dropzone:hover,#plf-workspace .plf-dropzone.is-drag{border-color:#2563eb;background:#eff6ff}
+#plf-workspace .plf-dz-preview{width:88px;height:88px;border-radius:10px;border:1px solid #e4e4e7;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none;color:#71717a}
+#plf-workspace .plf-dz-preview img{width:100%;height:100%;object-fit:cover}
+#plf-workspace .plf-dz-text{font-size:13.5px;color:#3f3f46;line-height:1.45}
+#plf-workspace .plf-dz-text strong{color:#2563eb}
+#plf-workspace .plf-dz-hint{font-size:12.5px;color:#71717a;margin-top:8px}
+#plf-workspace .plf-file-hidden{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+
+#plf-workspace .plf-qty-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+#plf-workspace .plf-qty-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:#52525b;cursor:pointer;margin:0}
+#plf-workspace .plf-qty-toggle input{accent-color:#2563eb;cursor:pointer}
+
+#plf-workspace .plf-add-field-wrap{display:flex;justify-content:center;padding:8px 0 2px}
+#plf-workspace .plf-btn-add-field{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 16px;border-radius:8px;border:1px solid var(--pp-dark-line,#e4e4e7);background:var(--pp-dark-surface,#ffffff);color:var(--pp-dark-ink,#18181b);font-size:13.5px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:background .15s,border-color .15s}
+#plf-workspace .plf-btn-add-field:hover{background:var(--pp-dark-soft,#f4f4f5);border-color:#d4d4d8;color:var(--pp-dark-ink,#09090b)}
+#plf-workspace .plf-sub-item{border:1px solid var(--pp-dark-line,#e4e4e7);border-radius:10px;background:var(--pp-dark-soft,#fafafa);padding:16px 18px;margin-bottom:14px}
+#plf-workspace .plf-sub-item-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+#plf-workspace .plf-sub-item-title{font-size:13.5px;font-weight:600;color:var(--pp-dark-ink,#18181b);margin:0}
+#plf-workspace .plf-remove-field{width:30px;height:30px;border-radius:7px;border:0;background:transparent;color:#dc2626;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+#plf-workspace .plf-remove-field:hover{background:#fee2e2}
+#plf-workspace .plf-remove-field svg{width:16px;height:16px;fill:currentColor;stroke:none}
+
+#plf-workspace .plf-save-bar{display:flex;align-items:center;justify-content:flex-start;gap:10px;margin-top:6px}
+#plf-workspace .plf-btn-save{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 18px;border-radius:8px;border:1px solid #2563eb;background:#2563eb;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(37,99,235,.25)}
+#plf-workspace .plf-btn-save:hover{background:#1d4ed8;border-color:#1d4ed8}
+#plf-workspace .plf-btn-save:disabled{opacity:.65;cursor:not-allowed}
+#plf-workspace .plf-btn-back{display:inline-flex;align-items:center;justify-content:center;height:38px;padding:0 16px;border-radius:8px;border:1px solid var(--pp-dark-line,#e4e4e7);background:var(--pp-dark-surface,#ffffff);color:var(--pp-dark-ink,#18181b);font-size:13.5px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:background .15s,border-color .15s}
+#plf-workspace .plf-btn-back:hover{background:var(--pp-dark-soft,#f4f4f5);border-color:#d4d4d8}
+
+[data-bs-theme="dark"] .plf-title,[data-bs-theme="dark"] #plf-workspace .plf-card-title{color:#f4f4f5}
+[data-bs-theme="dark"] #plf-workspace .plf-card{background:#18181b;border-color:#27272a}
+[data-bs-theme="dark"] #plf-workspace .plf-card-head{border-color:#27272a}
+[data-bs-theme="dark"] #plf-workspace .plf-label{color:#e4e4e7}
+[data-bs-theme="dark"] #plf-workspace .input-group-text{background:#111114;border-color:#27272a;color:#a1a1aa}
+[data-bs-theme="dark"] #plf-workspace .plf-dropzone{background:#111114;border-color:#3f3f46}
+[data-bs-theme="dark"] #plf-workspace .plf-dropzone:hover{border-color:#3b82f6;background:rgba(37,99,235,.12)}
+[data-bs-theme="dark"] #plf-workspace .plf-dz-preview{background:#18181b;border-color:#27272a}
+[data-bs-theme="dark"] #plf-workspace .plf-dz-text{color:#d4d4d8}
+[data-bs-theme="dark"] #plf-workspace .plf-btn-add-field,[data-bs-theme="dark"] #plf-workspace .plf-btn-back{background:#18181b;border-color:#27272a;color:#f4f4f5}
+[data-bs-theme="dark"] #plf-workspace .plf-btn-add-field:hover,[data-bs-theme="dark"] #plf-workspace .plf-btn-back:hover{background:#27272a;border-color:#3f3f46}
+[data-bs-theme="dark"] #plf-workspace .plf-sub-item{background:#111114;border-color:#27272a}
+[data-bs-theme="dark"] #plf-workspace .plf-remove-field:hover{background:rgba(220,38,38,.18)}
 </style>
 
 <div class="page-header d-print-none" aria-label="Page header">
-    <div class="container-xl">
-        <div class="row g-2 align-items-center">
-            <div class="col">
-            <!-- Page pre-title -->
-                <div class="page-pretitle">
-                    <ol class="breadcrumb breadcrumb-arrow mb-0">
-                        <li class="breadcrumb-item"><a href="javascript:void(0)" onclick="load_content('Payment Link','<?php echo $site_url.$path_admin ?>/payment-link','nav-item-payment-link')">Payment Link</a></li>
-                        <li class="breadcrumb-item active"><a href="javascript:void(0)"><?php echo $is_temp_mode ? 'Create Temp Link' : 'Create Payment Link'; ?></a></li>
-                    </ol>
-                </div>
-                <h2 class="page-title"><?php echo $is_temp_mode ? 'Create Temp Link' : 'Create Payment Link'; ?></h2>
-            </div>
+    <div class="container-xl plf-head" style="max-width:none;">
+        <div class="plf-crumb">
+            <a href="javascript:void(0)" onclick="load_content('Payment Link','<?php echo $site_url.$path_admin ?>/payment-link','nav-item-payment-link')">Payment Links</a>
+            <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            <span><?= $is_temp_mode ? 'Create Temp Link' : 'Create Payment Link' ?></span>
         </div>
+        <h2 class="plf-title"><?= $is_temp_mode ? 'Create Temporary Link' : 'Create Payment Link' ?></h2>
     </div>
 </div>
 
-<div class="page-body">
+<div class="page-body" id="plf-workspace">
     <div class="container-xl">
-        <div class="row g-gs">
-            <div class="col-12 col-xxl-12">
-                <form class="form-paymentLink-create" enctype="multipart/form-data">
-                    <input type="hidden" name="action" value="paymentLink-create">
-                    <input type="hidden" name="csrf_token" value="<?= $csrf_token; ?>">
+        <form class="form-paymentLink-create" enctype="multipart/form-data">
+            <input type="hidden" name="action" value="paymentLink-create">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
+            <?php if ($is_temp_mode): ?><input type="hidden" name="is_temporary" value="1"><?php endif; ?>
 
-                    <div class="row g-3">
-                        <div class="col-lg-12">
-                            <div class="card p-2">
-                                <div class="card-body">
-                                    <div class="row g-3">
-                                        <div class="col-lg-8">
-                                            <label for="username" class="form-label">Product Title <span class="text-danger">*</span></label>
-                                            <div class="input-group">
-                                                <input type="text" class="form-control" name="title" placeholder="Product Title" required="">
-                                            </div>
-                                        </div>
+            <div class="plf-split">
+                <div class="plf-card">
+                    <div class="plf-card-head">
+                        <div>
+                            <h3 class="plf-card-title">Product Information</h3>
+                            <p class="plf-card-sub">What the customer is paying for</p>
+                        </div>
+                    </div>
+                    <div class="plf-card-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="plf-label" for="plf-title">Product name<span class="req">*</span></label>
+                                <input type="text" class="form-control" id="plf-title" name="title" placeholder="e.g. Premium Subscription" required>
+                            </div>
 
-                                        <div class="col-lg-4">
-                                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                                <label for="quantity" class="form-label mb-0">Quantity</label>
-                                                <div class="custom-control custom-checkbox custom-control-sm">
-                                                    <input type="checkbox" class="custom-control-input" id="limitQuantity" onchange="toggleQuantityInput(this)">
-                                                    <label class="custom-control-label" for="limitQuantity">Limit Quantity</label>
-                                                </div>
-                                            </div>
-                                            <div class="input-group">
-                                                <input type="number" class="form-control" name="quantity" id="quantityInput" placeholder="Unlimited" disabled value="">
-                                            </div>
-                                            <script>
-                                                function toggleQuantityInput(checkbox) {
-                                                    const input = document.getElementById('quantityInput');
-                                                    if(checkbox.checked) {
-                                                        input.disabled = false;
-                                                        input.required = true;
-                                                        input.focus();
-                                                    } else {
-                                                        input.disabled = true;
-                                                        input.required = false;
-                                                        input.value = '';
-                                                    }
-                                                }
-                                            </script>
-                                        </div>
+                            <div class="col-md-6">
+                                <div class="plf-qty-head">
+                                    <label class="plf-label m-0" for="quantityInput">Quantity</label>
+                                    <label class="plf-qty-toggle">
+                                        <input type="checkbox" id="limitQuantity" onchange="toggleQuantityInput(this)">
+                                        <span>Limit Quantity</span>
+                                    </label>
+                                </div>
+                                <input type="number" class="form-control" name="quantity" id="quantityInput" placeholder="Unlimited" disabled value="">
+                            </div>
 
-                                        <div class="col-lg-12">
-                                            <label for="username" class="form-label">Product Description</label>
-                                            <div class="input-group">
-                                                <textarea name="description" class="form-control"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="col-lg-12">
-                                            <label for="return_url" class="form-label">Redirect Link</label>
-                                            <div class="input-group">
-                                                <input type="text" name="return_url" class="form-control" placeholder="https://yourwebsite.com/success">
-                                            </div>
-                                        </div>
+                            <div class="col-12">
+                                <label class="plf-label" for="plf-desc">Product description</label>
+                                <textarea name="description" id="plf-desc" class="form-control" placeholder="Describe what the customer is paying for..."></textarea>
+                            </div>
 
-                                        <div class="col-lg-12">
-                                            <label for="image" class="form-label">Product Image</label>
-                                            <div class="input-group">
-                                                <input type="file" name="image" class="form-control" accept="image/*">
-                                            </div>
-                                        </div>
+                            <div class="col-md-6">
+                                <label class="plf-label">Currency<span class="req">*</span></label>
+                                <select class="js-select in-currency" name="currency" data-search="true" data-remove="true" data-placeholder="Select currency" required onchange="FNcurrency()">
+                                    <?php foreach ($currencies as $row): ?>
+                                        <option value="<?= htmlspecialchars($row['code'], ENT_QUOTES, 'UTF-8') ?>" <?= ($global_brand_currency_code == $row['code']) ? 'selected' : '' ?>><?= htmlspecialchars($row['code'], ENT_QUOTES, 'UTF-8') ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
 
-                                        <div class="col-md-3">
-                                            <div class="form-group">
-                                                <label class="form-label">Currency <span class="text-danger">*</span></label>
-                                                <div class="form-control-wrap">
-                                                    <select class="js-select in-currency" name="currency" data-search="true" data-remove="true" data-placeholder="Select currency" required onchange="FNcurrency()">
-                                                        <?php
-                                                            $response_brand = json_decode(getData($db_prefix . 'currency', 'WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" ORDER BY 1 DESC'), true);
-                                                            if ($response_brand['status'] == true) {
-                                                                foreach ($response_brand['response'] as $row) {
-                                                        ?>
-                                                                    <option value="<?php echo $row['code'] ?>" <?php echo ($global_brand_currency_code == $row['code']) ? 'selected' : '';?>><?php echo $row['code'] ?></option>
-                                                        <?php
-                                                                }
-                                                            }
-                                                        ?>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="col-lg-3">
-                                            <label for="username" class="form-label">Amount</label>
-                                            <div class="input-group">
-                                                <span class="input-group-text bg-white currency-code">BDT</span>
-                                                <input type="text" class="form-control invoice-amount" name="amount" aria-label="Amount (to the nearest dollar)" placeholder="0" required="">
-                                            </div>
-                                        </div>
-
-                                        <div class="col-lg-3">
-                                            <div class="form-group">
-                                                <label for="username" class="form-label">Expiry Date</label>
-                                                <div class="form-control-wrap">
-                                                    <input type="date" class="form-control" name="expiry_date" placeholder="dd/mm/yyyy"> 
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="col-lg-3">
-                                            <div class="form-group">
-                                                <label for="email-address" class="form-label">Status <span class="text-danger">*</span></label>
-                                                <div class="form-control-wrap">
-                                                    <select class="js-select" name="status" data-search="true" data-remove="true" data-placeholder="Select a status" required>
-                                                        <option value="active" selected>Active</option>
-                                                        <option value="inactive">Inactive</option>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <?php if ($is_temp_mode): ?>
-                                        <input type="hidden" name="is_temporary" value="1">
-                                        
-                                        <div class="col-lg-12">
-                                            <div class="form-group">
-                                                <label class="form-label">Allowed Payment Gateways <span class="text-muted">(Optional)</span></label>
-                                                <div class="form-control-wrap">
-                                                    <select class="js-select" name="allowed_gateways[]" multiple data-search="true" data-remove="true" data-placeholder="Select gateways (leave empty for all)">
-                                                        <?php
-                                                            $response_gateway = json_decode(getData($db_prefix . 'gateways', 'WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND status="active" ORDER BY 1 DESC'), true);
-                                                            if ($response_gateway['status'] == true) {
-                                                                foreach ($response_gateway['response'] as $gw) {
-                                                                    echo '<option value="' . $gw['gateway_id'] . '">' . htmlspecialchars($gw['display'] ?? $gw['name']) . '</option>';
-                                                                }
-                                                            }
-                                                        ?>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <?php endif; ?>
-                                    </div>
+                            <div class="col-md-6">
+                                <label class="plf-label">Amount<span class="req">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text currency-code"><?= htmlspecialchars($global_brand_currency_code ?? 'BDT', ENT_QUOTES, 'UTF-8') ?></span>
+                                    <input type="text" class="form-control invoice-amount" name="amount" placeholder="0" required>
                                 </div>
                             </div>
 
-                            <!--items--> 
-                            <!--items--> 
-                            <!--items--> 
-                            <div class="item-list">
-
+                            <div class="col-md-6">
+                                <label class="plf-label">Expire Date</label>
+                                <input type="date" class="form-control" name="expiry_date">
                             </div>
-                            <!--items--> 
-                            <!--items--> 
-                            <!--items--> 
 
-                            <center>
-                                <a href="javascript:void(0)" class="btn bg-white text-dark mt-3 mb-3" onclick="add_new_item()">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-plus"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-                                    <span>Add New Field</span>
-                                </a>
-                            </center>
-                        </div>
-                    </div>
-                    
-                    <div class="pt-3">
-                        <button class="btn btn-primary btn-paymentLink-create" type="submit">Create</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-</div>
-
-
-<script data-cfasync="false">
-    function FNcurrency(){
-        var currency_main = document.querySelector(".in-currency").value;
-
-        document.querySelectorAll('.currency-code').forEach(el => {
-            el.innerHTML = currency_main; 
-        });
-    }
-    FNcurrency();
-
-    function add_new_item(){
-        const itemList = document.querySelector('.item-list');
-
-        const uniqueId = 'item-card-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-
-        const itemCard = document.createElement('div');
-        itemCard.classList.add('card', 'mt-3');
-        itemCard.id = uniqueId; // ✅ unique ID added
-        itemCard.innerHTML = `
-            <div class="card-header align-items-center justify-content-between">
-                <h3 class="card-title">Input field</h3>
-                <svg class="remove-item text-danger" style=" cursor: pointer; " xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-trash"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0" /><path d="M10 11l0 6" /><path d="M14 11l0 6" /><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" /><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" /></svg>
-            </div>
-            <div class="card-body p-4 pt-3">
-                <div class="row g-3">
-                    <div class="col-lg-6">
-                        <div class="form-group">
-                            <label for="formType" class="form-label">Form Type <span class="text-danger">*</span></label>
-                            <div class="form-control-wrap">
-                                <select class="js-select" name="items[${uniqueId}][formType]" id="formType" data-search="true" data-remove="true" data-placeholder="Select a type" onchange="formTypeF('${uniqueId}')" required>
-                                    <option value="text" selected>Text</option>
-                                    <option value="textarea">Textarea</option>
-                                    <option value="select">Select</option>
-                                    <option value="file">File</option>
-                                    <option value="checkbox">Checkbox</option>
-                                    <option value="radio">Radio</option>
+                            <div class="col-md-6">
+                                <label class="plf-label">Status<span class="req">*</span></label>
+                                <select class="js-select" name="status" data-search="true" data-remove="true" data-placeholder="Select a status" required>
+                                    <option value="active" selected>Active</option>
+                                    <option value="inactive">Inactive</option>
                                 </select>
                             </div>
-                        </div>
-                    </div>
 
-                    <div class="col-lg-6">
-                        <div class="form-group">
-                            <label class="form-label">Field Name <span class="text-danger">*</span></label>
-                            <div class="form-control-wrap">
-                                <input type="text" class="form-control" name="items[${uniqueId}][fieldName]" id="fieldName" placeholder="Enter field name"  required>
+                            <div class="col-12">
+                                <label class="plf-label" for="return_url">Redirect URL <span style="color:#71717a;font-weight:400;">(Optional)</span></label>
+                                <input type="text" id="return_url" name="return_url" class="form-control" placeholder="https://yourwebsite.com/success">
                             </div>
-                        </div>
-                    </div>
 
-                    <div class="col-lg-6">
-                        <div class="form-group">
-                            <label for="required" class="form-label">Required <span class="text-danger">*</span></label>
-                            <div class="form-control-wrap">
-                                <select class="js-select" name="items[${uniqueId}][required]" id="required" data-search="true" data-remove="true" data-placeholder="Select a type" required>
-                                    <option value="true" selected>Yes</option>
-                                    <option value="false">No</option>
+                            <?php if ($is_temp_mode): ?>
+                            <div class="col-12">
+                                <label class="plf-label">Allowed Payment Gateways <span style="color:#71717a;font-weight:400;">(Optional)</span></label>
+                                <select class="js-select" name="allowed_gateways[]" multiple data-search="true" data-remove="true" data-placeholder="Select gateways (leave empty for all)">
+                                    <?php foreach ($gateways as $gw): ?>
+                                        <option value="<?= htmlspecialchars($gw['gateway_id'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($gw['display'] ?? $gw['name'], ENT_QUOTES, 'UTF-8') ?></option>
+                                    <?php endforeach; ?>
                                 </select>
                             </div>
-                        </div>
-                    </div>
-
-                    <div class="col-lg-6 formType-File d-none">
-                        <div class="form-group">
-                            <label for="fileExtensions" class="form-label">File Extensions <span class="text-danger">*</span></label>
-                            <div class="form-control-wrap">
-                                <select class="js-select" name="items[${uniqueId}][fileExtensions][]" multiple id="fileExtensions" data-search="true" data-remove="true" data-placeholder="Select extensions">
-                                    <option value="jpg">JPG</option>
-                                    <option value="jpeg">JPEG</option>
-                                    <option value="png">PNG</option>
-                                    <option value="gif">GIF</option>
-                                    <option value="webp">WEBP</option>
-                                    <option value="bmp">BMP</option>
-                                    <option value="svg">SVG</option>
-                                    <option value="ico">ICO</option>
-                                    <option value="tiff">TIFF</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="col-lg-6 formType-Select d-none">
-                        <div class="form-group">
-                            <label class="form-label">Add Options <span class="text-danger">*</span></label>
-                            <div class="form-control-wrap">
-                                <input type="text" class="js-tags form-control" id="items[${uniqueId}][addOptions][]" placeholder="Type and press Enter">
-                            </div>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
+
+                <div class="plf-card">
+                    <div class="plf-card-head">
+                        <div>
+                            <h3 class="plf-card-title">Product Image</h3>
+                        </div>
+                    </div>
+                    <div class="plf-card-body">
+                        <label class="plf-dropzone" id="plf-dropzone" for="plf-image-input">
+                            <div class="plf-dz-preview" id="plf-img-preview">
+                                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                            </div>
+                            <div class="plf-dz-text">Drag &amp; Drop your files or <strong>Browse</strong></div>
+                            <input type="file" id="plf-image-input" name="image" class="plf-file-hidden" accept="image/*">
+                        </label>
+                        <div class="plf-dz-hint" id="plf-img-name">Upload a product image (max 5MB, JPG/PNG/GIF/WEBP)</div>
+                    </div>
+                </div>
             </div>
-        `;
 
-        // Append item card to the list
-        itemList.appendChild(itemCard);
+            <div class="plf-card">
+                <div class="plf-card-head">
+                    <div>
+                        <h3 class="plf-card-title">User input fields</h3>
+                    </div>
+                </div>
+                <div class="plf-card-body">
+                    <div class="item-list"></div>
+                    <div class="plf-add-field-wrap">
+                        <button type="button" class="plf-btn-add-field" onclick="add_new_item()">
+                            <span>Add new field</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
 
-        initChoices('.js-select');
-        initTags();
+            <div class="plf-save-bar">
+                <button class="plf-btn-save btn-paymentLink-create" type="submit">Create Payment Link</button>
+                <button type="button" class="plf-btn-back" onclick="load_content('Payment Link','<?php echo $site_url.$path_admin ?>/payment-link','nav-item-payment-link')">Back</button>
+            </div>
+        </form>
+    </div>
+</div>
 
-        // Add event listener to remove icon
-        const removeBtn = itemCard.querySelector('.remove-item');
-        removeBtn.addEventListener('click', function() {
-            itemCard.remove();
-        });
-    }
+<script data-cfasync="false">
+(function ($) {
+    var ENDPOINT = <?= json_encode($site_url . $path_admin . '/dashboard', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var LIST_URL = <?= json_encode($site_url . $path_admin . '/payment-link', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 
-    function formTypeF(itemID) {
-        var item = document.querySelector("#" + itemID);
+    $(document).off('.plCreate');
 
-        var formType = item.querySelector('#formType').value;
-
-        if (formType === "select" || formType === "file" || formType === "checkbox" || formType === "radio") {
-            if (formType === "file") {
-                item.querySelector('.formType-File').classList.remove('d-none');
-                item.querySelector('.formType-Select').classList.add('d-none');
-            }else{
-                item.querySelector('.formType-File').classList.add('d-none');
-                item.querySelector('.formType-Select').classList.remove('d-none');
-            }
-        } else {
-            item.querySelector('.formType-File').classList.add('d-none');
-            item.querySelector('.formType-Select').classList.add('d-none');
+    function toast(type, title, desc) {
+        var ok = type === 'success';
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + (ok ? '#2563eb' : '#dc2626') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/>' + (ok ? '<path d="M9 12l2 2l4 -4"/>' : '<path d="M12 9v4"/><path d="M12 16v.01"/>') + '</svg>';
+        if (typeof createToast === 'function') {
+            createToast({ title: title || (ok ? 'Created' : 'Something Wrong!'), description: desc || 'For further assistance, please contact our support team.', svg: svg, timeout: 6000, top: 70 });
         }
     }
 
-    $('.form-paymentLink-create').submit(function (e) {
-        e.preventDefault();
+    window.toggleQuantityInput = function (checkbox) {
+        var input = document.getElementById('quantityInput');
+        if (!input) return;
+        if (checkbox.checked) {
+            input.disabled = false; input.required = true; input.focus();
+        } else {
+            input.disabled = true; input.required = false; input.value = '';
+        }
+    };
 
-        var btn = document.querySelector(".btn-paymentLink-create").innerHTML;
-        document.querySelector(".btn-paymentLink-create").innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
+    window.FNcurrency = function () {
+        var el = document.querySelector('#plf-workspace .in-currency');
+        if (!el) return;
+        document.querySelectorAll('#plf-workspace .currency-code').forEach(function (c) { c.textContent = el.value; });
+    };
+    window.FNcurrency();
 
-        var formData = new FormData(this);
-
-        $.ajax({
-            type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: formData,
-            contentType: false,
-            processData: false,
-            dataType: 'json',
-            success: function (response) {
-                closeAllBootstrapModals();
-
-                document.querySelector(".btn-paymentLink-create").innerHTML = btn;
-
-                document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                    input.value = response.csrf_token;
-                });
-                document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                    input.value = response.csrf_token;
-                });
-
-                if (response.status === 'true') {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-
-                    load_content('Payment Link','<?php echo $site_url.$path_admin ?>/payment-link','nav-item-payment-link');
-                } else {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-                }
-            },
-            error: function (xhr, status, error) {
-                createToast({
-                    title: 'Something Wrong!',
-                    description: 'For further assistance, please contact our support team.',
-                    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                    timeout: 6000,
-                    top: 70
-                });
+    function previewFile(file) {
+        if (!file || !file.type.startsWith('image/')) return;
+        document.getElementById('plf-img-name').textContent = file.name;
+        var reader = new FileReader();
+        reader.onload = function (e) {
+            document.getElementById('plf-img-preview').innerHTML = '<img src="' + e.target.result + '" alt="Preview">';
+        };
+        reader.readAsDataURL(file);
+    }
+    $(document).on('change.plCreate', '#plf-image-input', function () {
+        if (this.files && this.files[0]) previewFile(this.files[0]);
+    });
+    var dz = document.getElementById('plf-dropzone');
+    if (dz) {
+        ['dragenter', 'dragover'].forEach(function (ev) {
+            dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('is-drag'); });
+        });
+        ['dragleave', 'drop'].forEach(function (ev) {
+            dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('is-drag'); });
+        });
+        dz.addEventListener('drop', function (e) {
+            var files = e.dataTransfer && e.dataTransfer.files;
+            if (files && files.length) {
+                var inp = document.getElementById('plf-image-input');
+                inp.files = files;
+                previewFile(files[0]);
             }
         });
+    }
+
+    window.formTypeF = function (itemID) {
+        var item = document.getElementById(itemID);
+        if (!item) return;
+        var formType = item.querySelector('.plf-field-type').value;
+        var fFile = item.querySelector('.formType-File');
+        var fSel  = item.querySelector('.formType-Select');
+        if (formType === 'file') {
+            fFile.classList.remove('d-none'); fSel.classList.add('d-none');
+        } else if (formType === 'select' || formType === 'checkbox' || formType === 'radio') {
+            fFile.classList.add('d-none'); fSel.classList.remove('d-none');
+        } else {
+            fFile.classList.add('d-none'); fSel.classList.add('d-none');
+        }
+    };
+
+    window.add_new_item = function () {
+        var itemList = document.querySelector('#plf-workspace .item-list');
+        var uniqueId = 'item-card-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+        var card = document.createElement('div');
+        card.className = 'plf-sub-item';
+        card.id = uniqueId;
+        card.innerHTML =
+            '<div class="plf-sub-item-head">' +
+                '<h4 class="plf-sub-item-title">Custom Input Field</h4>' +
+                '<button type="button" class="plf-remove-field remove-item" title="Remove field"><svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clip-rule="evenodd"/></svg></button>' +
+            '</div>' +
+            '<div class="row g-3">' +
+                '<div class="col-lg-6"><label class="plf-label">Form Type<span class="req">*</span></label>' +
+                    '<select class="js-select plf-field-type" name="items[' + uniqueId + '][formType]" data-search="true" data-remove="true" data-placeholder="Select a type" onchange="formTypeF(\'' + uniqueId + '\')" required>' +
+                        '<option value="text" selected>Text</option><option value="textarea">Textarea</option><option value="select">Select</option><option value="file">File</option><option value="checkbox">Checkbox</option><option value="radio">Radio</option>' +
+                    '</select></div>' +
+                '<div class="col-lg-6"><label class="plf-label">Field Name<span class="req">*</span></label>' +
+                    '<input type="text" class="form-control" name="items[' + uniqueId + '][fieldName]" placeholder="e.g. Delivery Address" required></div>' +
+                '<div class="col-lg-6"><label class="plf-label">Required<span class="req">*</span></label>' +
+                    '<select class="js-select" name="items[' + uniqueId + '][required]" data-search="true" data-remove="true" required><option value="true" selected>Yes</option><option value="false">No</option></select></div>' +
+                '<div class="col-lg-6 formType-File d-none"><label class="plf-label">File Extensions<span class="req">*</span></label>' +
+                    '<select class="js-select" name="items[' + uniqueId + '][fileExtensions][]" multiple data-search="true" data-remove="true" data-placeholder="Select extensions">' +
+                        '<option value="jpg">JPG</option><option value="jpeg">JPEG</option><option value="png">PNG</option><option value="gif">GIF</option><option value="webp">WEBP</option><option value="bmp">BMP</option><option value="svg">SVG</option><option value="ico">ICO</option><option value="tiff">TIFF</option>' +
+                    '</select></div>' +
+                '<div class="col-lg-6 formType-Select d-none"><label class="plf-label">Add Options<span class="req">*</span></label>' +
+                    '<input type="text" class="js-tags form-control" id="items[' + uniqueId + '][addOptions][]" placeholder="Type and press Enter"></div>' +
+            '</div>';
+
+        itemList.appendChild(card);
+        if (typeof initChoices === 'function') initChoices('.js-select');
+        if (typeof initTags === 'function') initTags();
+        card.querySelector('.remove-item').addEventListener('click', function () { card.remove(); });
+    };
+
+    $(document).on('submit.plCreate', '#plf-workspace .form-paymentLink-create', function (e) {
+        e.preventDefault();
+        var $btn = $(this).find('.btn-paymentLink-create');
+        if ($btn.prop('disabled')) return;
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm" role="status"></span> Creating...');
+
+        $.ajax({
+            type: 'POST', url: ENDPOINT,
+            data: new FormData(this),
+            contentType: false, processData: false, dataType: 'json',
+            success: function (res) {
+                if (typeof closeAllBootstrapModals === 'function') closeAllBootstrapModals();
+                if (res && res.csrf_token) {
+                    document.querySelectorAll('input[name="csrf_token"], input[name="csrf_token_default"]').forEach(function (i) { i.value = res.csrf_token; });
+                }
+                if (res && res.status === 'true') {
+                    toast('success', res.title, res.message);
+                    if (typeof load_content === 'function') load_content('Payment Link', LIST_URL, 'nav-item-payment-link');
+                } else {
+                    toast('error', res && res.title, res && res.message);
+                }
+            },
+            error: function () { toast('error'); },
+            complete: function () { $btn.prop('disabled', false).html(origHtml); }
+        });
     });
+})(jQuery);
 </script>

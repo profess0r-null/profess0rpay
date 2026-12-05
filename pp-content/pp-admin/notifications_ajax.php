@@ -1,141 +1,84 @@
 <?php
-    declare(strict_types=1);
-
-    if (!defined('Profess0rPay_INIT')) {
-        http_response_code(403);
-        exit('Direct access not allowed');
+if (!defined('Profess0rPay_INIT')) { http_response_code(403); exit; }
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+if ($global_user_login != true) { http_response_code(401); exit(json_encode(['status'=>false,'message'=>'Please sign in again.'])); }
+require_once __DIR__.'/../pp-include/pp-notifications.php';
+try {
+    $db=notificationStore();
+    $user=(string)($global_user_response['response'][0]['a_id'] ?? '');
+    if ($user==='') throw new RuntimeException('Account unavailable.');
+    $role=$global_user_response['response'][0]['role'] ?? '';
+    $admin=in_array($role,['','admin'],true);
+    $brand=(string)($global_response_permission['response'][0]['brand_id'] ?? '');
+    $permissions=json_decode($global_response_permission['response'][0]['permission'] ?? '{}',true) ?: [];
+    $categories=['payments'=>'transaction','devices'=>'device','security'=>'activities','system'=>'system_settings'];
+    $allowed=[];
+    foreach ($categories as $category=>$page) if ($admin || canAccessPage($permissions,$page,$role)) $allowed[]=$category;
+    $action=is_string(($_POST['nc_action'] ?? $_GET['action'] ?? null)) ? ($_POST['nc_action'] ?? $_GET['action']) : '';
+    if (!in_array($action,['get_unread','history'],true)) {
+        $token=$_POST['notification_token'] ?? null;
+        if ($_SERVER['REQUEST_METHOD']!=='POST' || !is_string($token) || empty($_SESSION['notification_token']) || !hash_equals($_SESSION['notification_token'],$token)) {
+            http_response_code(403); throw new RuntimeException('Refresh the page before trying again.');
+        }
     }
-
-    if ($global_user_login != true) {
-        http_response_code(401);
-        exit(json_encode(['status' => false, 'message' => 'Unauthorized']));
+    session_write_close();
+    if ($action==='maintenance') {
+        if ($admin) require __DIR__.'/notification-maintenance.php';
+        echo json_encode(['status'=>true]); exit;
     }
-
-    header('Content-Type: application/json');
-
-    $action = $_POST['action'] ?? $_GET['action'] ?? '';
-
-    if ($action === 'get_unread') {
-        // Device Offline Check
-        $devices = json_decode(getData($db_prefix.'device', "WHERE status = 'used'"), true);
-        if (isset($devices['status']) && $devices['status'] == true) {
-            foreach ($devices['response'] as $device) {
-                $device_name = (string)($device['name'] ?? '');
-                $device_id = (string)($device['id'] ?? '');
-                $last_active = strtotime((string)($device['updated_date'] ?? ''));
-                if ($last_active === false || $last_active <= 0) { $last_active = time(); }
-                $now = time();
-                
-                $lockFile = __DIR__ . '/../tmp/offline_alert_' . $device_id . '.txt';
-                if (($now - $last_active) > 3600) {
-                    if (!file_exists(__DIR__ . '/../tmp')) {
-                        @mkdir(__DIR__ . '/../tmp', 0777, true);
-                    }
-                    $last_alert = @file_get_contents($lockFile);
-                    if (!$last_alert || ($now - (int)$last_alert) > 86400) { // 24 hours
-                        if (function_exists('addNotification')) {
-                            addNotification("Device Offline", "Device '" . $device_name . "' has been offline for over an hour. Check battery or internet!", "warning");
-                            @file_put_contents($lockFile, $now);
-                        }
-                    }
-                } else {
-                    if (file_exists($lockFile)) {
-                        @unlink($lockFile);
-                    }
-                }
-            }
-        }
-
-        // System Update Check
-        $updateLockFile = __DIR__ . '/../tmp/last_update_check.txt';
-        if (!file_exists(__DIR__ . '/../tmp')) {
-            @mkdir(__DIR__ . '/../tmp', 0777, true);
-        }
-        $mtime = @filemtime($updateLockFile);
-        if ($mtime === false) { $mtime = 0; }
-        if (!file_exists($updateLockFile) || (time() - $mtime) > 43200) {
-            @file_put_contents($updateLockFile, time());
-            $updaterClass = __DIR__ . '/../pp-include/class-updater.php';
-            if ($updaterClass && file_exists($updaterClass)) {
-                require_once $updaterClass;
-                try {
-                    $updater = new Profess0rPayUpdater();
-                    $latestRelease = $updater->getLatestRelease();
-                    if ($latestRelease && isset($latestRelease['tag_name'])) {
-                        $currentVersion = '1.0.0';
-                        $pdo = connectDatabase();
-                        $stmt = $pdo->prepare("SELECT `value` FROM `{$db_prefix}env` WHERE `option_name` = 'pp_version'");
-                        $stmt->execute();
-                        if($val = $stmt->fetchColumn()) {
-                            $currentVersion = $val;
-                        }
-                        if (version_compare($currentVersion, ltrim($latestRelease['tag_name'], 'v'), '<')) {
-                            $recentUpdateAlerts = json_decode(getData($db_prefix.'notifications', "WHERE type='info' AND title='System Update Available' AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)"), true);
-                            if (isset($recentUpdateAlerts['status']) && $recentUpdateAlerts['status'] == false && function_exists('addNotification')) {
-                                addNotification("System Update Available", "New version " . $latestRelease['tag_name'] . " is available. Go to System Settings to update!", "info");
-                            }
-                        }
-                    }
-                } catch (Exception $e) {}
-            }
-        }
-
-        $devices_total = 0;
-        $devices_online = 0;
-        $devices_offline = 0;
-        if (isset($devices['status']) && $devices['status'] == true && is_array($devices['response'])) {
-            $devices_total = count($devices['response']);
-            $now_t = time();
-            foreach ($devices['response'] as $d) {
-                $last_active_t = strtotime((string)($d['updated_date'] ?? ''));
-                if ($last_active_t !== false && ($now_t - $last_active_t) <= 3600) {
-                    $devices_online++;
-                } else {
-                    $devices_offline++;
-                }
-            }
-        }
-        $system_status = [
-            'devices_total' => $devices_total,
-            'devices_online' => $devices_online,
-            'devices_offline' => $devices_offline,
-            'overall' => ($devices_offline > 0) ? 'warning' : 'operational'
-        ];
-
-        $notifications = json_decode(getData($db_prefix.'notifications', 'ORDER BY id DESC LIMIT 10'), true);
-        
-        $unread_count_data = json_decode(getData($db_prefix.'notifications', 'WHERE is_read = 0'), true);
-        $unread_count = (isset($unread_count_data['status']) && $unread_count_data['status'] == true && isset($unread_count_data['response']) && is_array($unread_count_data['response'])) ? count($unread_count_data['response']) : 0;
-        
-        if (isset($notifications['status']) && $notifications['status'] == true && isset($notifications['response']) && is_array($notifications['response'])) {
-            $tz = (isset($global_response_brand['response'][0]['timezone']) && $global_response_brand['response'][0]['timezone'] !== '--' && $global_response_brand['response'][0]['timezone'] !== '') ? $global_response_brand['response'][0]['timezone'] : 'Asia/Dhaka';
-            foreach ($notifications['response'] as &$n) {
-                if (function_exists('convertUTCtoUserTZ')) {
-                    $n['time_formatted'] = convertUTCtoUserTZ($n['created_at'], $tz, 'h:i A');
-                } else {
-                    $n['time_formatted'] = date('h:i A', strtotime($n['created_at']));
-                }
-            }
-            echo json_encode(['status' => true, 'count' => $unread_count, 'data' => $notifications['response'], 'system_status' => $system_status]);
-        } else {
-            echo json_encode(['status' => true, 'count' => 0, 'data' => [], 'system_status' => $system_status]);
-        }
-    } 
-    elseif ($action === 'mark_read') {
-        $id = $_POST['id'] ?? $_GET['id'] ?? '';
-        if ($id === 'all') {
-            updateData($db_prefix.'notifications', ['is_read'], [1], "is_read = 0");
-        } else {
-            updateData($db_prefix.'notifications', ['is_read'], [1], "id = '$id'");
-        }
-        echo json_encode(['status' => true]);
+    $params=[$user];
+    $scope='1=0';
+    if ($admin) { $scope="(m.recipient='' OR m.recipient IS NULL OR m.recipient=?)"; $params[]=$user; }
+    elseif ($allowed) {
+        $scope="m.notification_id IS NOT NULL AND (m.recipient=? OR (m.recipient='' AND m.brand_id=? AND m.brand_id<>'')) AND m.category IN (".implode(',',array_fill(0,count($allowed),'?')).")";
+        array_push($params,$user,$brand,...$allowed);
     }
-    elseif ($action === 'clear_all') {
-        deleteData($db_prefix.'notifications', "id > 0");
-        echo json_encode(['status' => true]);
-    } 
-    else {
-        echo json_encode(['status' => false, 'message' => 'Invalid action']);
+    $from=" FROM `{$db_prefix}notifications` n LEFT JOIN `{$db_prefix}notification_meta` m ON m.notification_id=n.id LEFT JOIN `{$db_prefix}notification_state` s ON s.notification_id=n.id AND s.user_id=? WHERE ($scope)";
+    $query=function($sql,$args) use($db) { $q=$db->prepare($sql); $q->execute($args); return $q; };
+    if (in_array($action,['mark_read','mark_unread','clear_all','dismiss','restore_all'],true)) {
+        $where=''; $args=$params;
+        if (in_array($action,['mark_read','mark_unread','dismiss'],true) && ($_POST['id'] ?? '')!=='all') {
+            $id=filter_var($_POST['id'] ?? '',FILTER_VALIDATE_INT);
+            if (!$id || $id<1) throw new RuntimeException('Invalid notification.');
+            $where=' AND n.id=?'; $args[]=$id;
+        }
+        $read=$action==='mark_unread'?0:1;
+        $dismiss=$action==='clear_all'||$action==='dismiss'?1:0;
+        $update=($action==='restore_all')?'dismissed=0':(($action==='clear_all'||$action==='dismiss')?'dismissed=1':'is_read=VALUES(is_read)');
+        $sql="INSERT INTO `{$db_prefix}notification_state` (notification_id,user_id,is_read,dismissed) SELECT n.id,?, $read, $dismiss".$from.$where." ON DUPLICATE KEY UPDATE $update";
+        $query($sql,array_merge([$user],$args));
+        echo json_encode(['status'=>true]); exit;
     }
-    exit;
-?>
+    if (!in_array($action,['get_unread','history'],true)) throw new RuntimeException('Unknown action.');
+    $visible=' AND COALESCE(s.dismissed,0)=0';
+    $count=(int)$query('SELECT COUNT(*)'.$from.$visible.' AND COALESCE(s.is_read,n.is_read)=0',$params)->fetchColumn();
+    $filter=$_GET['filter'] ?? 'all';
+    if ($filter==='unread') $visible.=' AND COALESCE(s.is_read,n.is_read)=0';
+    $category=$_GET['category'] ?? '';
+    if (in_array($category,array_keys($categories),true)) { $visible.=" AND COALESCE(m.category, CASE WHEN n.title REGEXP 'security|login|password|auth' THEN 'security' WHEN n.title LIKE '%device%' THEN 'devices' WHEN n.title REGEXP 'payment|webhook|order' THEN 'payments' ELSE 'system' END)=?"; $params[]=$category; }
+    $search=trim(is_string($_GET['search'] ?? null)?$_GET['search']:'');
+    if ($search!=='') { $visible.=' AND (n.title LIKE ? OR n.message LIKE ?)'; $params[]='%'.substr($search,0,150).'%'; $params[]='%'.substr($search,0,150).'%'; }
+    $total=(int)$query('SELECT COUNT(*)'.$from.$visible,$params)->fetchColumn();
+    $page=max(1,(int)($_GET['notification_page'] ?? 1)); $limit=20; $offset=($page-1)*$limit;
+    $rows=$query('SELECT n.*,COALESCE(s.is_read,n.is_read) AS is_read,m.category,m.target'.$from.$visible." ORDER BY n.id DESC LIMIT $limit OFFSET $offset",$params)->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as &$row) {
+        [$kind,$target]=notificationKind($row['title']);
+        $row['category']=$row['category'] ?: $kind;
+        $row['target']=$row['target'] ?? $target;
+        $row['created_iso']=str_replace(' ','T',$row['created_at']).'Z';
+    } unset($row);
+    $system=null;
+    if ($admin || in_array('devices',$allowed,true)) {
+        $q=$db->query("SELECT updated_date FROM `{$db_prefix}device` WHERE status='used' AND (android_level IS NULL OR android_level <> 'iOS')");
+        $devices=$q->fetchAll(PDO::FETCH_COLUMN); $online=0;
+        foreach($devices as $date) { $time=strtotime($date.' UTC'); if ($time && time()-$time<=3600) $online++; }
+        $system=['devices_total'=>count($devices),'devices_online'=>$online,'devices_offline'=>count($devices)-$online];
+    }
+    echo json_encode(['status'=>true,'data'=>$rows,'count'=>$count,'total'=>$total,'page'=>$page,'has_more'=>$offset+count($rows)<$total,'system_status'=>$system]);
+} catch (Throwable $e) {
+    error_log('Notification API: '.$e->getMessage());
+    if (http_response_code()<400) http_response_code(500);
+    echo json_encode(['status'=>false,'message'=>http_response_code()===403?$e->getMessage():'Notifications could not be loaded. Please retry.']);
+}
+exit;

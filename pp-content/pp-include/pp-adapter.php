@@ -9,7 +9,15 @@
         exit('Direct access not allowed');
     }
 
-    session_start();
+    require_once __DIR__.'/pp-device-info.php';
+    require_once __DIR__.'/pp-login-sessions.php';
+    require_once __DIR__.'/pp-admin-audit.php';
+
+    require_once __DIR__.'/pp-security.php';
+    require_once __DIR__.'/pp-companion-payments.php';
+
+    ini_set('session.use_strict_mode', '1');
+    session_start(['cookie_httponly' => true, 'cookie_samesite' => 'Lax', 'cookie_secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off']);
 
     if (date_default_timezone_get() !== 'UTC') {
         date_default_timezone_set('UTC');
@@ -20,9 +28,9 @@
     $requirements = [
         [
             'name'     => 'PHP Version',
-            'required' => '8.1.x - 8.3.x',
+            'required' => '8.3.x - 8.4.x',
             'current'  => PHP_VERSION,
-            'check'    => version_compare(PHP_VERSION, '8.1.0', '>=') && version_compare(PHP_VERSION, '8.4.0', '<')
+            'check'    => version_compare(PHP_VERSION, '8.3.0', '>=') && version_compare(PHP_VERSION, '8.5.0', '<')
         ],
         [
             'name'     => 'cURL',
@@ -91,12 +99,6 @@
             'check'    => extension_loaded('json')
         ],
         [
-            'name'     => 'allow_url_fopen',
-            'required' => 'Enabled',
-            'current'  => ini_get('allow_url_fopen') ? 'Enabled' : 'Disabled',
-            'check'    => ini_get('allow_url_fopen')
-        ],
-        [
             'name'     => 'file_uploads',
             'required' => 'Enabled',
             'current'  => ini_get('file_uploads') ? 'Enabled' : 'Disabled',
@@ -118,12 +120,13 @@
         }
     }
 
-    $path_payment = 'payment';
+    $path_payment = 'checkout';
     $path_invoice = 'invoice';
-    $path_payment_link = 'payment-link';
+    $path_payment_link = 'payment';
     $path_admin = 'admin';
     $path_cron = 'cron';
     $path_homepageRedirect = '';
+    $default_payment_link_enabled = 'disabled';
 
     if(file_exists(__DIR__ . '/pp-functions.php')){
         if (isset($pp_functions_loaded)) {
@@ -159,12 +162,13 @@
         require __DIR__ . '/../../pp-config.php';
 
         if($requriemntnoneedchecked == true){
-            $path_payment = ($value = get_env('geneal-application-settings-paymentPath')) && $value !== '--' ? $value : 'payment';
+            $path_payment = ($value = get_env('geneal-application-settings-paymentPath')) && $value !== '--' ? $value : 'checkout';
             $path_invoice = ($value = get_env('geneal-application-settings-invoicePath')) && $value !== '--' ? $value : 'invoice';
-            $path_payment_link = ($value = get_env('geneal-application-settings-paymentLinkPath')) && $value !== '--' ? $value : 'payment-link';
+            $path_payment_link = ($value = get_env('geneal-application-settings-paymentLinkPath')) && $value !== '--' ? $value : 'payment';
             $path_admin = ($value = get_env('geneal-application-settings-adminPath')) && $value !== '--' ? $value : 'admin';
             $path_cron = ($value = get_env('geneal-application-settings-cronPath')) && $value !== '--' ? $value : 'cron';
             $path_homepageRedirect = ($value = get_env('geneal-application-settings-homepageRedirect')) && $value !== '--' ? $value : '';
+            $default_payment_link_enabled = ($value = get_env('geneal-application-settings-defaultPaymentLink')) && $value !== '--' ? $value : 'disabled';
 
             $response_addonLoader = json_decode(getData($db_prefix.'addon',' WHERE status = "active" ORDER BY 1 DESC '),true);
             foreach ($response_addonLoader['response'] as $row) {
@@ -223,7 +227,7 @@
 
     $pp_adapter_loaded = true;
 
-    $dynVersion = '1.3.2';
+    $dynVersion = '2.0.0';
     try {
         if (function_exists('connectDatabase')) {
             $pdo = connectDatabase();
@@ -233,7 +237,7 @@
                 $dynVersion = $val;
             }
             
-            // Auto-migrate: Add sort_order column if it doesn't exist
+            
             $checkColStmt = $pdo->query("SHOW COLUMNS FROM `{$db_prefix}gateways` LIKE 'sort_order'");
             if ($checkColStmt && $checkColStmt->rowCount() == 0) {
                 $pdo->exec("ALTER TABLE `{$db_prefix}gateways` ADD COLUMN `sort_order` INT(11) DEFAULT 0 AFTER `status`");
@@ -257,7 +261,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
         'version_channel' => 'stable'
     ];
 
-    $directory = ltrim(rtrim(dirname($_SERVER['PHP_SELF']), '/\\') . '/', '/');
+    $directory = ltrim(pp_application_base_path($_SERVER), '/');
     $site_url = pp_site_url('fulldomain') . '/' . $directory;
 
     $temp_brand_query = json_decode(getData($db_prefix.'brands', 'LIMIT 1'), true);
@@ -268,6 +272,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
     $professorpay_logo_dark = $site_url . 'assets/images/logo-dark.png';
 
     if(isset($_GET['logout'])){
+        try {
+            if (file_exists(__DIR__.'/../../pp-config.php')) ppEndCurrentLoginSession((string)(getCookie('pp_admin') ?? getCookie('pp_2fa') ?? ''));
+        } catch (Throwable $error) { error_log('Could not expire login session: '.$error->getMessage()); }
         logoutCookie();
 ?>
         <script>
@@ -292,7 +299,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             $params = [ ':cookie' => $pp_admin, ':status' => 'active' ];
 
             $global_cookie_response = json_decode(getData($db_prefix.'browser_log', 'WHERE cookie= :cookie AND status= :status', '* FROM', $params), true);
-            if($global_cookie_response['status'] == true){
+            if($global_cookie_response['status'] == true
+                && empty(($loginSessionMeta = ppLoginSessionMeta((int)$global_cookie_response['response'][0]['id']))['pending'])){
                 $params = [ ':a_id' => $global_cookie_response['response'][0]['a_id'] ];
 
                 $global_user_response = json_decode(getData($db_prefix.'admin', 'WHERE a_id= :a_id', '* FROM', $params), true);
@@ -353,7 +361,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 $params = [ ':cookie' => getCookie('pp_2fa'), ':status' => 'active' ];
 
                 $global_cookie_response = json_decode(getData($db_prefix.'browser_log', 'WHERE cookie= :cookie AND status= :status', '* FROM', $params), true);
-                if($global_cookie_response['status'] == true){
+                if($global_cookie_response['status'] == true
+                    && (!($pendingSessionMeta = ppLoginSessionMeta((int)$global_cookie_response['response'][0]['id'])) || !empty($pendingSessionMeta['pending']))){
                     $params = [ ':a_id' => $global_cookie_response['response'][0]['a_id'], ':2fa_status' => 'enable' ];
 
                     $global_user_response = json_decode(getData($db_prefix.'admin', 'WHERE a_id= :a_id AND 2fa_status= :2fa_status', '* FROM', $params), true);
@@ -412,6 +421,13 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
     }
 
     if($global_user_login == true){
+        $sessionRoute = pp_resolve_page($_GET, $_SERVER);
+        if (!empty($pp_admin) && $global_user_response['response'][0]['status'] === 'active'
+            && $sessionRoute !== $path_admin.'/notifications_ajax'
+            && ($sessionRoute === $path_admin || str_starts_with($sessionRoute, $path_admin.'/') || isset($_POST['root']))) {
+            try { ppMarkLoginSessionSeen($global_cookie_response['response'][0], $loginSessionMeta ?? []); }
+            catch (Throwable $error) { error_log('Could not update session activity: '.$error->getMessage()); }
+        }
         $global_brand_currency_code = $global_response_brand['response'][0]['currency_code'];
         $global_brand_currency_symbol = $global_response_brand['response'][0]['currency_code'];
         $global_brand_currency_rate = 1;
@@ -425,40 +441,27 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
     if(isset($_POST['action'])){
         $action = escape_string($_POST['action'] ?? '');
-        $pp_app_token = escape_string($_POST['pp-token'] ?? '');
 
         if($action == ""){
             echo json_encode(['status' => "false", 'title' => 'Oops! Something went wrong', 'message' => 'Your request could not be processed. Please try again.']);
         }else{
-        $mobile_api_actions = ['connect-device', 'account-information', 'sms-transmit-bulk', 'update-device-status', 'get-brand-regex'];
-        if (!in_array($action, $mobile_api_actions)) {
-            if($pp_app_token == ''){
-                if (!isset($_POST['csrf_token']) || !isset($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
-                    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-                    $new_csrf_token = $_SESSION['csrf_token'];
-
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request token' , 'csrf_token' => $new_csrf_token]);
-                    exit;
-                }
-            }else{
-                $new_csrf_token = '';
-
-                $pp_app_id = escape_string($_POST['pp-app-id'] ?? '');
-                $pp_app_timestamp = escape_string($_POST['pp-app-timestamp'] ?? '');
-
-                $data = $pp_app_id . '|' . $pp_app_timestamp;
-                $expectedSignature = hash_hmac('sha256', $data, '698b7520-c604-8323-a04d-dc519bb3e1d3');
-
-                if (!hash_equals($expectedSignature, $pp_app_token)) {
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request token' , 'csrf_token' => $new_csrf_token]);
-                    exit;
-                }
-            }
+        $submittedCsrf = $_POST['csrf_token'] ?? null;
+        if (!is_string($submittedCsrf) || !hash_equals($_SESSION['csrf_token'], $submittedCsrf)) {
+            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request token', 'csrf_token' => $_SESSION['csrf_token']]);
+            exit;
         }
 
-            //$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-            $new_csrf_token = $_SESSION['csrf_token'];
             
+            $new_csrf_token = $_SESSION['csrf_token'];
+            if ($global_user_login && is_string($action) && isset(PP_ADMIN_AUDIT_ACTIONS[$action])) {
+                $ppAdminAuditWriteState = ['changed' => 0, 'failed' => false];
+            }
+            
+            if ($action === 'activities-sign-out-session' && (!$global_user_login || empty($pp_admin))) {
+                echo json_encode(['status' => 'false', 'message' => 'Sign in again to manage your sessions.', 'csrf_token' => $new_csrf_token]);
+                exit;
+            }
+
             if(isset($_POST['my-two-step-verify-code'])){
                 $auth_code = escape_string($_POST['my-two-step-verify-code'] ?? '');
 
@@ -484,8 +487,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             }
             
             if($action == "login"){
-                $email_username = escape_string($_POST['username'] ?? '');
-                $password = escape_string($_POST['password'] ?? '');
+                $email_username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+                $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+                $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+                if (strlen($email_username) > 254 || strlen($password) > 4096 || !ppAuthThrottle('login-ip', $ip, 40, 900)
+                    || !ppAuthThrottle('login-account', $email_username, 10, 900)) {
+                    http_response_code(429);
+                    echo json_encode(['status' => 'false', 'title' => 'Login unavailable', 'message' => 'Wait before trying again.', 'csrf_token' => $new_csrf_token]);
+                    exit;
+                }
         
                 if($email_username == "" || $password == ""){
                     echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
@@ -503,10 +513,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $response = json_decode(getData($db_prefix.'admin','WHERE '.$sql_email_username, '* FROM', $params),true);
         
                     if($response['status'] == true){
-                        if (password_verify($password, $response['response'][0]['password'])) {
+                        if ((password_verify($password, $response['response'][0]['password']) || password_verify(escape_string($password), $response['response'][0]['password']))) {
                             if ($response['response'][0]['status'] == "active") {
+                                session_regenerate_id(true);
                                 $cookie = bin2hex(random_bytes(16)); 
-                                $userInfo = getUserDeviceInfo();
 
                                 $params = [ ':a_id' => $response['response'][0]['a_id'], ':status' => 'active' ];
 
@@ -518,6 +528,13 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     exit();
                                 }
 
+                                try {
+                                    ppRegisterLoginSession((string)$response['response'][0]['a_id'], $cookie, $response['response'][0]['2fa_status'] === 'enable');
+                                } catch (Throwable $error) {
+                                    error_log('Could not register login session: '.$error->getMessage());
+                                    echo json_encode(['status' => 'false', 'title' => 'Login failed', 'message' => 'Could not create the login session. Try again.', 'csrf_token' => $new_csrf_token]);
+                                    exit;
+                                }
                                 if($response['response'][0]['2fa_status'] == "enable"){
                                     setsCookie('pp_2fa', $cookie);
 
@@ -539,23 +556,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     updateData($db_prefix.'admin', $columns, $values, $condition);
                                 }
                                 
-                                $columns = ['a_id', 'cookie', 'browser', 'device', 'ip', 'created_date', 'updated_date'];
-                                $values = [$response['response'][0]['a_id'], $cookie, $userInfo['browser'], $userInfo['device'], $userInfo['ip_address'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-                
-                                insertData($db_prefix.'browser_log', $columns, $values);
-                                
-                                if (function_exists('addNotification')) {
-                                    addNotification("Security Alert", "Admin logged in from IP Address: " . $userInfo['ip_address'], "info");
-                                }
-                                echo json_encode(['status' => "true", 'target' => $target, 'session_token' => $cookie, 'csrf_token' => $new_csrf_token]);
+                                echo json_encode(['status' => "true", 'target' => $target, 'csrf_token' => $new_csrf_token]);
                             }else{
                                 echo json_encode(['status' => "false", 'title' => 'Login Failed', 'message' => 'Your account has been suspended. Please contact with your admin.', 'csrf_token' => $new_csrf_token]);
                             }
                         }else{
-                            if (password_verify($password, $response['response'][0]['temp_password'])) {
+                            if ($response['response'][0]['status'] === 'active' && ppConsumeTemporaryLogin((string) $response['response'][0]['a_id'], $password)) {
                                 if ($response['response'][0]['status'] == "active") {
-                                    $cookie = bin2hex(random_bytes(16)); 
-                                    $userInfo = getUserDeviceInfo();
+                                    session_regenerate_id(true);
+                                $cookie = bin2hex(random_bytes(16)); 
 
                                     $params = [ ':a_id' => $response['response'][0]['a_id'], ':status' => 'active' ];
 
@@ -567,6 +576,13 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         exit();
                                     }
 
+                                    try {
+                                        ppRegisterLoginSession((string)$response['response'][0]['a_id'], $cookie, $response['response'][0]['2fa_status'] === 'enable');
+                                    } catch (Throwable $error) {
+                                        error_log('Could not register login session: '.$error->getMessage());
+                                        echo json_encode(['status' => 'false', 'title' => 'Login failed', 'message' => 'Could not create the login session. Try again.', 'csrf_token' => $new_csrf_token]);
+                                        exit;
+                                    }
                                     if($response['response'][0]['2fa_status'] == "enable"){
                                         setsCookie('pp_2fa', $cookie);
 
@@ -588,15 +604,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         updateData($db_prefix.'admin', $columns, $values, $condition);
                                     }
                                     
-                                    $columns = ['a_id', 'cookie', 'browser', 'device', 'ip', 'created_date', 'updated_date'];
-                                    $values = [$response['response'][0]['a_id'], $cookie, $userInfo['browser'], $userInfo['device'], $userInfo['ip_address'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-                    
-                                    insertData($db_prefix.'browser_log', $columns, $values);
-                                    
-                                    if (function_exists('addNotification')) {
-                                        addNotification("Security Alert", "Admin logged in from IP Address: " . $userInfo['ip_address'], "info");
-                                    }
-                                    echo json_encode(['status' => "true", 'target' => $target, 'session_token' => $cookie, 'csrf_token' => $new_csrf_token]);
+                                    echo json_encode(['status' => "true", 'target' => $target, 'csrf_token' => $new_csrf_token]);
                                 }else{
                                     echo json_encode(['status' => "false", 'title' => 'Login Failed', 'message' => 'Your account has been suspended. Please contact with your admin.', 'csrf_token' => $new_csrf_token]);
                                 }
@@ -622,7 +630,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-
             if($action == "2fa-verify"){
                 $code_one = escape_string($_POST['code_one'] ?? '');
                 $code_two = escape_string($_POST['code_two'] ?? '');
@@ -635,6 +642,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                 }else{
                     if($global_user_2fa == true){
+                        if (!ppAuthThrottle('2fa-account', (string) $global_user_response['response'][0]['a_id'], 5, 300)) {
+                            http_response_code(429);
+                            echo json_encode(['status' => 'false', 'title' => 'Verification unavailable', 'message' => 'Wait before trying again.', 'csrf_token' => $new_csrf_token]);
+                            exit;
+                        }
                         $params = [ ':a_id' => $global_user_response['response'][0]['a_id'] ];
 
                         $response = json_decode(getData($db_prefix.'admin','WHERE a_id = :a_id', '* FROM', $params),true);
@@ -645,12 +657,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $check = $ga->verifyCode($response['response'][0]['2fa_secret'], $code_one.$code_two.$code_three.$code_four.$code_five.$code_six, 2);
 
                             if ($check) {
+                                if (!ppCompleteLoginSession($global_cookie_response['response'][0])) {
+                                    echo json_encode(['status' => 'false', 'title' => 'Session ended', 'message' => 'Sign in again to continue.', 'csrf_token' => $new_csrf_token]);
+                                    exit;
+                                }
                                 logoutCookie();
 
                                 setsCookie('pp_brand', $global_response_brand['response'][0]['brand_id']);
                                 setsCookie('pp_admin', $global_cookie_response['response'][0]['cookie']);
 
-                                echo json_encode(['status' => "true", 'target' => $path_admin.'/dashboard', 'session_token' => $global_cookie_response['response'][0]['cookie'], 'csrf_token' => $new_csrf_token]);
+                                echo json_encode(['status' => "true", 'target' => $path_admin.'/dashboard', 'csrf_token' => $new_csrf_token]);
                             } else {
                                 echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'The code you entered is incorrect. Please try again.', 'csrf_token' => $new_csrf_token]);
                             }
@@ -663,62 +679,31 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-
-            if($action == "forgot-password"){
-                $email_address = escape_string($_POST['email-address'] ?? '');
-
-                if($email_address == ""){
-                    echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                }else{
-                    if (filter_var($email_address, FILTER_VALIDATE_EMAIL)) {
-                        $params = [ ':email' => $email_address, ':status' => 'active' ];
-
-                        $response = json_decode(getData($db_prefix.'admin','WHERE email = :email AND status = :status', '* FROM', $params),true);
-                
-                        if($response['status'] == true){
-                            
-                            if($response['response'][0]['reset_limit'] > 0){
-
-                                $new_temp_password = generateStrongPassword(8);
-                                $reset_limit = $response['response'][0]['reset_limit']-1;
-                                $temp_password = password_hash($new_temp_password, PASSWORD_BCRYPT);
-
-                                $columns = ['temp_password', 'reset_limit'];
-                                $values = [$temp_password, $reset_limit];
-                                $condition = "id = '".$response['response'][0]['id']."'"; 
-                                
-                                updateData($db_prefix.'admin', $columns, $values, $condition);
-                                
-                                $action_data = [
-                                    'full_name'    => $response['response'][0]['full_name'],
-                                    'new_password' => $new_temp_password,
-                                    'email'        => $response['response'][0]['email'],
-                                ];
-
-                                do_action('forgot.password', $action_data);
-                        
-                                echo json_encode(['status' => "true", 'title' => 'We have emailed your new password.', 'message' => "If your account doesn't exist, you will not receive the email.", 'csrf_token' => $new_csrf_token]);
-
-                            }else{
-                                echo json_encode(['status' => "false", 'title' => 'Forgot Failed', 'message' => 'You have reached the maximum number of reset attempts.', 'csrf_token' => $new_csrf_token]);
-                            }
-
-                        }else{
-                            echo json_encode(['status' => "true", 'title' => 'We have emailed your new password.', 'message' => "If your account doesn't exist, you will not receive the email.", 'csrf_token' => $new_csrf_token]);
+            if ($action === 'forgot-password') {
+                $email = is_string($_POST['email-address'] ?? null) ? trim($_POST['email-address']) : '';
+                $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+                try {
+                    if (strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL)
+                        && ppAuthThrottle('reset-ip', $ip, 10, 900) && ppAuthThrottle('reset-account', $email, 1, 900)) {
+                        $response = json_decode(getData($db_prefix.'admin', "WHERE email = :email AND status = 'active'", '* FROM', [':email' => $email]), true);
+                        if (!empty($response['response'][0])) {
+                            $account = $response['response'][0];
+                            $token = ppIssueTemporaryLogin((string) $account['a_id']);
+                            ppDeliverTemporaryLogin($account, $token);
                         }
-                    }else{
-                        echo json_encode(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
                     }
+                } catch (Throwable $error) {
+                    error_log('Account recovery could not be processed.');
                 }
+                echo json_encode(['status' => 'true', 'title' => 'Password reset requested', 'message' => 'If the account exists, check your email for a single-use sign-in code. It expires in 15 minutes.', 'csrf_token' => $new_csrf_token]);
             }
-
 
             if($action == "set-default-brand"){
                 if($global_user_login == true){
                     $brand_id = escape_string($_POST['brand_id'] ?? '');
 
                     if($brand_id == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $params = [ ':a_id' => $global_user_response['response'][0]['a_id'], ':status' => 'active', ':brand_id' => $brand_id ];
 
@@ -726,20 +711,20 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         if($response['status'] == true){
                             setsCookie('pp_brand', $brand_id);
 
-                            echo json_encode(['status' => "true", 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "true", 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Brand Access Failed', 'message' => 'You don’t have permission to manage brands. Contact your admin.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Brand Access Failed', 'message' => 'You don’t have permission to manage brands. Contact your admin.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "my-account-profile-information"){
                 if($global_user_login == true){
                     if (!empty($pp_demo_mode)) {
-                        echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $fullname = escape_string($_POST['fullname'] ?? '');
                         $username = escape_string($_POST['username'] ?? '');
@@ -747,11 +732,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $password = escape_string($_POST['password'] ?? '');
 
                         if($fullname == "" || $username == "" || $email_address == ""){
-                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                         }else{
                             if (filter_var($email_address, FILTER_VALIDATE_EMAIL)) {
                                 if($global_two_fector_validate == false){
-                                    echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'The code/password you entered is incorrect. Please try again.', 'csrf_token' => $new_csrf_token]);
+                                    echo ppAdminAuditJson(['status' => "false", 'title' => 'Verification Failed', 'message' => 'The code/password you entered is incorrect. Please try again.', 'csrf_token' => $new_csrf_token]);
                                     exit();
                                 }
 
@@ -764,7 +749,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                     $response = json_decode(getData($db_prefix.'admin','WHERE username = :username', '* FROM', $params),true);
                                     if($response['status'] == true){
-                                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Username already exits.', 'csrf_token' => $new_csrf_token]);
+                                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Username already exits.', 'csrf_token' => $new_csrf_token]);
                                         exit();
                                     }
                                 }
@@ -774,7 +759,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                     $response = json_decode(getData($db_prefix.'admin','WHERE email = :email', '* FROM', $params),true);
                                     if($response['status'] == true){
-                                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Email Address already exits.', 'csrf_token' => $new_csrf_token]);
+                                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Email Address already exits.', 'csrf_token' => $new_csrf_token]);
                                         exit();
                                     }
                                 }
@@ -794,49 +779,45 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 
                                 updateData($db_prefix.'admin', $columns, $values, $condition);
 
-                                echo json_encode(['status' => 'true', 'title' => 'Profile Updated', 'message' => 'Your profile information has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Profile Updated', 'message' => 'Your profile information has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                             }else{
-                                echo json_encode(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
                             }
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "my-account-account-browser-sessions"){
                 if($global_user_login == true){
                     if (!empty($pp_demo_mode)) {
-                        echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         if($global_two_fector_validate == false){
-                            echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'The code/password you entered is incorrect. Please try again.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Verification Failed', 'message' => 'The code/password you entered is incorrect. Please try again.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
-                        $columns = ['status', 'updated_date'];
-                        $values = ['expired', getCurrentDatetime('Y-m-d H:i:s')];
-                        $condition = "a_id = '".$global_user_response['response'][0]['a_id']."' AND cookie NOT IN ('".$pp_admin."')"; 
-                        
-                        updateData($db_prefix.'browser_log', $columns, $values, $condition);
+                        ppAdminAuditWriteResult(ppEndOtherLoginSessions((string)$global_user_response['response'][0]['a_id'], (string)$pp_admin));
 
-                        echo json_encode(['status' => 'true', 'title' => 'Logged Out Successfully', 'message' => 'You have been logged out of all other browser sessions.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Logged Out Successfully', 'message' => 'You have been logged out of all other browser sessions.', 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "my-account-account-two-factor-authentication"){
                 if($global_user_login == true){
                     if (!empty($pp_demo_mode)) {
-                        echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $auth_code = escape_string($_POST['auth-code'] ?? '');
 
                         if($auth_code == ""){
-                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                         }else{
                             $ga = new PHPGangsta_GoogleAuthenticator();
 
@@ -856,139 +837,77 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 updateData($db_prefix.'admin', $columns, $values, $condition);
 
                                 if($fa_status == "disable"){
-                                    echo json_encode(['status' => 'true', 'title' => 'Two-Factor Authentication Disabled', 'message' => 'Two-factor authentication has been successfully disabled for your account.', 'csrf_token' => $new_csrf_token]);
+                                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Two-Factor Authentication Disabled', 'message' => 'Two-factor authentication has been successfully disabled for your account.', 'csrf_token' => $new_csrf_token]);
                                 }else{
-                                   echo json_encode(['status' => 'true', 'title' => 'Two-Factor Authentication Enabled', 'message' => 'Two-factor authentication has been successfully enabled for your account.', 'csrf_token' => $new_csrf_token]);
+                                   echo ppAdminAuditJson(['status' => 'true', 'title' => 'Two-Factor Authentication Enabled', 'message' => 'Two-factor authentication has been successfully enabled for your account.', 'csrf_token' => $new_csrf_token]);
                                 }
                             } else {
-                                echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'The code you entered is incorrect. Please try again.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => "false", 'title' => 'Verification Failed', 'message' => 'The code you entered is incorrect. Please try again.', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
-            if($action == "activities-list"){
-                if($global_user_login == true){
-                    $search_input = escape_string($_POST['search_input'] ?? '');
-                    $show_limit = escape_string($_POST['show_limit'] ?? 5);
-
-                    /* Filters */
-                    $filter_status = escape_string($_POST['filter_status'] ?? '');
-                    $filter_start  = escape_string($_POST['filter_start'] ?? '');
-                    $filter_end    = escape_string($_POST['filter_end'] ?? '');
-
-                    $where = [];
-
-                    if ($filter_start !== '') {
-                        $where[] = "created_date >= '{$filter_start} 00:00:00'";
+            if ($action === 'admin-audit-list') {
+                $auditActor = $global_user_response['response'][0] ?? [];
+                $auditResult = ['status' => 'false', 'csrf_token' => $new_csrf_token];
+                if (!$global_user_login || empty($auditActor['a_id']) || ($auditActor['status'] ?? '') !== 'active') {
+                    $auditResult['message'] = 'Sign in to view activity.';
+                } else {
+                    try {
+                        $auditTimezone = (string)($global_response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka');
+                        $auditResult += ppAdminAuditList($auditActor, $_POST, $auditTimezone);
+                        $auditResult['status'] = 'true';
+                    } catch (InvalidArgumentException $error) {
+                        $auditResult['message'] = $error->getMessage();
+                    } catch (Throwable $error) {
+                        error_log('Admin audit list failed: '.$error->getMessage());
+                        $auditResult['message'] = 'Could not load activities.';
                     }
-
-                    if ($filter_end !== '') {
-                        $where[] = "created_date <= '{$filter_end} 23:59:59'";
-                    }
-
-                    if ($filter_status !== '') {
-                        $where[] = "status = '{$filter_status}'";
-                    }
-
-                    $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
-
-                    $page = max(1, intval($_POST['page'] ?? 1));
-                    $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
-                    $offset = ($page - 1) * $show_limit;
-
-                    $sql_query = '';
-
-                    if ($search_input !== '') {
-                        $sql_query .= " AND ( browser LIKE '%$search_input%' OR device LIKE '%$search_input%' OR ip LIKE '%$search_input%')";
-                    }
-
-                    $sql_limit = '';
-                    if($show_limit == 'all'){
-
-                    }else{
-                       $sql_limit = " LIMIT $offset, $show_limit";
-                    }
-
-                    $response_result = json_decode(getData($db_prefix.'browser_log','WHERE '.$where_sql.' a_id = "'.$global_user_response['response'][0]['a_id'].'" '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
-                    if($response_result['status'] == true){
-                        $response = [];
-
-                        foreach($response_result['response'] as $row){
-                            $isequal = '';
-                            if($row['cookie'] == $pp_admin){
-                                $isequal = 'matched';
-                            }
-                            
-                            $display_ip = $row['ip'];
-                            if ($display_ip === '::1') {
-                                $display_ip = '127.0.0.1';
-                            }
-
-                            $response[] = [
-                                "id"   => $row['id'],
-                                "browser"   => $row['browser'],
-                                "device"   => $row['device'],
-                                "ip"     => $display_ip,
-                                "status"     => $row['status'],
-                                "isequal"     => $isequal,
-                                "created_date"     => convertUTCtoUserTZ($row['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
-                                "updated_date"     => convertUTCtoUserTZ($row['updated_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")
-                            ];
-                        }
-
-                        $count_data = json_decode(getData($db_prefix.'browser_log','WHERE '.$where_sql.' a_id = "'.$global_user_response['response'][0]['a_id'].'" '.$sql_query),true);
-
-                        $total_records = count($count_data['response'] ?? []);
-                        $total_pages = ceil($total_records / $show_limit);
-
-                        $pagination = '<ul class="pagination m-0 ms-auto">';
-
-                        // Prev button
-                        $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
-                            <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
-                                    <path d="M15 6l-6 6l6 6"></path>
-                                </svg>
-                            </button>
-                        </li>';
-
-                        // Page numbers
-                        for ($i = 1; $i <= $total_pages; $i++) {
-                            $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
-                                <button class="page-link" data-page="'.$i.'">'.$i.'</button>
-                            </li>';
-                        }
-
-                        // Next button
-                        $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
-                            <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
-                                    <path d="M9 6l6 6l-6 6"></path>
-                                </svg>
-                            </button>
-                        </li>';
-
-                        $pagination .= '</ul>';
-
-                        $start = ($offset + 1);
-                        $end = min($offset + $show_limit, $total_records);
-
-                        $datatableInfo = "Showing <strong>$start to $end</strong> of <strong>$total_records entries</strong>";
-
-                        echo json_encode(['status' => "true", 'response' => $response, 'datatableInfo' => $datatableInfo, 'pagination' => $pagination,'csrf_token' => $new_csrf_token]);
-                    }else{
-                        echo json_encode(['status' => "false", 'title' => 'Nothing Here Yet', 'message' => 'No data is available at the moment.', 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }
-                }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
+                echo json_encode($auditResult, JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
+            }
+
+            if (in_array($action, ['activities-list', 'activities-sign-out-session'], true)) {
+                $result = ['status' => 'false', 'csrf_token' => $new_csrf_token];
+                if (!$global_user_login || empty($pp_admin) || ($global_user_response['response'][0]['status'] ?? '') !== 'active') {
+                    $result['message'] = 'Sign in again to manage your sessions.';
+                } else {
+                    $account = (string)$global_user_response['response'][0]['a_id'];
+                    try {
+                        if ($action === 'activities-list') {
+                            $timezone = (string)($global_response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka');
+                            $result += ppListLoginSessions($account, $pp_admin, $_POST, $timezone);
+                            $result['status'] = 'true';
+                        } elseif (!empty($pp_demo_mode)) {
+                            $result['message'] = 'Session sign-out is disabled in the demo.';
+                        } elseif (!$global_two_fector_validate) {
+                            $result['message'] = 'Confirm your identity to sign out other sessions.';
+                        } else {
+                            $target = $_POST['session'] ?? '';
+                            $id = $target === 'other' ? null : filter_var($target, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                            if ($id === false) throw new InvalidArgumentException('Select a valid session.');
+                            $ended = ppEndOtherLoginSessions($account, $pp_admin, $id);
+                            ppAdminAuditWriteResult($ended);
+                            $result['status'] = $ended || $id === null ? 'true' : 'false';
+                            $result['message'] = $ended
+                                ? ($ended === 1 ? 'Session signed out.' : "$ended sessions signed out.")
+                                : ($id === null ? 'There are no other sessions to sign out.' : 'This session is already signed out or unavailable.');
+                        }
+                    } catch (InvalidArgumentException $error) {
+                        $result['message'] = $error->getMessage();
+                    } catch (Throwable $error) {
+                        error_log('Login sessions: '.$error->getMessage());
+                        $result['message'] = 'Could not complete the session request. Try again.';
+                    }
+                }
+                echo ppAdminAuditJson($result, JSON_INVALID_UTF8_SUBSTITUTE);
+                exit;
             }
 
             if($action == "staff-management-list"){
@@ -1001,7 +920,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -1021,7 +940,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -1064,7 +983,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -1073,14 +992,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -1106,11 +1025,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-
             if($action == "staff-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -1172,24 +1090,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Staff '.$actionID, 'message' => 'The selected staff members have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Staff '.$actionID, 'message' => 'The selected staff members have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No Staff selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No Staff selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "staff-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -1198,7 +1116,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $response_staff = json_decode(getData($db_prefix.'admin','WHERE role = "staff" AND a_id = "'.$ItemID.'" '),true);
                     if($response_staff['status'] == true){
                         if($ItemID == $global_user_response['response'][0]['a_id']){
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You cannot delete your own account.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You cannot delete your own account.' , 'csrf_token' => $new_csrf_token]);
                         }else{
                             $condition = "a_id = '".$response_staff['response'][0]['a_id']."'"; 
                             
@@ -1212,26 +1130,25 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             
                             deleteData($db_prefix.'admin', $condition);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Staff Deleted', 'message' => 'The staff member have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Staff Deleted', 'message' => 'The staff member have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                         }
                     }else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No Staff selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No Staff selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "staff-create"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'create', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -1242,7 +1159,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $brands = $_POST['brands'] ?? [];
 
                     if($fullname == "" || $username == "" || $email_address == "" || $password == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         if (filter_var($email_address, FILTER_VALIDATE_EMAIL)) {
 
@@ -1253,19 +1170,37 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
 
                             if($count_brand == 0){
-                                echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You need to allow minimum 1 brand to create a staff', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You need to allow minimum 1 brand to create a staff', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
 
                             $response = json_decode(getData($db_prefix.'admin','WHERE username = "'.$username.'"'),true);
                             if($response['status'] == true){
-                                echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Username already exits.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Username already exits.', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
 
                             $response = json_decode(getData($db_prefix.'admin','WHERE email = "'.$email_address.'"'),true);
                             if($response['status'] == true){
-                                echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Email Address already exits.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Email Address already exits.', 'csrf_token' => $new_csrf_token]);
+                                exit();
+                            }
+
+                            $callerPerms = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
+                            $callerRole = $global_user_response['response'][0]['role'] ?? 'staff';
+                            $managedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
+                            $allowedBrands = [];
+                            foreach ((array)$brands as $rawBrandId) {
+                                $bId = escape_string((string)$rawBrandId);
+                                if ($bId === '') continue;
+                                if ($managedBrandIds !== null && !in_array($bId, $managedBrandIds, true)) {
+                                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You can only assign brands that you manage.', 'csrf_token' => $new_csrf_token]);
+                                    exit();
+                                }
+                                $allowedBrands[] = $bId;
+                            }
+                            if (empty($allowedBrands)) {
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You need to allow minimum 1 brand to create a staff account.', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
 
@@ -1301,11 +1236,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     !empty($inputPermissions['pages'][$page]);
                             }
 
+                            $newPermissions = pp_clamp_staff_permissions($newPermissions, $callerPerms, $callerRole);
                             $permission_json = json_encode($newPermissions);
 
-                            foreach ($brands as $brand_id) {
-                                $brand_id = escape_string($brand_id);
-
+                            foreach ($allowedBrands as $brand_id) {
                                 $response = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$brand_id.'"'),true);
                                 if($response['status'] == true){
 
@@ -1317,24 +1251,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 }
                             }
 
-                            echo json_encode(['status' => 'true', 'title' => 'Staff Created', 'message' => 'The staff account has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Staff Created', 'message' => 'The staff account has been created successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "staff-update"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -1347,12 +1281,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $response_staff = json_decode(getData($db_prefix.'admin','WHERE role = "staff" AND a_id = "'.$itemID.'"'),true);
                     if($response_staff['status'] == true){
                         if($global_user_response['response'][0]['a_id'] == $itemID){
-                            echo json_encode(['status' => "false", 'title' => 'Edit Staff Failed', 'message' => 'You are not allowed to edit your own staff information.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Edit Staff Failed', 'message' => 'You are not allowed to edit your own staff information.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
                         if($fullname == "" || $username == "" || $email_address == ""){
-                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                         }else{
                             if (filter_var($email_address, FILTER_VALIDATE_EMAIL)) {
                                 if($fullname == ""){
@@ -1362,7 +1296,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 if($username !== $response_staff['response'][0]['username']){
                                     $response = json_decode(getData($db_prefix.'admin','WHERE username = "'.$username.'"'),true);
                                     if($response['status'] == true){
-                                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Username already exits.', 'csrf_token' => $new_csrf_token]);
+                                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Username already exits.', 'csrf_token' => $new_csrf_token]);
                                         exit();
                                     }
                                 }
@@ -1370,7 +1304,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 if($email_address !== $response_staff['response'][0]['email']){
                                     $response = json_decode(getData($db_prefix.'admin','WHERE email = "'.$email_address.'"'),true);
                                     if($response['status'] == true){
-                                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Email Address already exits.', 'csrf_token' => $new_csrf_token]);
+                                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Email Address already exits.', 'csrf_token' => $new_csrf_token]);
                                         exit();
                                     }
                                 }
@@ -1390,14 +1324,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 
                                 updateData($db_prefix.'admin', $columns, $values, $condition);
 
-                                echo json_encode(['status' => 'true', 'title' => 'Staff Profile Updated', 'message' => 'Staff profile information has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Staff Profile Updated', 'message' => 'Staff profile information has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                             }else{
-                                echo json_encode(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
                             }
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -1416,7 +1350,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
                     $a_id = escape_string($_POST['a_id'] ?? '');
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -1436,7 +1370,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -1460,7 +1394,18 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         exit();
                     }
 
-                    $response_result = json_decode(getData($db_prefix.'permission','WHERE '.$where_sql.' a_id = "'.$response_staff['response'][0]['a_id'].'" ORDER BY 1 DESC '.$sql_limit),true);
+                    $managedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
+                    $brandScopeSql = '';
+                    if ($managedBrandIds !== null) {
+                        if (empty($managedBrandIds)) {
+                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'No managed brands available.', 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
+                        $quotedBrands = array_map(static fn($id) => '"' . escape_string($id) . '"', $managedBrandIds);
+                        $brandScopeSql = 'brand_id IN (' . implode(',', $quotedBrands) . ') AND ';
+                    }
+
+                    $response_result = json_decode(getData($db_prefix.'permission','WHERE '.$brandScopeSql.$where_sql.' a_id = "'.$response_staff['response'][0]['a_id'].'" ORDER BY 1 DESC '.$sql_limit),true);
                     if($response_result['status'] == true){
                         $response = [];
 
@@ -1478,14 +1423,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'permission','WHERE a_id = "'.$response_staff['response'][0]['a_id'].'"'),true);
+                        $count_data = json_decode(getData($db_prefix.'permission','WHERE '.$brandScopeSql.' a_id = "'.$response_staff['response'][0]['a_id'].'"'),true);
 
                         $total_records = count($count_data['response'] ?? []);
                         $total_pages = ceil($total_records / $show_limit);
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -1494,14 +1439,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -1530,7 +1475,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "staff-permission-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -1538,12 +1483,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $selected_ids_json = $_POST['selected_ids'] ?? '[]';
                     $selected_ids = json_decode($selected_ids_json, true);
 
+                    $managedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
                     if (!empty($selected_ids)) {
                         foreach ($selected_ids as $id) {
                             $itemID = escape_string($id);
 
                             $response_brand = json_decode(getData($db_prefix.'permission','WHERE id = "'.$itemID.'"'),true);
                             if($response_brand['status'] == true){
+                                if($managedBrandIds !== null && !in_array((string)$response_brand['response'][0]['brand_id'], $managedBrandIds, true)){
+                                    continue;
+                                }
                                 if($response_brand['response'][0]['a_id'] == $global_user_response['response'][0]['a_id']){
 
                                 }else{
@@ -1583,63 +1532,66 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Staff Permissions '.$actionID, 'message' => 'The selected staff permissions have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Staff Permissions '.$actionID, 'message' => 'The selected staff permissions have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No Staff selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No Staff selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "staff-permission-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'delete_permission', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
+                    $managedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
                     $response_permision = json_decode(getData($db_prefix.'permission','WHERE id = "'.$ItemID.'"'),true);
                     if($response_permision['status'] == true){
+                        if ($managedBrandIds !== null && !in_array((string)$response_permision['response'][0]['brand_id'], $managedBrandIds, true)) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have permission to manage this brand.' , 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
                         $response_staff = json_decode(getData($db_prefix.'admin','WHERE role = "staff" AND a_id = "'.$response_permision['response'][0]['a_id'].'" '),true);
                         if($response_staff['status'] == true){
                             if($response_staff['response'][0]['id'] == $global_user_response['response'][0]['id']){
-                                echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You cannot delete your own permission.' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You cannot delete your own permission.' , 'csrf_token' => $new_csrf_token]);
                             }else{
                                 $condition = "id = '".$ItemID."'"; 
                                 
                                 deleteData($db_prefix.'permission', $condition);
 
-                                echo json_encode(['status' => 'true', 'title' => 'Staff Permission Deleted', 'message' => 'The staff member permission have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Staff Permission Deleted', 'message' => 'The staff member permission have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                             }
                         }else {
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No Staff selected.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No Staff selected.' , 'csrf_token' => $new_csrf_token]);
                         }
                     }else{
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid Permission ID' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid Permission ID' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "staff-brand-add"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'assign_brand_to', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -1653,18 +1605,29 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     if($count_brand == 0){
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You need to allow minimum 1 brand to create a permission', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You need to allow minimum 1 brand to create a permission', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     $response_staff = json_decode(getData($db_prefix.'admin','WHERE role = "staff" AND a_id = "'.$staffID.'"'),true);
                     if($response_staff['status'] == true){
                         if($global_user_response['response'][0]['a_id'] == $staffID){
-                            echo json_encode(['status' => "false", 'title' => 'Edit Staff Failed', 'message' => 'You are not allowed to edit your own permissions.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Edit Staff Failed', 'message' => 'You are not allowed to edit your own permissions.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
+                        $managedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
+                        $callerPerms = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
+                        $callerRole = $global_user_response['response'][0]['role'] ?? 'staff';
+                        $seedPerms = json_encode(pp_clamp_staff_permissions(permissionSchema(), $callerPerms, $callerRole));
+
                         foreach ($brands as $brandid) {
+                            $brandid = escape_string((string)$brandid);
+                            if ($brandid === '') continue;
+                            if ($managedBrandIds !== null && !in_array($brandid, $managedBrandIds, true)) {
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You can only assign brands that you manage.' , 'csrf_token' => $new_csrf_token]);
+                                exit();
+                            }
                             $response_brand = json_decode(getData($db_prefix . 'brands', ' WHERE brand_id = "'.$brandid.'"'), true);
                             if ($response_brand['status'] == true) {
                                 foreach ($response_brand['response'] as $row) {
@@ -1675,7 +1638,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     }else{
 
                                         $columns = ['brand_id', 'a_id', 'permission', 'created_date', 'updated_date'];
-                                        $values = [$brandid, $response_staff['response'][0]['a_id'], json_encode(permissionSchema()), getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                                        $values = [$brandid, $response_staff['response'][0]['a_id'], $seedPerms, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
                                         insertData($db_prefix.'permission', $columns, $values);
 
@@ -1684,24 +1647,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Brand Assigned Successfully', 'message' => 'The brand has been successfully assigned to the staff member.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Brand Assigned Successfully', 'message' => 'The brand has been successfully assigned to the staff member.', 'csrf_token' => $new_csrf_token]);
                     }else{
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "staff-update-permission"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'edit_permission', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -1729,14 +1692,22 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             !empty($inputPermissions['pages'][$page]);
                     }
 
+                    $managedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
+                    $callerPerms = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
+                    $callerRole = $global_user_response['response'][0]['role'] ?? 'staff';
+                    $newPermissions = pp_clamp_staff_permissions($newPermissions, $callerPerms, $callerRole);
                     $permission_json = json_encode($newPermissions);
 
                     $response = json_decode(getData($db_prefix.'permission','WHERE id = "'.$permission_id.'"'),true);
                     if($response['status'] == true){
+                        if ($managedBrandIds !== null && !in_array((string)$response['response'][0]['brand_id'], $managedBrandIds, true)) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have permission to edit staff permissions for this brand.' , 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
                         $response_staff = json_decode(getData($db_prefix.'admin','WHERE role = "staff" AND a_id = "'.$response['response'][0]['a_id'].'"'),true);
                         if($response_staff['status'] == true){
                             if($global_user_response['response'][0]['a_id'] == $response['response'][0]['a_id']){
-                                echo json_encode(['status' => "false", 'title' => 'Edit Staff Failed', 'message' => 'You are not allowed to edit your own permissions.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => "false", 'title' => 'Edit Staff Failed', 'message' => 'You are not allowed to edit your own permissions.', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
 
@@ -1747,73 +1718,80 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             
                             updateData($db_prefix.'permission', $columns, $values, $condition);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Permissions Updated', 'message' => 'The staff brand permissions has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Permissions Updated', 'message' => 'The staff brand permissions has been created successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);                            
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);                            
                         }
                     }else{
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "create-new-brand"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', 'create', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     $brand_name = escape_string($_POST['brand-name'] ?? '');
 
                     if($brand_name == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $response = json_decode(getData($db_prefix.'brands','WHERE identify_name = "'.$brand_name.'"'),true);
                         if($response['status'] == false){
                             $brand_id = generateItemID();
 
-                            $columns = ['brand_id', 'identify_name', 'created_date', 'updated_date'];
-                            $values = [$brand_id, $brand_name, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                            $nowDt = getCurrentDatetime('Y-m-d H:i:s');
+                            $columns = ['brand_id', 'identify_name', 'name', 'logo', 'favicon', 'created_date', 'updated_date'];
+                            $values = [$brand_id, $brand_name, $brand_name, '--', '--', $nowDt, $nowDt];
 
                             insertData($db_prefix.'brands', $columns, $values);
 
+                            $creatorAid = $global_user_response['response'][0]['a_id'];
                             $columns = ['brand_id', 'a_id', 'permission', 'created_date', 'updated_date'];
-                            $values = [$brand_id, $global_user_response['response'][0]['a_id'], json_encode(permissionSchema()), getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                            $values = [$brand_id, $creatorAid, json_encode(permissionSchema()), $nowDt, $nowDt];
 
                             insertData($db_prefix.'permission', $columns, $values);
 
-                            $columns = ['brand_id', 'code', 'symbol', 'created_date', 'updated_date'];
-                            $values = [$brand_id, 'BDT', '৳', getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                            $columns = ['brand_id', 'code', 'symbol', 'rate', 'created_date', 'updated_date'];
+                            $values = [$brand_id, 'BDT', '৳', '1', $nowDt, $nowDt];
 
                             insertData($db_prefix.'currency', $columns, $values);
 
-                            if($global_user_response['response'][0]['role'] !== 'admin'){
-                                $response_admin = json_decode(getData($db_prefix.'admin','WHERE role = "admin"'),true);
-                                foreach($response_admin['response'] as $admins){
-                                    $columns = ['brand_id', 'a_id', 'permission', 'created_date', 'updated_date'];
-                                    $values = [$brand_id, $admins['a_id'], json_encode(permissionSchema()), getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                            set_env('checkout_expiry_time', '15', $brand_id);
+                            set_env('sms_data_validity', '1', $brand_id);
 
-                                    insertData($db_prefix.'permission', $columns, $values);
+                            // Grant all existing admin accounts access to the new brand
+                            $response_admin = json_decode(getData($db_prefix.'admin','WHERE role = "admin"'),true);
+                            foreach(($response_admin['response'] ?? []) as $admins){
+                                if ((string)($admins['a_id'] ?? '') === (string)$creatorAid) {
+                                    continue;
                                 }
+                                $columns = ['brand_id', 'a_id', 'permission', 'created_date', 'updated_date'];
+                                $values = [$brand_id, $admins['a_id'], json_encode(permissionSchema()), $nowDt, $nowDt];
+
+                                insertData($db_prefix.'permission', $columns, $values);
                             }
 
                             setsCookie('pp_brand', $brand_id);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Brand Created', 'message' => 'The brand has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Brand Created', 'message' => 'The brand has been created successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Duplicate Brand', 'message' => 'A brand with this name already exists. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Brand', 'message' => 'A brand with this name already exists. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -1827,7 +1805,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
 
@@ -1842,7 +1820,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -1866,30 +1844,30 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $response = [];
 
                         foreach($response_result['response'] as $row){
-                            $deleteable = 'true';
-
-                            if($row['id'] == 1 || $row['brand_id'] == $global_response_brand['response'][0]['brand_id']){
-                                $deleteable = 'false';
-                            }
+                            $isPrimary = ((int)$row['id'] === 1);
+                            $isActive  = ((string)$row['brand_id'] === (string)$global_response_brand['response'][0]['brand_id']);
+                            $deleteable = ($isPrimary || $isActive) ? 'false' : 'true';
 
                             $response[] = [
-                                "id"   => $row['brand_id'],
-                                "deleteable"   => $deleteable,
-                                "identify_name"   => $row['identify_name'],
-                                "name"   => $row['name'],
-                                "created_date"     => convertUTCtoUserTZ($row['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
-                                "updated_date"     => convertUTCtoUserTZ($row['updated_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")
+                                "id"            => $row['brand_id'],
+                                "deleteable"    => $deleteable,
+                                "is_primary"    => $isPrimary,
+                                "is_active"     => $isActive,
+                                "identify_name" => $row['identify_name'],
+                                "name"          => $row['name'],
+                                "created_date"  => convertUTCtoUserTZ($row['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
+                                "updated_date"  => convertUTCtoUserTZ($row['updated_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")
                             ];
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'brands','  '.$sql_query),true);
+                        $count_data = json_decode(getData($db_prefix.'brands',' WHERE '.$where_sql.' identify_name NOT IN ("") '.$sql_query),true);
 
                         $total_records = count($count_data['response'] ?? []);
                         $total_pages = ceil($total_records / $show_limit);
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -1898,14 +1876,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -1934,7 +1912,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "brand-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -1957,7 +1935,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                             $condition = "brand_id = '".$itemID."'"; 
                                             
                                             deleteData($db_prefix.'brands', $condition);
-
 
                                             $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
                                             
@@ -1995,52 +1972,41 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                             
                                             deleteData($db_prefix.'invoice_items', $condition);
 
-                                            $response_payment_link_filed = json_decode(getData($db_prefix.'payment_link','WHERE brand_id = "'.$response_brand['response'][0]['brand_id'].'"'),true);
-                                            foreach($response_payment_link_filed['response'] as $row_paymentfiled){
-                                                $condition = "paymentLinkID = '".$row_paymentfiled['ref']."'"; 
-                                                
+                                            $delBid = $response_brand['response'][0]['brand_id'];
+                                            $response_payment_link_filed = json_decode(getData($db_prefix.'payment_link','WHERE brand_id = "'.$delBid.'"'),true);
+                                            foreach(($response_payment_link_filed['response'] ?? []) as $row_paymentfiled){
+                                                $condition = "paymentLinkID = '".$row_paymentfiled['ref']."'";
                                                 deleteData($db_prefix.'payment_link_field', $condition);
                                             }
 
-                                            $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
-                                            
-                                            deleteData($db_prefix.'payment_link', $condition);
-
-                                            $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
-                                            
-                                            deleteData($db_prefix.'permission', $condition);
-
-                                            $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
-                                            
-                                            deleteData($db_prefix.'transaction', $condition);
-
-                                            $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
-                                            
-                                            deleteData($db_prefix.'webhook_log', $condition);
+                                            foreach (['payment_link', 'permission', 'transaction', 'webhook_log', 'brand_domain', 'companion_review_devices', 'notification_meta', 'payment_push_events', 'payment_push_devices'] as $delTbl) {
+                                                @deleteData($db_prefix.$delTbl, "brand_id = '".$delBid."'");
+                                            }
+                                            @deleteData($db_prefix.'env', "option_name LIKE '%".$delBid."%'");
                                         }
                                     }
                                 }
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Brands '.$actionID, 'message' => 'The selected brands have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Brands '.$actionID, 'message' => 'The selected brands have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No brands selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No brands selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "brand-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -2049,15 +2015,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $response_brand = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$ItemID.'" '),true);
                     if($response_brand['status'] == true){
                         if($response_brand['response'][0]['id'] == 1 || $response_brand['response'][0]['brand_id'] == $global_response_brand['response'][0]['brand_id']){
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                         }else{
                             if($response_brand['response'][0]['id'] == 1 || $response_brand['response'][0]['brand_id'] == $global_response_brand['response'][0]['brand_id']){
-                                echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                             }else{
                                 $condition = "brand_id = '".$ItemID."'"; 
                                 
                                 deleteData($db_prefix.'brands', $condition);
-
 
                                 $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
                                 
@@ -2095,48 +2060,36 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 
                                 deleteData($db_prefix.'invoice_items', $condition);
 
-                                $response_payment_link_filed = json_decode(getData($db_prefix.'payment_link','WHERE brand_id = "'.$response_brand['response'][0]['brand_id'].'"'),true);
-                                foreach($response_payment_link_filed['response'] as $row_paymentfiled){
-                                    $condition = "paymentLinkID = '".$row_paymentfiled['ref']."'"; 
-                                    
+                                $delBid = $response_brand['response'][0]['brand_id'];
+                                $response_payment_link_filed = json_decode(getData($db_prefix.'payment_link','WHERE brand_id = "'.$delBid.'"'),true);
+                                foreach(($response_payment_link_filed['response'] ?? []) as $row_paymentfiled){
+                                    $condition = "paymentLinkID = '".$row_paymentfiled['ref']."'";
                                     deleteData($db_prefix.'payment_link_field', $condition);
                                 }
 
-                                $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
-                                
-                                deleteData($db_prefix.'payment_link', $condition);
+                                foreach (['payment_link', 'permission', 'transaction', 'webhook_log', 'brand_domain', 'companion_review_devices', 'notification_meta', 'payment_push_events', 'payment_push_devices'] as $delTbl) {
+                                    @deleteData($db_prefix.$delTbl, "brand_id = '".$delBid."'");
+                                }
+                                @deleteData($db_prefix.'env', "option_name LIKE '%".$delBid."%'");
 
-                                $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
-                                
-                                deleteData($db_prefix.'permission', $condition);
-
-                                $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
-                                
-                                deleteData($db_prefix.'transaction', $condition);
-
-                                $condition = "brand_id = '".$response_brand['response'][0]['brand_id']."'"; 
-                                
-                                deleteData($db_prefix.'webhook_log', $condition);
-
-                                echo json_encode(['status' => 'true', 'title' => 'Brands Deleted', 'message' => 'The selected brand have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Brands Deleted', 'message' => 'The selected brand have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                             }
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "edit-brand"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -2144,19 +2097,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $brand_id = escape_string($_POST['b_id'] ?? '');
 
                     if($brand_name == "" || $brand_id == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $response = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$brand_id.'"'),true);
                         if($response['status'] == true){
                             if($response['response'][0]['id'] == 1 || $response['response'][0]['brand_id'] == $global_response_brand['response'][0]['brand_id']){
-                                echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
 
                             if($response['response'][0]['identify_name'] !== $brand_name){
                                 $responseNameCheck = json_decode(getData($db_prefix.'brands','WHERE identify_name = "'.$brand_name.'"'),true);
                                 if($responseNameCheck['status'] == true){
-                                    echo json_encode(['status' => 'false', 'title' => 'Duplicate Brand', 'message' => 'A brand with this name already exists. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
+                                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Brand', 'message' => 'A brand with this name already exists. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
                                     exit();
                                 }
                             }
@@ -2167,18 +2120,27 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             
                             updateData($db_prefix.'brands', $columns, $values, $condition);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Brand Updated', 'message' => 'The brand has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Brand Updated', 'message' => 'The brand has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid brand id' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid brand id' , 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "all-domain-list"){
                 if($global_user_login == true){
+                    $domainDb = connectDatabase();
+                    $domainBrand = (string) ($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($domainBrand === '') {
+                        echo json_encode(['status' => 'false', 'message' => 'Select a brand before managing domains.', 'csrf_token' => $new_csrf_token]);
+                        exit;
+                    }
+                    $brandDomainTable = ppBrandDomainTable($domainDb, $db_prefix);
+                    $brandDomainScope = 'brand_id = '.$domainDb->quote($domainBrand);
+
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -2187,12 +2149,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
 
-                    $where = [];
+                    $where = [$brandDomainScope];
 
                     if ($filter_start !== '') {
                         $where[] = "created_date >= '{$filter_start} 00:00:00'";
@@ -2207,7 +2169,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -2226,7 +2188,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                        $sql_limit = " LIMIT $offset, $show_limit";
                     }
 
-                    $response_result = json_decode(getData($db_prefix.'domain',' WHERE '.$where_sql.' status NOT IN ("") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
+                    $response_result = json_decode(getData($brandDomainTable,' WHERE '.$where_sql.' status NOT IN ("") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
                     if($response_result['status'] == true){
                         $response = [];
 
@@ -2240,14 +2202,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             ];
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'domain','  '.$sql_query),true);
+                        $count_data = json_decode(getData($brandDomainTable,' WHERE '.$where_sql.' status NOT IN ("") '.$sql_query),true);
 
                         $total_records = count($count_data['response'] ?? []);
                         $total_pages = ceil($total_records / $show_limit);
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -2256,14 +2218,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -2291,6 +2253,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "domains-info-byID"){
                 if($global_user_login == true){
+                    $domainDb = connectDatabase();
+                    $domainBrand = (string) ($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($domainBrand === '') {
+                        echo json_encode(['status' => 'false', 'message' => 'Select a brand before managing domains.', 'csrf_token' => $new_csrf_token]);
+                        exit;
+                    }
+                    $brandDomainTable = ppBrandDomainTable($domainDb, $db_prefix);
+                    $brandDomainScope = 'brand_id = '.$domainDb->quote($domainBrand);
+
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -2303,7 +2274,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
-                    $response_brand = json_decode(getData($db_prefix.'domain','WHERE id = "'.$ItemID.'"'),true);
+                    $response_brand = json_decode(getData($brandDomainTable, 'WHERE id = :id AND brand_id = :brand', '* FROM', [':id' => $ItemID, ':brand' => $domainBrand]),true);
                     if($response_brand['status'] == true){
                         echo json_encode(['status' => 'true', 'domain' => $response_brand['response'][0]['domain'], 'istatus' => $response_brand['response'][0]['status'], 'csrf_token' => $new_csrf_token]);
                     }else{
@@ -2316,13 +2287,22 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "create-domains"){
                 if($global_user_login == true){
+                    $domainDb = connectDatabase();
+                    $domainBrand = (string) ($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($domainBrand === '') {
+                        echo json_encode(['status' => 'false', 'message' => 'Select a brand before managing domains.', 'csrf_token' => $new_csrf_token]);
+                        exit;
+                    }
+                    $brandDomainTable = ppBrandDomainTable($domainDb, $db_prefix);
+                    $brandDomainScope = 'brand_id = '.$domainDb->quote($domainBrand);
+
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', 'whitelist', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -2330,40 +2310,49 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $domain_status = escape_string($_POST['domain_status'] ?? '');
 
                     if($domain_name == "" || $domain_status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $domain_name = getDomainValue($domain_name);
 
                         if ($domain_name === false) {
-                            echo json_encode(['status' => "false", 'title' => 'Invalid Domain', 'message' => 'Please enter a valid domain or domain URL.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid Domain', 'message' => 'Please enter a valid domain or domain URL.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            $response = json_decode(getData($db_prefix.'domain','WHERE domain = "'.$domain_name.'"'),true);
+                            $response = json_decode(getData($brandDomainTable, 'WHERE domain = :domain AND brand_id = :brand', '* FROM', [':domain' => $domain_name, ':brand' => $domainBrand]),true);
                             if($response['status'] == false){
-                                $columns = ['domain', 'status', 'created_date', 'updated_date'];
-                                $values = [$domain_name, $domain_status, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                                $columns = ['brand_id', 'domain', 'status', 'created_date', 'updated_date'];
+                                $values = [$domainBrand, $domain_name, $domain_status, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
-                                insertData($db_prefix.'domain', $columns, $values);
+                                insertData($brandDomainTable, $columns, $values);
 
-                                echo json_encode(['status' => 'true', 'title' => 'Domain Whitelisted', 'message' => 'The domain has been whitelisted successfully.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Domain Whitelisted', 'message' => 'The domain has been whitelisted successfully.', 'csrf_token' => $new_csrf_token]);
                             }else{
-                                echo json_encode(['status' => 'false', 'title' => 'Duplicate Domain', 'message' => 'A domain with this name already exists. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Domain', 'message' => 'A domain with this name already exists. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
                             }
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "domains-edit"){
                 if($global_user_login == true){
+                    $domainDb = connectDatabase();
+                    $domainBrand = (string) ($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($domainBrand === '') {
+                        echo json_encode(['status' => 'false', 'message' => 'Select a brand before managing domains.', 'csrf_token' => $new_csrf_token]);
+                        exit;
+                    }
+                    $brandDomainTable = ppBrandDomainTable($domainDb, $db_prefix);
+                    $brandDomainScope = 'brand_id = '.$domainDb->quote($domainBrand);
+
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -2372,74 +2361,91 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $domain_status = escape_string($_POST['domain_status'] ?? '');
 
                     if($domain_id == "" || $domain_name == "" || $domain_status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $domain_name = getDomainValue($domain_name);
 
                         if ($domain_name === false) {
-                            echo json_encode(['status' => "false", 'title' => 'Invalid Domain', 'message' => 'Please enter a valid domain or domain URL.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid Domain', 'message' => 'Please enter a valid domain or domain URL.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            $response = json_decode(getData($db_prefix.'domain','WHERE id = "'.$domain_id.'"'),true);
+                            $response = json_decode(getData($brandDomainTable, 'WHERE id = :id AND brand_id = :brand', '* FROM', [':id' => $domain_id, ':brand' => $domainBrand]),true);
                             if($response['status'] == false){
-                                echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                             }else{
-                                $response = json_decode(getData($db_prefix.'domain','WHERE domain = "'.$domain_name.'"'),true);
+                                $response = json_decode(getData($brandDomainTable, 'WHERE domain = :domain AND brand_id = :brand', '* FROM', [':domain' => $domain_name, ':brand' => $domainBrand]),true);
                                 if($response['status'] == true){
                                     if($response['response'][0]['id'] == $domain_id){
 
                                     }else{
-                                        echo json_encode(['status' => 'false', 'title' => 'Duplicate Domain', 'message' => 'A domain with this name already exists. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
+                                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Domain', 'message' => 'A domain with this name already exists. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
                                         exit();
                                     }
                                 }
 
                                 $columns = ['domain', 'status', 'updated_date'];
                                 $values = [$domain_name, $domain_status, getCurrentDatetime('Y-m-d H:i:s')];
-                                $condition = "id = '".$domain_id."'"; 
+                                $condition = "id = ".(int) $domain_id.' AND '.$brandDomainScope; 
                                 
-                                updateData($db_prefix.'domain', $columns, $values, $condition);
+                                updateData($brandDomainTable, $columns, $values, $condition);
 
-                                echo json_encode(['status' => 'true', 'title' => 'Domain Updated', 'message' => 'The domain has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Domain Updated', 'message' => 'The domain has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                             }
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "domains-delete"){
                 if($global_user_login == true){
+                    $domainDb = connectDatabase();
+                    $domainBrand = (string) ($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($domainBrand === '') {
+                        echo json_encode(['status' => 'false', 'message' => 'Select a brand before managing domains.', 'csrf_token' => $new_csrf_token]);
+                        exit;
+                    }
+                    $brandDomainTable = ppBrandDomainTable($domainDb, $db_prefix);
+                    $brandDomainScope = 'brand_id = '.$domainDb->quote($domainBrand);
+
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
-                    $response_brand = json_decode(getData($db_prefix.'domain','WHERE id = "'.$ItemID.'" '),true);
+                    $response_brand = json_decode(getData($brandDomainTable, 'WHERE id = :id AND brand_id = :brand', '* FROM', [':id' => $ItemID, ':brand' => $domainBrand]),true);
                     if($response_brand['status'] == true){
-                        $condition = "id = '".$ItemID."'"; 
+                        $condition = "id = ".(int) $ItemID.' AND '.$brandDomainScope; 
                         
-                        deleteData($db_prefix.'domain', $condition);
+                        deleteData($brandDomainTable, $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Domain Deleted', 'message' => 'The selected domain have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Domain Deleted', 'message' => 'The selected domain have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
-
             if($action == "domain-bulk-action"){
                 if($global_user_login == true){
+                    $domainDb = connectDatabase();
+                    $domainBrand = (string) ($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($domainBrand === '') {
+                        echo json_encode(['status' => 'false', 'message' => 'Select a brand before managing domains.', 'csrf_token' => $new_csrf_token]);
+                        exit;
+                    }
+                    $brandDomainTable = ppBrandDomainTable($domainDb, $db_prefix);
+                    $brandDomainScope = 'brand_id = '.$domainDb->quote($domainBrand);
+
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -2451,14 +2457,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         foreach ($selected_ids as $id) {
                             $itemID = escape_string($id);
 
-                            $response_brand = json_decode(getData($db_prefix.'domain','WHERE id = "'.$itemID.'" '),true);
+                            $response_brand = json_decode(getData($brandDomainTable, 'WHERE id = :id AND brand_id = :brand', '* FROM', [':id' => $itemID, ':brand' => $domainBrand]),true);
                             if($response_brand['status'] == true){
                                 if($actionID == "deleted"){
                                     if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'domains', 'delete', $global_user_response['response'][0]['role'])) {
                                     
-                                        $condition = "id = '".$itemID."'"; 
+                                        $condition = "id = ".(int) $itemID.' AND '.$brandDomainScope; 
                                         
-                                        deleteData($db_prefix.'domain', $condition);
+                                        deleteData($brandDomainTable, $condition);
 
                                     }
                                 }
@@ -2467,9 +2473,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     
                                         $columns = ['status', 'updated_date'];
                                         $values = ['active', getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = "id = '".$itemID."'"; 
+                                        $condition = "id = ".(int) $itemID.' AND '.$brandDomainScope; 
                                         
-                                        updateData($db_prefix.'domain', $columns, $values, $condition);
+                                        updateData($brandDomainTable, $columns, $values, $condition);
 
                                     }
                                 }
@@ -2479,21 +2485,21 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     
                                         $columns = ['status', 'updated_date'];
                                         $values = ['inactive', getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = "id = '".$itemID."'"; 
+                                        $condition = "id = ".(int) $itemID.' AND '.$brandDomainScope; 
                                         
-                                        updateData($db_prefix.'domain', $columns, $values, $condition);
+                                        updateData($brandDomainTable, $columns, $values, $condition);
 
                                     }
                                 }
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Domains '.$actionID, 'message' => 'The selected domains have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Domains '.$actionID, 'message' => 'The selected domains have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No domains selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No domains selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -2509,7 +2515,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         exit();
                     }
 
-                    $cron_command = bin2hex(random_bytes(8)); 
+                    $cron_command = bin2hex(random_bytes(32)); 
 
                     set_env('cron-job', $cron_command);
 
@@ -2518,7 +2524,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "dashboard-transaction-statistics"){
                 if($global_user_login == true){
@@ -2534,25 +2539,25 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $labels = [];
                     $keys   = [];
 
-                    // If user sends a custom start/end date
+                    
                     if ($start || $end) {
 
-                        // fallback to today if start or end missing
+                        
                         if (!$start) $start = $end;
                         if (!$end) $end = $start;
 
                         $start_ts = strtotime($start);
                         $end_ts   = strtotime($end);
 
-                        // loop from start to end by day
+                        
                         for ($ts = $start_ts; $ts <= $end_ts; $ts = strtotime('+1 day', $ts)) {
-                            $labels[] = date('d M', $ts);       // e.g. 08 Jan
-                            $keys[]   = date('Y-m-d', $ts);     // use for mapping DB
+                            $labels[] = date('d M', $ts);       
+                            $keys[]   = date('Y-m-d', $ts);     
                         }
 
                     } else {
 
-                        // Your existing switch for presets
+                        
                         switch ($date) {
                             case 'today':
                                 for ($i = 6; $i >= 0; $i--) {
@@ -2605,20 +2610,20 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     }
 
-                    // Prepare empty arrays
+                    
                     $total    = array_fill(0, count($keys), 0);
                     $complete = array_fill(0, count($keys), 0);
                     $pending  = array_fill(0, count($keys), 0);
 
                     $keyMap = array_flip($keys);
 
-                    // Fetch transactions
+                    
                     $response_transaction = json_decode(getData($db_prefix.'transaction',' WHERE brand_id = "'.$global_response_brand['response'][0]['brand_id'].'" AND status NOT IN ("initiated")'), true);
 
                     foreach ($response_transaction['response'] as $row) {
 
                         if ($start || $end) {
-                            // For custom date, group by day
+                            
                             $trxKey = date('Y-m-d', strtotime($row['created_date']));
                         } elseif (in_array($date, ['today','yesterday'])) {
                             $trxKey = date('Y-m-d H', strtotime($row['created_date']));
@@ -2671,7 +2676,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $startTs = strtotime($start);
                         $endTs   = strtotime($end);
 
-                        // safety: swap if reversed
+                        
                         if ($startTs > $endTs) {
                             [$startTs, $endTs] = [$endTs, $startTs];
                         }
@@ -2680,8 +2685,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $keys   = [];
 
                         while ($startTs <= $endTs) {
-                            $labels[] = date('d M', $startTs);   // UI label
-                            $keys[]   = date('Y-m-d', $startTs); // matching key
+                            $labels[] = date('d M', $startTs);   
+                            $keys[]   = date('Y-m-d', $startTs); 
                             $startTs = strtotime('+1 day', $startTs);
                         }
 
@@ -2740,16 +2745,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $keyMap = array_flip($keys);
 
-                    // Initialize arrays for gateway data
-                    $gatewayData = []; // ['Stripe' => [0,0,0,...], 'PayPal' => [...]]
-                    $gatewayLabels = []; // slug => name
+                    
+                    $gatewayData = []; 
+                    $gatewayLabels = []; 
 
-                    // Get all transactions
+                    
                     $response_transaction = json_decode(getData($db_prefix.'transaction',' WHERE brand_id = "'.$global_response_brand['response'][0]['brand_id'].'" AND status ="completed"'), true);
 
                     foreach($response_transaction['response'] as $row){
 
-                        // Determine key based on date range
+                        
                         if ($isCustomRange) {
                             $trxKey = date('Y-m-d', strtotime($row['created_date']));
                         }
@@ -2766,19 +2771,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         if (!isset($keyMap[$trxKey])) continue;
                         $i = $keyMap[$trxKey];
 
-                        // Get gateway name
+                        
                         $gateway_id = $row['gateway_id'];
                         if (!isset($gatewayLabels[$gateway_id])) {
                             $resGateway = json_decode(getData($db_prefix.'gateways', ' WHERE brand_id = "'.$global_response_brand['response'][0]['brand_id'].'"  AND gateway_id = "'.$gateway_id.'" LIMIT 1'), true);
-                            $gatewayName = "Unknown"; // default if gateway missing
-                            $gatewayColor = '#d3d3d3'; // default light grey for unknown
+                            $gatewayName = "Unknown"; 
+                            $gatewayColor = '#d3d3d3'; 
                             if ($resGateway['status'] && isset($resGateway['response'][0]['name']) && !empty($resGateway['response'][0]['name'])) {
                                 $gatewayRow = $resGateway['response'][0];
                                 if (!empty($gatewayRow['name'])) {
                                     $gatewayName = $gatewayRow['name'];
                                 }
                                 if (!empty($gatewayRow['primary_color'])) {
-                                    $gatewayColor = $gatewayRow['primary_color']; // take color from DB
+                                    $gatewayColor = $gatewayRow['primary_color']; 
                                 }
                             }
 
@@ -2793,7 +2798,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     if(empty($gatewayData)) {
                         $gatewayData['No Data'] = [1]; 
                         $gatewayLabels = ['No Data'];
-                        $gatewayColors['No Data'] = '#f0f0f0'; // light grey
+                        $gatewayColors['No Data'] = '#f0f0f0'; 
                     }
 
                     echo json_encode([ 'status' => 'true', 'labels' => $labels, 'keys' => $keys, 'gateway_labels' => array_values($gatewayLabels), 'data' => $gatewayData, 'colors' => array_values($gatewayColors), 'csrf_token' => $new_csrf_token ]);
@@ -2802,220 +2807,160 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-            if($action == "reports"){
-                if($global_user_login == true){
-                        if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'reports', $global_user_response['response'][0]['role'])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                            exit();
-                        }
-
-                        $date = escape_string($_POST['date'] ?? 'this_year');
-
-                        $brand_id = $global_response_brand['response'][0]['brand_id'];
-
-                        $rawStart = $_POST['start'] ?? '';
-                        $rawEnd   = $_POST['end'] ?? '';
-
-                        $start = '';
-                        $end   = '';
-
-                        if (!empty($rawStart)) {
-
-                            // Try Y-m-d (2026-01-07)
-                            $dt = DateTime::createFromFormat('Y-m-d', $rawStart);
-                            if ($dt !== false) {
-                                $start = $dt->format('Y-m-d');
-                            } else {
-                                // Fallback m/d/Y (01/07/2026)
-                                $dt = DateTime::createFromFormat('m/d/Y', $rawStart);
-                                if ($dt !== false) {
-                                    $start = $dt->format('Y-m-d');
-                                }
-                            }
-                        }
-
-                        /* ---------- END DATE ---------- */
-                        if (!empty($rawEnd)) {
-
-                            // Try Y-m-d (2026-01-07)
-                            $dt = DateTime::createFromFormat('Y-m-d', $rawEnd);
-                            if ($dt !== false) {
-                                $end = $dt->format('Y-m-d');
-                            } else {
-                                // Fallback m/d/Y (01/07/2026)
-                                $dt = DateTime::createFromFormat('m/d/Y', $rawEnd);
-                                if ($dt !== false) {
-                                    $end = $dt->format('Y-m-d');
-                                }
-                            }
-                        }
-                        if (!empty($start) || !empty($end)) {
-
-                            /* ---------- BOTH DATES ---------- */
-                            if (!empty($start) && !empty($end)) {
-
-                                if ($start > $end) {
-                                    echo json_encode([
-                                        'status' => 'false',
-                                        'title' => 'Invalid Date Range',
-                                        'message' => 'Start date must be earlier than end date.',
-                                        'csrf_token' => $new_csrf_token
-                                    ]);
-                                    exit;
-                                }
-
-                                $rangeStart = $start;
-                                $rangeEnd   = $end;
-                            }
-
-                            /* ---------- ONLY START DATE ---------- */
-                            elseif (!empty($start)) {
-
-                                $rangeStart = $start;
-                                $rangeEnd   = date('Y-m-d'); // today
-                            }
-
-                            /* ---------- ONLY END DATE ---------- */
-                            else {
-
-                                $rangeEnd   = $end;
-                                $rangeStart = $end; // single-day report
-                            }
-
-                            /* ---------- DISPLAY RANGE ---------- */
-                            $from = date('M d, Y', strtotime($rangeStart));
-                            $to   = date('M d, Y', strtotime($rangeEnd));
-
-                            /* ---------- SQL WHERE ---------- */
-                            $where = "DATE(created_date) BETWEEN '$rangeStart' AND '$rangeEnd'";
-
-                            /* ---------- PREVIOUS RANGE ---------- */
-                            $days = (strtotime($rangeEnd) - strtotime($rangeStart)) / 86400 + 1;
-
-                            $prevStart = date('Y-m-d', strtotime("$rangeStart -$days days"));
-                            $prevEnd   = date('Y-m-d', strtotime("$rangeEnd -$days days"));
-
-                            $prevWhere = "DATE(created_date) BETWEEN '$prevStart' AND '$prevEnd'";
-
-                        } else {
-                            switch ($date) {
-
-                                case 'today':
-                                    $from = date('M d, Y');
-                                    $to = $from;
-                                    $where = "DATE(created_date)=CURDATE()";
-                                    $prevWhere = "DATE(created_date)=CURDATE()-INTERVAL 1 DAY";
-                                    break;
-
-                                case 'yesterday':
-                                    $from = date('M d, Y', strtotime('-1 day'));
-                                    $to = $from;
-                                    $where = "DATE(created_date)=CURDATE()-INTERVAL 1 DAY";
-                                    $prevWhere = "DATE(created_date)=CURDATE()-INTERVAL 2 DAY";
-                                    break;
-
-                                case 'this_week':
-                                    $from = date('M d, Y', strtotime('monday this week'));
-                                    $to = date('M d, Y', strtotime('sunday this week'));
-                                    $where = "YEARWEEK(created_date,1)=YEARWEEK(CURDATE(),1)";
-                                    $prevWhere = "YEARWEEK(created_date,1)=YEARWEEK(CURDATE(),1)-1";
-                                    break;
-
-                                case 'last_week':
-                                    $from = date('M d, Y', strtotime('monday last week'));
-                                    $to = date('M d, Y', strtotime('sunday last week'));
-                                    $where = "YEARWEEK(created_date,1)=YEARWEEK(CURDATE(),1)-1";
-                                    $prevWhere = "YEARWEEK(created_date,1)=YEARWEEK(CURDATE(),1)-2";
-                                    break;
-
-                                case 'this_month':
-                                    $from = date('M 01, Y');
-                                    $to = date('M t, Y');
-                                    $where = "MONTH(created_date)=MONTH(CURDATE()) AND YEAR(created_date)=YEAR(CURDATE())";
-                                    $prevWhere = "MONTH(created_date)=MONTH(CURDATE()-INTERVAL 1 MONTH)";
-                                    break;
-
-                                case 'last_month':
-                                    $from = date('M 01, Y', strtotime('first day of last month'));
-                                    $to = date('M t, Y', strtotime('last day of last month'));
-                                    $where = "MONTH(created_date)=MONTH(CURDATE()-INTERVAL 1 MONTH)";
-                                    $prevWhere = "MONTH(created_date)=MONTH(CURDATE()-INTERVAL 2 MONTH)";
-                                    break;
-
-                                case 'previous_year':
-                                    $from = 'Jan 01, '.date('Y', strtotime('-1 year'));
-                                    $to = 'Dec 31, '.date('Y', strtotime('-1 year'));
-                                    $where = "YEAR(created_date)=YEAR(CURDATE())-1";
-                                    $prevWhere = "YEAR(created_date)=YEAR(CURDATE())-2";
-                                    break;
-
-                                case 'this_year':
-                                default:
-                                    $from = 'Jan 01, '.date('Y');
-                                    $to = 'Dec 31, '.date('Y');
-                                    $where = "YEAR(created_date)=YEAR(CURDATE())";
-                                    $prevWhere = "YEAR(created_date)=YEAR(CURDATE())-1";
-                                    break;
-                            }
-                        }
-
-                        $currencyRates = [];
-
-                        $currencyRes = json_decode(getData($db_prefix.'currency', ' WHERE brand_id = "'.$brand_id.'"'), true);
-                        if (!empty($currencyRes['response'])) {
-                            foreach ($currencyRes['response'] as $c) {
-                                $currencyRates[$c['code']] = (string)$c['rate']; 
-                            }
-                        }
-
-                        $global_brand_currency_code = $global_response_brand['response'][0]['currency_code'];
-                        $global_brand_currency_rate = "1"; 
-
-                        $res = json_decode(getData($db_prefix.'transaction', " WHERE brand_id='$brand_id' AND status NOT IN ('initiated', 'expired') AND $where"), true);
-
-                        $total = 0;
-                        $completed = 0;
-                        $revenue = "0"; 
-
-                        foreach ($res['response'] as $row) {
-                            $total++;
-                            if ($row['status'] === 'completed') {
-                                $completed++;
-
-                                $txnAmount = (string)$row['amount'];
-                                $txnCurrency = $row['currency'];
-
-                                $rate = $txnCurrency === $global_brand_currency_code ? "1" : ($currencyRates[$txnCurrency] ?? "0");
-
-                                $convertedAmount = money_mul($txnAmount, $rate);
-
-                                $revenue = money_add($revenue, $convertedAmount);
-                            }
-                        }
-
-                        $successRate = $total ? money_div((string)($completed * 100), (string)$total, 2) : "0";
-                        $average = $completed ? money_div($revenue, (string)$completed, 2) : "0";
-
-                        $prevRes = json_decode(getData($db_prefix.'transaction', " WHERE brand_id='$brand_id' AND status NOT IN ('initiated', 'expired') AND $prevWhere"), true);
-
-                        $prevTotal = 0;
-                        $prevCompleted = 0;
-
-                        foreach ($prevRes['response'] as $row) {
-                            $prevTotal++;
-                            if ($row['status'] === 'completed') {
-                                $prevCompleted++;
-                            }
-                        }
-
-                        $prevSuccessRate = $prevTotal ? money_div((string)($prevCompleted * 100), (string)$prevTotal, 2) : "0";
-
-                        $trend = bccomp($successRate, $prevSuccessRate, 2) > 0 ? 'up' : (bccomp($successRate, $prevSuccessRate, 2) < 0 ? 'down' : 'same');
-
-                        echo json_encode(['status' => 'true', 'date_range' => $from.' – '.$to, 'revenue' => money_round($revenue, 2), 'completed' => $completed, 'total' => $total, 'success_rate' => money_round($successRate, 2), 'prev_success_rate' => money_round($prevSuccessRate, 2), 'success_trend' => $trend, 'average' => money_round($average, 2), 'csrf_token' => $new_csrf_token]);
-                }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+            if ($action === 'reports') {
+                if (!$global_user_login || !canAccessPage(
+                    json_decode($global_response_permission['response'][0]['permission'], true),
+                    'reports',
+                    $global_user_response['response'][0]['role']
+                )) {
+                    echo json_encode(['status' => 'false', 'message' => 'You do not have access to reports.', 'csrf_token' => $new_csrf_token]);
+                    exit;
                 }
+
+                $today = new DateTimeImmutable('today');
+                $period = $_POST['date'] ?? 'this_year';
+                $rawStart = $_POST['start'] ?? '';
+                $rawEnd = $_POST['end'] ?? '';
+                $parseDate = static function ($value) {
+                    if (!is_string($value) || $value === '' || strpos($value, chr(0)) !== false) {
+                        return null;
+                    }
+                    foreach (['Y-m-d', 'm/d/Y'] as $format) {
+                        $date = DateTimeImmutable::createFromFormat('!'.$format, $value);
+                        if ($date && $date->format($format) === $value && (int)$date->format('Y') >= 1000) {
+                            return $date;
+                        }
+                    }
+                    return null;
+                };
+
+                if ($period === 'custom' || $rawStart !== '' || $rawEnd !== '') {
+                    $start = $parseDate($rawStart);
+                    $end = $parseDate($rawEnd);
+                    if (($rawStart !== '' && !$start) || ($rawEnd !== '' && !$end) || (!$start && !$end)
+                        || ($start && $start > ($end ?? $today))) {
+                        echo json_encode(['status' => 'false', 'message' => 'Enter a valid date range with the end on or after the start.', 'csrf_token' => $new_csrf_token]);
+                        exit;
+                    }
+                    $start = $start ?? $end;
+                    $end = $end ?? $today;
+                    $days = $start->diff($end)->days + 1;
+                    $previousStart = $start->modify("-$days days");
+                    $previousEnd = $start->modify('-1 day');
+                } else {
+                    switch ($period) {
+                        case 'today':
+                        case 'yesterday':
+                            $start = $period === 'today' ? $today : $today->modify('-1 day');
+                            $end = $start;
+                            $previousStart = $previousEnd = $start->modify('-1 day');
+                            break;
+                        case 'this_week':
+                        case 'last_week':
+                            $start = $today->modify($period === 'this_week' ? 'monday this week' : 'monday last week');
+                            $end = $start->modify('+6 days');
+                            $previousStart = $start->modify('-7 days');
+                            $previousEnd = $start->modify('-1 day');
+                            break;
+                        case 'this_month':
+                        case 'last_month':
+                            $start = $today->modify($period === 'this_month' ? 'first day of this month' : 'first day of last month');
+                            $end = $start->modify('last day of this month');
+                            $previousStart = $start->modify('-1 month');
+                            $previousEnd = $start->modify('-1 day');
+                            break;
+                        default:
+                            $start = $today->modify('first day of january this year');
+                            if ($period === 'previous_year') {
+                                $start = $start->modify('-1 year');
+                            }
+                            $end = $start->modify('+1 year -1 day');
+                            $previousStart = $start->modify('-1 year');
+                            $previousEnd = $start->modify('-1 day');
+                    }
+                }
+
+                $brand = $global_response_brand['response'][0];
+                $currencyCode = $brand['currency_code'];
+                $currencyRows = json_decode(getData($db_prefix.'currency', 'WHERE brand_id = ?', 'code, rate FROM', [$brand['brand_id']]), true);
+                $currencyRates = array_column($currencyRows['response'], 'rate', 'code');
+                $rangeWhere = "WHERE brand_id = ? AND status NOT IN ('initiated', 'expired') AND created_date >= ? AND DATE(created_date) <= ?";
+                $rangeParams = static function ($from, $to) use ($brand) {
+                    return [$brand['brand_id'], $from->format('Y-m-d'), $to->format('Y-m-d')];
+                };
+
+                $days = $start->diff($end)->days + 1;
+                $grouping = $days <= 31 ? 'Daily' : ($days <= 731 ? 'Monthly' : 'Yearly');
+                $bucketFormat = ['Daily' => 'Y-m-d', 'Monthly' => 'Y-m', 'Yearly' => 'Y'][$grouping];
+                $bucketStart = ['Daily' => $start, 'Monthly' => $start->modify('first day of this month'), 'Yearly' => $start->setDate((int)$start->format('Y'), 1, 1)][$grouping];
+                $bucketStep = ['Daily' => '+1 day', 'Monthly' => '+1 month', 'Yearly' => '+1 year'][$grouping];
+                $buckets = [];
+                for ($date = $bucketStart; $date <= $end; $date = $date->modify($bucketStep)) {
+                    $buckets[$date->format($bucketFormat)] = ['period' => $date->format($bucketFormat), 'revenue' => '0', 'completed' => 0];
+                }
+
+                $transactions = json_decode(getData(
+                    $db_prefix.'transaction', $rangeWhere, 'status, amount, currency, created_date FROM', $rangeParams($start, $end)
+                ), true)['response'];
+                $statuses = array_fill_keys(['completed', 'pending', 'refunded', 'canceled', 'failed', 'other'], 0);
+                $revenue = '0';
+                $missingRates = 0;
+                foreach ($transactions as $transaction) {
+                    $status = $transaction['status'];
+                    $statuses[array_key_exists($status, $statuses) ? $status : 'other']++;
+                    if ($status !== 'completed') {
+                        continue;
+                    }
+                    $bucket = substr($transaction['created_date'], 0, strlen($bucketStart->format($bucketFormat)));
+                    $buckets[$bucket]['completed']++;
+                    $currency = $transaction['currency'];
+                    $rate = $currency === $currencyCode ? '1' : ($currencyRates[$currency] ?? 0);
+                    if (!is_numeric($rate) || $rate <= 0) {
+                        $missingRates++;
+                        continue;
+                    }
+                    $amount = money_mul($transaction['amount'], $rate);
+                    $revenue = money_add($revenue, $amount);
+                    $buckets[$bucket]['revenue'] = money_add($buckets[$bucket]['revenue'], $amount);
+                }
+                foreach ($buckets as &$bucket) {
+                    $bucket['revenue'] = money_round($bucket['revenue'], 2);
+                }
+                unset($bucket);
+
+                $total = count($transactions);
+                $completed = $statuses['completed'];
+                $priced = $completed - $missingRates;
+                $comparison = json_decode(getData(
+                    $db_prefix.'transaction', $rangeWhere, "COUNT(*) AS total, COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed FROM",
+                    $rangeParams($previousStart, $previousEnd)
+                ), true)['response'][0] ?? [];
+                $previousTotal = (int)($comparison['total'] ?? 0);
+                $successRate = $total ? money_div((string)($completed * 100), (string)$total, 2) : '0';
+                $previousRate = $previousTotal ? money_div((string)((int)$comparison['completed'] * 100), (string)$previousTotal, 2) : '0';
+                $difference = bccomp($successRate, $previousRate, 2);
+
+                echo json_encode([
+                    'status' => 'true',
+                    'date_range' => $start->format('M d, Y').' – '.$end->format('M d, Y'),
+                    'start_date' => $start->format('Y-m-d'),
+                    'end_date' => $end->format('Y-m-d'),
+                    'currency' => $currencyCode,
+                    'revenue' => money_round($revenue, 2),
+                    'completed' => $completed,
+                    'total' => $total,
+                    'success_rate' => money_round($successRate, 2),
+                    'prev_success_rate' => money_round($previousRate, 2),
+                    'previous_total' => $previousTotal,
+                    'success_trend' => $difference > 0 ? 'up' : ($difference < 0 ? 'down' : 'same'),
+                    'average' => $priced ? money_round(money_div($revenue, (string)$priced, 2), 2) : '0.00',
+                    'missing_rates' => $missingRates,
+                    'statuses' => $statuses,
+                    'grouping' => $grouping,
+                    'buckets' => array_values($buckets),
+                    'csrf_token' => $new_csrf_token
+                ]);
+                exit;
             }
 
             if($action == "customer-list"){
@@ -3030,7 +2975,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $tabType = escape_string($_POST['tabType'] ?? '');
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -3054,8 +2999,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
-
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -3093,13 +3037,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $count_data = json_decode(getData($db_prefix.'customer',' WHERE '.$where_sql.' brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" '.$sql_query),true);
 
-
                         $total_records = count($count_data['response'] ?? []);
                         $total_pages = ceil($total_records / $show_limit);
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -3108,14 +3051,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -3144,12 +3087,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "customers-create"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'customers', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'customers', 'create', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -3160,12 +3103,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $suspend_reason = escape_string($_POST['suspend_reason'] ?? '');
 
                     if($name == "" || $email == "" || $mobile == "" || $status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         if($status == "active" || $status == "suspend"){
 
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
@@ -3183,24 +3126,23 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                 insertData($db_prefix.'customer', $columns, $values);
 
-                                echo json_encode(['status' => 'true', 'title' => 'Customer Created', 'message' => 'The customer has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Customer Created', 'message' => 'The customer has been created successfully.', 'csrf_token' => $new_csrf_token]);
                             }else{
-                                echo json_encode(['status' => 'false', 'title' => 'Duplicate Customer', 'message' => 'A customer with this email address already exists. Please choose a different email address.' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Customer', 'message' => 'A customer with this email address already exists. Please choose a different email address.' , 'csrf_token' => $new_csrf_token]);
                             }
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "customers-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'customers', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -3250,25 +3192,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Customers '.$actionID, 'message' => 'The selected customers have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Customers '.$actionID, 'message' => 'The selected customers have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No customers selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No customers selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "customers-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'customers', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'customers', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -3281,9 +3222,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         deleteData($db_prefix.'customer', $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Customer Deleted', 'message' => 'The selected customer have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Customer Deleted', 'message' => 'The selected customer have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -3315,12 +3256,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "customers-edit"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'customers', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'customers', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -3338,12 +3279,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     if($status == "active" || $status == "suspend"){
 
                     }else{
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if($customer_id == "" || $name == "" || $email == "" || $mobile == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
                             $response = json_decode(getData($db_prefix.'customer','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND ref ="'.$customer_id.'"'),true);
@@ -3355,7 +3296,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     if($responseCheck['status'] == false){
                                         
                                     }else{
-                                        echo json_encode(['status' => 'false', 'title' => 'Duplicate Customer', 'message' => 'A customer with this email address already exists. Please choose a different email address.' , 'csrf_token' => $new_csrf_token]);
+                                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Customer', 'message' => 'A customer with this email address already exists. Please choose a different email address.' , 'csrf_token' => $new_csrf_token]);
                                         exit();
                                     }
                                 }
@@ -3366,16 +3307,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 
                                 updateData($db_prefix.'customer', $columns, $values, $condition);
 
-                                echo json_encode(['status' => 'true', 'title' => 'Customer Updated', 'message' => 'The customer has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Customer Updated', 'message' => 'The customer has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                             }else{
-                                echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid Customer ID' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid Customer ID' , 'csrf_token' => $new_csrf_token]);
                             }
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -3386,55 +3327,46 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         exit();
                     }
 
-                    $search_input = escape_string($_POST['search_input'] ?? '');
-                    $show_limit = escape_string($_POST['show_limit'] ?? 5);
-
-                    $tabType = escape_string($_POST['tabType'] ?? '');
-
-                    /* Filters */
-                    $filter_status = escape_string($_POST['filter_status'] ?? '');
-                    $filter_start  = escape_string($_POST['filter_start'] ?? '');
-                    $filter_end    = escape_string($_POST['filter_end'] ?? '');
-
-                    $where = [];
-
-                    if ($tabType !== "all") {
-                        $where[] = "status = '{$tabType}'";
+                    $where = ['brand_id = ?'];
+                    $params = [$global_response_brand['response'][0]['brand_id']];
+                    foreach (['tabType', 'filter_status'] as $field) {
+                        $status = $_POST[$field] ?? '';
+                        if (in_array($status, ['paid', 'unpaid', 'refunded', 'canceled'], true)) {
+                            $where[] = 'status = ?';
+                            $params[] = $status;
+                        }
                     }
-
-                    if ($filter_start !== '') {
-                        $where[] = "created_date >= '{$filter_start} 00:00:00'";
+                    foreach (['filter_start' => '>=', 'filter_end' => '<='] as $field => $operator) {
+                        $date = $_POST[$field] ?? '';
+                        if (is_string($date) && dateformat($date, 'Y-m-d')) {
+                            $where[] = "created_date $operator ?";
+                            $params[] = $date.($field === 'filter_start' ? ' 00:00:00' : ' 23:59:59');
+                        }
                     }
-
-                    if ($filter_end !== '') {
-                        $where[] = "created_date <= '{$filter_end} 23:59:59'";
+                    $search = is_string($_POST['search_input'] ?? null) ? trim($_POST['search_input']) : '';
+                    if ($search !== '') {
+                        $where[] = '(customer_info LIKE ? OR currency LIKE ? OR ref LIKE ?)';
+                        array_push($params, "%$search%", "%$search%", "%$search%");
                     }
-
-                    if ($filter_status !== '') {
-                        $where[] = "status = '{$filter_status}'";
+                    $show_limit = min(100, max(1, (int)($_POST['show_limit'] ?? 8) ?: 8));
+                    $from = " FROM `{$db_prefix}invoice` WHERE ".implode(' AND ', $where);
+                    try {
+                        $invoiceDb = connectDatabase();
+                        $count = $invoiceDb->prepare('SELECT COUNT(*)'.$from);
+                        $count->execute($params);
+                        $total_records = (int)$count->fetchColumn();
+                        $total_pages = max(1, (int)ceil($total_records / $show_limit));
+                        $page = min($total_pages, max(1, (int)($_POST['page'] ?? 1)));
+                        $offset = ($page - 1) * $show_limit;
+                        $list = $invoiceDb->prepare('SELECT *'.$from." ORDER BY id DESC LIMIT $show_limit OFFSET $offset");
+                        $list->execute($params);
+                        $invoiceRows = $list->fetchAll(PDO::FETCH_ASSOC);
+                    } catch (PDOException $error) {
+                        error_log('Invoice list: '.$error->getMessage());
+                        echo json_encode(['status'=>'false','title'=>'Could not load invoices','message'=>'Please retry loading the invoice list.','csrf_token'=>$new_csrf_token]);
+                        exit;
                     }
-
-                    $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
-
-                    $page = max(1, intval($_POST['page'] ?? 1));
-                    $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
-                    $offset = ($page - 1) * $show_limit;
-
-                    $sql_query = '';
-
-                    if ($search_input !== '') {
-                        $sql_query .= " AND ( customer_info LIKE '%$search_input%' OR currency LIKE '%$search_input%' )";
-                    }
-
-                    $sql_limit = '';
-                    if($show_limit == 'all'){
-
-                    }else{
-                       $sql_limit = " LIMIT $offset, $show_limit";
-                    }
-
-                    $response_result = json_decode(getData($db_prefix.'invoice',' WHERE '.$where_sql.' brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
+                    $response_result = ['status'=>!empty($invoiceRows),'response'=>$invoiceRows];
                     if($response_result['status'] == true){
                         $response = [];
 
@@ -3482,14 +3414,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             ];
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'invoice',' WHERE '.$where_sql.' brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" '.$sql_query),true);
-
-                        $total_records = count($count_data['response'] ?? []);
-                        $total_pages = ceil($total_records / $show_limit);
-
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -3498,14 +3425,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -3532,24 +3459,46 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             }
 
             if($action == "invoice-create"){
+                $invoiceDb = connectDatabase();
+                try {
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', 'create', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
+                    }
+
+                    $requestKey = $_POST['invoice_request_id'] ?? '';
+                    if (!is_string($requestKey) || !preg_match('/^[a-f0-9]{32}$/D', $requestKey)) {
+                        throw new InvalidArgumentException('Reload the invoice form before submitting.');
+                    }
+                    $requestFields = array_intersect_key($_POST, array_flip(['customers', 'currency', 'due_date', 'status', 'shipping', 'note', 'private-note-content', 'item-description', 'item-quantity', 'item-amount', 'item-discount', 'item-vat']));
+                    ksort($requestFields);
+                    $invoiceRequestTable = ppSecurityTable($invoiceDb, $db_prefix);
+                    $requestScope = $global_response_brand['response'][0]['brand_id']."\0".$global_user_response['response'][0]['a_id'];
+                    $invoiceDb->beginTransaction();
+                    if (!ppClaimSecurityRequest($invoiceDb, $invoiceRequestTable, 'invoice', hash('sha256', $requestScope."\0".$requestKey), hash('sha256', serialize($requestFields)))) {
+                        $invoiceDb->rollBack();
+                        echo json_encode(['status' => 'true', 'title' => 'Invoice already created', 'message' => 'This invoice was saved by the original submission.', 'csrf_token' => $new_csrf_token]);
+                        exit;
                     }
 
                     $customer = $_POST['customers'] ?? [];
                     $currency = escape_string($_POST['currency'] ?? '');
                     $due_date = escape_string($_POST['due_date'] ?? '');
-                    $status = escape_string($_POST['status'] ?? '');
+                    $status = $_POST['status'] ?? '';
+                    if (!in_array($status, ['unpaid','paid','refunded','canceled'], true)) {
+                        throw new InvalidArgumentException('Select a valid invoice status.');
+                    }
                     $shipping = escape_string($_POST['shipping'] ?? '');
-                    $note = escape_string($_POST['note'] ?? '');
-                    $private_note_content = escape_string($_POST['private-note-content'] ?? '');
+                    $note = is_string($_POST['note'] ?? null) ? trim($_POST['note']) : '';
+                    $private_note_content = ppSafeInvoiceNote($_POST['private-note-content'] ?? '');
 
                     $item_description = $_POST['item-description'] ?? [];
                     $item_quantity    = $_POST['item-quantity'] ?? [];
@@ -3563,6 +3512,26 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $item_discount    = (array) $item_discount;
                     $item_vat         = (array) $item_vat;
 
+                    if (!$item_description) throw new InvalidArgumentException('Add at least one invoice item.');
+                    if (!preg_match('/^\d{1,12}(?:\.\d{1,8})?$/D', (string)$shipping)) {
+                        throw new InvalidArgumentException('Enter a valid shipping amount.');
+                    }
+                    foreach ($item_description as $i => $description) {
+                        if (!is_string($description) || trim($description)==='' ||
+                            !preg_match('/^[1-9]\d{0,8}$/D', (string)($item_quantity[$i] ?? ''))) {
+                            throw new InvalidArgumentException('Each item needs a description and positive whole quantity.');
+                        }
+                        foreach ([$item_amount[$i] ?? '', $item_discount[$i] ?? '', $item_vat[$i] ?? ''] as $number) {
+                            if (!is_scalar($number) || !preg_match('/^\d{1,12}(?:\.\d{1,8})?$/D', (string)$number)) {
+                                throw new InvalidArgumentException('Enter valid item prices, discounts and VAT rates.');
+                            }
+                        }
+                        if (bccomp((string)$item_discount[$i], bcmul((string)$item_amount[$i], (string)$item_quantity[$i], 8), 8)>0 ||
+                            bccomp((string)$item_vat[$i], '100', 8)>0) {
+                            throw new InvalidArgumentException('Check item discounts and VAT rates.');
+                        }
+                    }
+
                     if($note == ""){
                         $note = '--';
                     }
@@ -3574,22 +3543,26 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         if (dateformat($due_date, 'Y-m-d')) {
 
                         } else {
-                            echo json_encode(['status' => "false", 'title' => 'Invalid due date format', 'message' => 'Please enter the due date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
-                            exit();
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid due date format', 'message' => 'Please select a valid due date.', 'csrf_token' => $new_csrf_token]);
+                            if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                         }
                     }else{
                         $due_date = "--";
                     }
 
                     if($currency == "" || $status == "" || $shipping == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $insert_result = false;
 
                         $all_invoices = [];
 
-                        foreach ($customer as $customer_id) {
+                        foreach (array_unique(array_filter((array)$customer, 'is_string')) as $customer_id) {
+                            if (!is_string($customer_id)) throw new InvalidArgumentException('Select a valid customer.');
+                            $customer_id = escape_string($customer_id);
                             $response = json_decode(getData($db_prefix.'customer','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND ref ="'.$customer_id.'" OR brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND email ="'.$customer_id.'"'),true);
+                            if($response['status'] != true) throw new InvalidArgumentException('A selected customer is unavailable.');
                             if($response['status'] == true){
                                 $invoice_id = generateItemID(27, 27);
 
@@ -3604,7 +3577,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                 if (count($item_description) > 0) {
                                     for ($i = 0; $i < count($item_description); $i++) {
-                                        $descriptions = escape_string($item_description[$i] ?? '');
+                                        $descriptions = trim($item_description[$i] ?? '');
                                         $quantities   = escape_string($item_quantity[$i] ?? '');
                                         $amounts      = escape_string($item_amount[$i] ?? '');
                                         $discounts    = escape_string($item_discount[$i] ?? '');
@@ -3613,7 +3586,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         $columns = ['invoice_id', 'brand_id', 'description', 'amount', 'quantity', 'discount', 'vat', 'created_date', 'updated_date'];
                                         $values = [$invoice_id, $global_response_brand['response'][0]['brand_id'], $descriptions, money_sanitize($amounts), money_sanitize($quantities), money_sanitize($discounts), money_sanitize($vats), getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
-                                        insertData($db_prefix.'invoice_items', $columns, $values);
+                                        if (!insertData($db_prefix.'invoice_items', $columns, $values)) throw new RuntimeException('Invoice write failed.');
 
                                         $invoice_items_array[] = [
                                             'description' => $descriptions,
@@ -3626,14 +3599,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                     $insert_result = true;
                                 }else{
-                                    echo json_encode(['status' => "false", 'title' => 'Add Item Required', 'message' => 'Please add at least 1 item to create an invoice.', 'csrf_token' => $new_csrf_token]);
-                                    exit();
+                                    echo ppAdminAuditJson(['status' => "false", 'title' => 'Add Item Required', 'message' => 'Please add at least 1 item to create an invoice.', 'csrf_token' => $new_csrf_token]);
+                                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                                 }
 
                                 $columns = ['ref', 'brand_id', 'customer_info', 'currency', 'due_date', 'shipping', 'status', 'note', 'private_note', 'created_date', 'updated_date'];
                                 $values = [$invoice_id, $global_response_brand['response'][0]['brand_id'], $customer_info, $currency, $due_date, money_sanitize($shipping), $status, $note, $private_note_content, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
-                                insertData($db_prefix.'invoice', $columns, $values);
+                                if (!insertData($db_prefix.'invoice', $columns, $values)) throw new RuntimeException('Invoice write failed.');
 
                                 $all_invoices['invoice_'.$invoice_id] = [
                                     'customer_info'  => $customer_info,
@@ -3656,39 +3630,59 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         if($insert_result == true){
                             if(!empty($all_invoices)){
-                                do_action('invoices.created', $all_invoices);
+                                $invoiceHook = ['invoices.created', $all_invoices];
                             }
 
-                            echo json_encode(['status' => 'true', 'title' => 'Invoice Created', 'message' => 'The invoice has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                            $invoiceDb->commit();
+                            if (isset($invoiceHook) && function_exists('do_action')) {
+                                try { do_action(...$invoiceHook); }
+                                catch (Throwable $error) { error_log('Invoice hook: '.$error->getMessage()); }
+                            }
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Invoice Created', 'message' => 'The invoice has been created successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+                } catch (Throwable $error) {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                    error_log('Invoice request: '.$error->getMessage());
+                    echo ppAdminAuditJson(['status'=>'false','title'=>'Invoice request failed','message'=>$error instanceof InvalidArgumentException ? $error->getMessage() : 'The invoice could not be saved. Please retry.','csrf_token'=>$new_csrf_token]);
+                } finally {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
                 }
             }
 
             if($action == "invoice-edit"){
+                $invoiceDb = connectDatabase();
+                try {
+                    $invoiceDb->beginTransaction();
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                     }
 
                     $invoiceID = escape_string($_POST['invoiceID'] ?? '');
                     $currency = escape_string($_POST['currency'] ?? '');
                     $due_date = escape_string($_POST['due_date'] ?? '');
-                    $status = escape_string($_POST['status'] ?? '');
+                    $status = $_POST['status'] ?? '';
+                    if (!in_array($status, ['unpaid','paid','refunded','canceled'], true)) {
+                        throw new InvalidArgumentException('Select a valid invoice status.');
+                    }
                     $shipping = escape_string($_POST['shipping'] ?? '');
-                    $note = escape_string($_POST['note'] ?? '');
-                    $private_note_content = escape_string($_POST['private-note-content'] ?? '');
-                    $deletedItems = explode(',', $_POST['deleted_items'] ?? []);
+                    $note = is_string($_POST['note'] ?? null) ? trim($_POST['note']) : '';
+                    $private_note_content = ppSafeInvoiceNote($_POST['private-note-content'] ?? '');
+                    $deletedItems = explode(',', (string)($_POST['deleted_items'] ?? ''));
 
                     $item_description = $_POST['item-description'] ?? [];
                     $item_quantity    = $_POST['item-quantity'] ?? [];
@@ -3704,6 +3698,26 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $item_vat         = (array) $item_vat;
                     $item_id          = (array) $item_id;
 
+                    if (!$item_description) throw new InvalidArgumentException('Add at least one invoice item.');
+                    if (!preg_match('/^\d{1,12}(?:\.\d{1,8})?$/D', (string)$shipping)) {
+                        throw new InvalidArgumentException('Enter a valid shipping amount.');
+                    }
+                    foreach ($item_description as $i => $description) {
+                        if (!is_string($description) || trim($description)==='' ||
+                            !preg_match('/^[1-9]\d{0,8}$/D', (string)($item_quantity[$i] ?? ''))) {
+                            throw new InvalidArgumentException('Each item needs a description and positive whole quantity.');
+                        }
+                        foreach ([$item_amount[$i] ?? '', $item_discount[$i] ?? '', $item_vat[$i] ?? ''] as $number) {
+                            if (!is_scalar($number) || !preg_match('/^\d{1,12}(?:\.\d{1,8})?$/D', (string)$number)) {
+                                throw new InvalidArgumentException('Enter valid item prices, discounts and VAT rates.');
+                            }
+                        }
+                        if (bccomp((string)$item_discount[$i], bcmul((string)$item_amount[$i], (string)$item_quantity[$i], 8), 8)>0 ||
+                            bccomp((string)$item_vat[$i], '100', 8)>0) {
+                            throw new InvalidArgumentException('Check item discounts and VAT rates.');
+                        }
+                    }
+
                     if($note == ""){
                         $note = '--';
                     }
@@ -3715,36 +3729,39 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         if (dateformat($due_date, 'Y-m-d')) {
 
                         } else {
-                            echo json_encode(['status' => "false", 'title' => 'Invalid due date format', 'message' => 'Please enter the due date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
-                            exit();
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid due date format', 'message' => 'Please select a valid due date.', 'csrf_token' => $new_csrf_token]);
+                            if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                         }
                     }else{
                         $due_date = "--";
                     }
 
                     if($currency == "" || $status == "" || $shipping == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
-                        $response = json_decode(getData($db_prefix.'invoice','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND ref ="'.$invoiceID.'"'),true);
+                        $response = json_decode(getData($db_prefix.'invoice','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND ref ="'.$invoiceID.'" FOR UPDATE'),true);
                         if($response['status'] == true){
                             $columns = ['currency', 'due_date', 'shipping', 'status', 'note', 'private_note', 'updated_date'];
                             $values = [$currency, $due_date, money_sanitize($shipping), $status, $note, $private_note_content, getCurrentDatetime('Y-m-d H:i:s')];
 
-                            $condition = "ref = '".$invoiceID."'"; 
+                            $condition = "ref = '".$invoiceID."' AND brand_id = '".$global_response_brand['response'][0]['brand_id']."'"; 
                             
-                            updateData($db_prefix.'invoice', $columns, $values, $condition);
+                            if (!updateData($db_prefix.'invoice', $columns, $values, $condition)) throw new RuntimeException('Invoice write failed.');
 
                             foreach ($deletedItems as $itemId) {
-                                $condition = "id = '".$itemId."'"; 
+                                if ($itemId === '') continue;
+                                if (!ctype_digit($itemId)) throw new InvalidArgumentException('Invalid invoice item.');
+                                $condition = "id = '".$itemId."' AND invoice_id = '".$invoiceID."' AND brand_id = '".$global_response_brand['response'][0]['brand_id']."'"; 
                                 
-                                deleteData($db_prefix.'invoice_items', $condition);
+                                if (!deleteData($db_prefix.'invoice_items', $condition)) throw new RuntimeException('Invoice write failed.');
                             }
 
                             $invoice_items_array = [];
 
                             if (count($item_description) > 0) {
                                 for ($i = 0; $i < count($item_description); $i++) {
-                                    $descriptions = escape_string($item_description[$i] ?? '');
+                                    $descriptions = trim($item_description[$i] ?? '');
                                     $quantities   = escape_string($item_quantity[$i] ?? '');
                                     $amounts      = escape_string($item_amount[$i] ?? '');
                                     $discounts    = escape_string($item_discount[$i] ?? '');
@@ -3752,16 +3769,21 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     $itemidS         = escape_string($item_id[$i] ?? '');
 
                                     if($itemidS !== ""){
+                                        if (!ctype_digit($itemidS)) throw new InvalidArgumentException('Invalid invoice item.');
+                                        $itemScope = "id = '".$itemidS."' AND invoice_id = '".$invoiceID."' AND brand_id = '".$global_response_brand['response'][0]['brand_id']."'";
+                                        if (!json_decode(getData($db_prefix.'invoice_items', 'WHERE '.$itemScope), true)['status']) {
+                                            throw new InvalidArgumentException('An item does not belong to this invoice.');
+                                        }
                                         $columns = ['description', 'amount', 'quantity', 'discount', 'vat', 'updated_date'];
                                         $values = [$descriptions, money_sanitize($amounts), money_sanitize($quantities), money_sanitize($discounts), money_sanitize($vats), getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = "id = '".$itemidS."'"; 
+                                        $condition = $itemScope; 
                                         
-                                        updateData($db_prefix.'invoice_items', $columns, $values, $condition);
+                                        if (!updateData($db_prefix.'invoice_items', $columns, $values, $condition)) throw new RuntimeException('Invoice write failed.');
                                     }else{
                                         $columns = ['invoice_id', 'brand_id', 'description', 'amount', 'quantity', 'discount', 'vat', 'created_date', 'updated_date'];
                                         $values = [$invoiceID, $global_response_brand['response'][0]['brand_id'], $descriptions, money_sanitize($amounts), money_sanitize($quantities), money_sanitize($discounts), money_sanitize($vats), getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
-                                        insertData($db_prefix.'invoice_items', $columns, $values);
+                                        if (!insertData($db_prefix.'invoice_items', $columns, $values)) throw new RuntimeException('Invoice write failed.');
                                     }
 
                                     $invoice_items_array[] = [
@@ -3791,46 +3813,66 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 'invoice_items'  => $invoice_items_array
                             ];
                             if(!empty($all_invoices)){
-                                do_action('invoices.updated', $all_invoices);
+                                $invoiceHook = ['invoices.updated', $all_invoices];
                             }
 
-                            echo json_encode(['status' => 'true', 'title' => 'Invoice Updated', 'message' => 'The invoice has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                            $invoiceDb->commit();
+                            if (isset($invoiceHook) && function_exists('do_action')) {
+                                try { do_action(...$invoiceHook); }
+                                catch (Throwable $error) { error_log('Invoice hook: '.$error->getMessage()); }
+                            }
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Invoice Updated', 'message' => 'The invoice has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+                } catch (Throwable $error) {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                    error_log('Invoice request: '.$error->getMessage());
+                    echo ppAdminAuditJson(['status'=>'false','title'=>'Invoice request failed','message'=>$error instanceof InvalidArgumentException ? $error->getMessage() : 'The invoice could not be saved. Please retry.','csrf_token'=>$new_csrf_token]);
+                } finally {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
                 }
             }
 
             if($action == "invoice-manageStatus"){
+                $invoiceDb = connectDatabase();
+                try {
+                    $invoiceDb->beginTransaction();
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                     }
 
                     $invoiceID = escape_string($_POST['invoice-id'] ?? '');
-                    $status = escape_string($_POST['status'] ?? '');
+                    $status = $_POST['status'] ?? '';
+                    if (!in_array($status, ['unpaid','paid','refunded','canceled'], true)) {
+                        throw new InvalidArgumentException('Select a valid invoice status.');
+                    }
 
-                    $response = json_decode(getData($db_prefix.'invoice','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND ref ="'.$invoiceID.'"'),true);
+                    $response = json_decode(getData($db_prefix.'invoice','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND ref ="'.$invoiceID.'" FOR UPDATE'),true);
                     if($response['status'] == true){
                         $columns = ['status', 'updated_date'];
                         $values = [$status, getCurrentDatetime('Y-m-d H:i:s')];
 
-                        $condition = "ref = '".$invoiceID."'"; 
+                        $condition = "ref = '".$invoiceID."' AND brand_id = '".$global_response_brand['response'][0]['brand_id']."'"; 
                         
-                        updateData($db_prefix.'invoice', $columns, $values, $condition);
+                        if (!updateData($db_prefix.'invoice', $columns, $values, $condition)) throw new RuntimeException('Invoice write failed.');
 
                         $invoice_items_array = [];
 
-                        $response_items = json_decode(getData($db_prefix.'invoice_items','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND ref ="'.$invoiceID.'"'),true);
+                        $response_items = json_decode(getData($db_prefix.'invoice_items','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND invoice_id ="'.$invoiceID.'"'),true);
                         foreach($response_items['response'] as $rowItem){
                             $invoice_items_array[] = [
                                 'description' => $rowItem['description'],
@@ -3858,86 +3900,137 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             'invoice_items'  => $invoice_items_array
                         ];
                         if(!empty($all_invoices)){
-                            do_action('invoices.updated.status', $all_invoices);
+                            $invoiceHook = ['invoices.updated.status', $all_invoices];
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Invoice Updated', 'message' => 'The invoice has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                        $invoiceDb->commit();
+                        if (isset($invoiceHook) && function_exists('do_action')) {
+                            try { do_action(...$invoiceHook); }
+                            catch (Throwable $error) { error_log('Invoice hook: '.$error->getMessage()); }
+                        }
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Invoice Updated', 'message' => 'The invoice has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                     }else{
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+                } catch (Throwable $error) {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                    error_log('Invoice request: '.$error->getMessage());
+                    echo ppAdminAuditJson(['status'=>'false','title'=>'Invoice request failed','message'=>$error instanceof InvalidArgumentException ? $error->getMessage() : 'The invoice could not be saved. Please retry.','csrf_token'=>$new_csrf_token]);
+                } finally {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
                 }
             }
 
             if($action == "invoice-bulk-action"){
+                $invoiceDb = connectDatabase();
+                try {
+                    $invoiceDb->beginTransaction();
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                     }
 
-                    $actionID = escape_string($_POST['actionID'] ?? '');
+                    $actionID = $_POST['actionID'] ?? '';
+                    if ($actionID !== 'deleted' || !hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', 'delete', $global_user_response['response'][0]['role'])) {
+                        throw new InvalidArgumentException('You do not have permission for this action.');
+                    }
                     $selected_ids_json = $_POST['selected_ids'] ?? '[]';
                     $selected_ids = json_decode($selected_ids_json, true);
 
                     if (!empty($selected_ids)) {
                         foreach ($selected_ids as $id) {
-                            $itemID = escape_string($id);
+                            if (!is_string($id) || !ctype_digit($id)) throw new InvalidArgumentException('Invalid invoice reference.');
+                            $itemID = $id;
 
-                            $response_brand = json_decode(getData($db_prefix.'invoice','WHERE ref = "'.$itemID.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
+                            $response_brand = json_decode(getData($db_prefix.'invoice','WHERE ref = "'.$itemID.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" FOR UPDATE'),true);
+                            if($response_brand['status'] != true) throw new InvalidArgumentException('A selected invoice is unavailable.');
                             if($response_brand['status'] == true){
                                 if($actionID == "deleted"){
                                     if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', 'delete', $global_user_response['response'][0]['role'])) {
-                                        $condition = "invoice_id = '".$itemID."'"; 
+                                        $condition = "invoice_id = '".$itemID."' AND brand_id = '".$global_response_brand['response'][0]['brand_id']."'"; 
                                         
-                                        deleteData($db_prefix.'invoice_items', $condition);
+                                        if (!deleteData($db_prefix.'invoice_items', $condition)) throw new RuntimeException('Invoice write failed.');
 
-                                        $condition = "ref = '".$itemID."'"; 
+                                        $condition = "ref = '".$itemID."' AND brand_id = '".$global_response_brand['response'][0]['brand_id']."'"; 
                                         
-                                        deleteData($db_prefix.'invoice', $condition);
+                                        if (!deleteData($db_prefix.'invoice', $condition)) throw new RuntimeException('Invoice write failed.');
                                     }
                                 }
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Invoices '.$actionID, 'message' => 'The selected invoices have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        $invoiceDb->commit();
+                        if (isset($invoiceHook) && function_exists('do_action')) {
+                            try { do_action(...$invoiceHook); }
+                            catch (Throwable $error) { error_log('Invoice hook: '.$error->getMessage()); }
+                        }
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Invoices '.$actionID, 'message' => 'The selected invoices have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Invoices Failed', 'message' => 'No invoices selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invoices Failed', 'message' => 'No invoices selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+                } catch (Throwable $error) {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                    error_log('Invoice request: '.$error->getMessage());
+                    echo ppAdminAuditJson(['status'=>'false','title'=>'Invoice request failed','message'=>$error instanceof InvalidArgumentException ? $error->getMessage() : 'The invoice could not be saved. Please retry.','csrf_token'=>$new_csrf_token]);
+                } finally {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
                 }
             }
 
             if($action == "invoice-delete"){
+                $invoiceDb = connectDatabase();
+                try {
+                    $invoiceDb->beginTransaction();
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'invoice', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                        exit;
                     }
 
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
-                    $response_brand = json_decode(getData($db_prefix.'invoice','WHERE ref = "'.$ItemID.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
+                    $response_brand = json_decode(getData($db_prefix.'invoice','WHERE ref = "'.$ItemID.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" FOR UPDATE'),true);
+                    if($response_brand['status'] != true) throw new InvalidArgumentException('Invoice not found.');
                     if($response_brand['status'] == true){
-                        $condition = "invoice_id = '".$ItemID."'"; 
+                        $condition = "invoice_id = '".$ItemID."' AND brand_id = '".$global_response_brand['response'][0]['brand_id']."'"; 
                         
-                        deleteData($db_prefix.'invoice_items', $condition);
+                        if (!deleteData($db_prefix.'invoice_items', $condition)) throw new RuntimeException('Invoice write failed.');
 
-                        $condition = "ref = '".$ItemID."'"; 
+                        $condition = "ref = '".$ItemID."' AND brand_id = '".$global_response_brand['response'][0]['brand_id']."'"; 
                         
-                        deleteData($db_prefix.'invoice', $condition);
+                        if (!deleteData($db_prefix.'invoice', $condition)) throw new RuntimeException('Invoice write failed.');
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Invoice Deleted', 'message' => 'The selected invoice have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    $invoiceDb->commit();
+                    if (isset($invoiceHook) && function_exists('do_action')) {
+                        try { do_action(...$invoiceHook); }
+                        catch (Throwable $error) { error_log('Invoice hook: '.$error->getMessage()); }
+                    }
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Invoice Deleted', 'message' => 'The selected invoice have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+                } catch (Throwable $error) {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
+                    error_log('Invoice request: '.$error->getMessage());
+                    echo ppAdminAuditJson(['status'=>'false','title'=>'Invoice request failed','message'=>$error instanceof InvalidArgumentException ? $error->getMessage() : 'The invoice could not be saved. Please retry.','csrf_token'=>$new_csrf_token]);
+                } finally {
+                    if ($invoiceDb->inTransaction()) ppAdminAuditRollback($invoiceDb);
                 }
             }
 
@@ -3951,7 +4044,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -3971,7 +4064,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -4030,7 +4123,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -4039,14 +4132,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -4072,11 +4165,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-
             if($action == "paymentLink-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -4130,24 +4222,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Payment Links '.$actionID, 'message' => 'The selected payment links have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Payment Links '.$actionID, 'message' => 'The selected payment links have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Payment Links Failed', 'message' => 'No payment links selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Payment Links Failed', 'message' => 'No payment links selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "paymentLink-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -4164,21 +4256,21 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         deleteData($db_prefix.'payment_link', $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Payment Links Deleted', 'message' => 'The selected payment link have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Payment Links Deleted', 'message' => 'The selected payment link have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "paymentLink-create"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'create', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -4207,7 +4299,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         if (dateformat($expiry_date, 'Y-m-d')) {
 
                         } else {
-                            echo json_encode(['status' => "false", 'title' => 'Invalid expiry date format', 'message' => 'Please enter the expiry date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid expiry date format', 'message' => 'Please enter the expiry date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
                     }else{
@@ -4215,21 +4307,38 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     if($title == "" || $currency == "" || $amount == "" || $status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
-                        $paymentLinkID = generateItemID(27, 27);
+                        $paymentLinkID = generateOrderID(7);
+                        for ($plAttempt = 0; $plAttempt < 10; $plAttempt++) {
+                            if (strtolower($paymentLinkID) === 'default') {
+                                $paymentLinkID = generateOrderID(7);
+                                continue;
+                            }
+                            $plCheck = json_decode(getData($db_prefix.'payment_link', 'WHERE ref = :ref LIMIT 1', 'id FROM', [':ref' => $paymentLinkID]), true);
+                            if (empty($plCheck['status'])) {
+                                break;
+                            }
+                            $paymentLinkID = generateOrderID(7);
+                        }
 
                         $image_url = '';
                         if (isset($_FILES['image']) && $_FILES['image']['error'] == UPLOAD_ERR_OK) {
-                            $storage = __DIR__ . '/../../pp-media/storage/payment-links/';
-                            if (!is_dir($storage)) @mkdir($storage, 0755, true);
-                            
-                            $extension = pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION);
-                            $filename = 'pl_' . uniqid() . '.' . $extension;
-                            $destination = $storage . $filename;
-                            
-                            if (move_uploaded_file($_FILES['image']['tmp_name'], $destination)) {
-                                $image_url = $site_url . 'pp-media/storage/payment-links/' . $filename;
+                            $allowedExts  = ['jpg', 'jpeg', 'png', 'webp'];
+                            $allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+                            $ext = strtolower(pathinfo((string)$_FILES['image']['name'], PATHINFO_EXTENSION));
+                            $finfo = function_exists('finfo_open') ? finfo_open(FILEINFO_MIME_TYPE) : false;
+                            $mime  = $finfo ? finfo_file($finfo, $_FILES['image']['tmp_name']) : (@mime_content_type($_FILES['image']['tmp_name']) ?: '');
+                            if ($finfo) finfo_close($finfo);
+
+                            if (in_array($ext, $allowedExts, true) && in_array($mime, $allowedMimes, true) && ($_FILES['image']['size'] ?? 0) <= 5 * 1024 * 1024 && @getimagesize($_FILES['image']['tmp_name']) !== false) {
+                                $storage = __DIR__ . '/../../pp-media/storage/payment-links/';
+                                if (!is_dir($storage)) @mkdir($storage, 0755, true);
+                                $filename = 'pl_' . bin2hex(random_bytes(8)) . '.' . $ext;
+                                $destination = $storage . $filename;
+                                if (move_uploaded_file($_FILES['image']['tmp_name'], $destination)) {
+                                    $image_url = $site_url . 'pp-media/storage/payment-links/' . $filename;
+                                }
                             }
                         }
 
@@ -4250,8 +4359,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $formType = $item['formType'] ?? '';
                             $fieldName = $item['fieldName'] ?? '';
                             $required = $item['required'] ?? '';
-                            $fileExtensions = $item['fileExtensions'] ?? []; // array
-                            $addOptions = $item['addOptions'] ?? [];         // array
+                            $fileExtensions = $item['fileExtensions'] ?? []; 
+                            $addOptions = $item['addOptions'] ?? [];         
 
                             $value = '--';
 
@@ -4268,22 +4377,22 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             insertData($db_prefix.'payment_link_field', $columns, $values);
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Payment Link Created', 'message' => 'The payment link has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Payment Link Created', 'message' => 'The payment link has been created successfully.', 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "paymentLink-edit"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -4314,7 +4423,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         if (dateformat($expiry_date, 'Y-m-d')) {
 
                         } else {
-                            echo json_encode(['status' => "false", 'title' => 'Invalid expiry date format', 'message' => 'Please enter the expiry date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid expiry date format', 'message' => 'Please enter the expiry date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
                     }else{
@@ -4322,22 +4431,33 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     if($paymentLinkID == "" || $title == "" || $currency == "" || $amount == "" || $status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
-                        $response_pl = json_decode(getData($db_prefix.'payment_link','WHERE ref = "'.$paymentLinkID.'"'),true);
+                        $activePlBrandId = escape_string((string)($global_response_brand['response'][0]['brand_id'] ?? ''));
+                        $response_pl = json_decode(getData($db_prefix.'payment_link','WHERE ref = "'.$paymentLinkID.'" AND brand_id = "'.$activePlBrandId.'"'),true);
+                        if (empty($response_pl['status']) || empty($response_pl['response'])) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access Denied', 'message' => 'Payment link not found for the active brand.', 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
                         $existing_info = json_decode($response_pl['response'][0]['product_info'] ?? '{}', true);
                         $image_url = $existing_info['image'] ?? '';
 
                         if (isset($_FILES['image']) && $_FILES['image']['error'] == UPLOAD_ERR_OK) {
-                            $storage = __DIR__ . '/../../pp-media/storage/payment-links/';
-                            if (!is_dir($storage)) @mkdir($storage, 0755, true);
-                            
-                            $extension = pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION);
-                            $filename = 'pl_' . uniqid() . '.' . $extension;
-                            $destination = $storage . $filename;
-                            
-                            if (move_uploaded_file($_FILES['image']['tmp_name'], $destination)) {
-                                $image_url = $site_url . 'pp-media/storage/payment-links/' . $filename;
+                            $allowedExts  = ['jpg', 'jpeg', 'png', 'webp'];
+                            $allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+                            $ext = strtolower(pathinfo((string)$_FILES['image']['name'], PATHINFO_EXTENSION));
+                            $finfo = function_exists('finfo_open') ? finfo_open(FILEINFO_MIME_TYPE) : false;
+                            $mime  = $finfo ? finfo_file($finfo, $_FILES['image']['tmp_name']) : (@mime_content_type($_FILES['image']['tmp_name']) ?: '');
+                            if ($finfo) finfo_close($finfo);
+
+                            if (in_array($ext, $allowedExts, true) && in_array($mime, $allowedMimes, true) && ($_FILES['image']['size'] ?? 0) <= 5 * 1024 * 1024 && @getimagesize($_FILES['image']['tmp_name']) !== false) {
+                                $storage = __DIR__ . '/../../pp-media/storage/payment-links/';
+                                if (!is_dir($storage)) @mkdir($storage, 0755, true);
+                                $filename = 'pl_' . bin2hex(random_bytes(8)) . '.' . $ext;
+                                $destination = $storage . $filename;
+                                if (move_uploaded_file($_FILES['image']['tmp_name'], $destination)) {
+                                    $image_url = $site_url . 'pp-media/storage/payment-links/' . $filename;
+                                }
                             }
                         }
 
@@ -4352,12 +4472,13 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $columns = ['product_info', 'amount', 'quantity', 'currency', 'expired_date', 'status', 'return_url', 'updated_date'];
                         $values = [$product_info, money_sanitize($amount), money_sanitize($quantity), $currency, $expiry_date, $status, $return_url, getCurrentDatetime('Y-m-d H:i:s')];
 
-                        $condition = "ref = '".$paymentLinkID."'"; 
+                        $condition = "ref = '".$paymentLinkID."' AND brand_id = '".$activePlBrandId."'";
                         
                         updateData($db_prefix.'payment_link', $columns, $values, $condition);
 
                         foreach ($deletedItems as $itemId) {
-                            $condition = "id = '".$itemId."'"; 
+                            $safeItemId = escape_string((string)$itemId);
+                            $condition = "id = '".$safeItemId."' AND paymentLinkID = '".$paymentLinkID."'";
                             
                             deleteData($db_prefix.'payment_link_field', $condition);
                         }
@@ -4367,8 +4488,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $formType = $item['formType'] ?? '';
                             $fieldName = $item['fieldName'] ?? '';
                             $required = $item['required'] ?? '';
-                            $fileExtensions = $item['fileExtensions'] ?? []; // array
-                            $addOptions = $item['addOptions'] ?? [];         // array
+                            $fileExtensions = $item['fileExtensions'] ?? []; 
+                            $addOptions = $item['addOptions'] ?? [];         
 
                             $value = '--';
 
@@ -4388,16 +4509,17 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 $columns = ['formType', 'fieldName', 'required', 'value', 'updated_date'];
                                 $values = [$formType, $fieldName, $required, $value, getCurrentDatetime('Y-m-d H:i:s')];
 
-                                $condition = "id = '".$fieldID."'"; 
+                                $safeFieldId = escape_string((string)$fieldID);
+                                $condition = "id = '".$safeFieldId."' AND paymentLinkID = '".$paymentLinkID."'";
                                 
                                 updateData($db_prefix.'payment_link_field', $columns, $values, $condition);
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Payment Link Updated', 'message' => 'The payment link has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Payment Link Updated', 'message' => 'The payment link has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -4415,7 +4537,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
-
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -4469,7 +4590,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -4478,14 +4599,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -4514,12 +4635,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "currency-edit"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'currency_settings', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -4528,7 +4649,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $currency_rate = escape_string($_POST['currency_rate'] ?? '');
 
                     if($currency_id == "" || $currency_symbol == "" || $currency_rate == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $response = json_decode(getData($db_prefix.'currency','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND id ="'.$currency_id.'"'),true);
                         if($response['status'] == true){
@@ -4538,14 +4659,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             
                             updateData($db_prefix.'currency', $columns, $values, $condition);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Currency Updated', 'message' => 'The currency has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Currency Updated', 'message' => 'The currency has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                         
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid Currency ID' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid Currency ID' , 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -4577,64 +4698,130 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "currency-bulkImport"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'currency_settings', 'import', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
-                    $url = "https://gist.githubusercontent.com/ksafranski/2973986/raw/";
+                    $brandId = $global_response_brand['response'][0]['brand_id'];
+                    $baseUpper = strtoupper(trim((string) $global_brand_currency_code));
+                    $now = getCurrentDatetime('Y-m-d H:i:s');
 
-                    // Initialize cURL
-                    $ch = curl_init($url);
-                    curl_setopt_array($ch, [
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_TIMEOUT => 10,
-                        CURLOPT_SSL_VERIFYPEER => false, // Only if SSL issues, not recommended for production
-                    ]);
+                    
+                    $defaults = [
+                        'BDT'  => ['symbol' => '৳',   'rate' => '1'],
+                        'USD'  => ['symbol' => '$',   'rate' => '125'],
+                        'USDT' => ['symbol' => '₮',   'rate' => '138'],
+                        'EUR'  => ['symbol' => '€',   'rate' => '135'],
+                        'GBP'  => ['symbol' => '£',   'rate' => '158'],
+                        'INR'  => ['symbol' => '₹',   'rate' => '1.45'],
+                        'AED'  => ['symbol' => 'د.إ', 'rate' => '34'],
+                    ];
 
-                    // Execute cURL
-                    $response = curl_exec($ch);
-                    curl_close($ch);
-
-                    // Decode JSON into associative array
-                    $currencies = json_decode($response, true);
-
-                    // Check if JSON decoded successfully
-                    if ($currencies === null) {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }
-
-                    // Loop through each currency
-                    foreach ($currencies as $code => $details) {
-                        $response = json_decode(getData($db_prefix.'currency','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND code ="'.$code.'"'),true);
-                        if($response['status'] == false){
-                            $columns = ['brand_id', 'code', 'symbol', 'rate', 'created_date', 'updated_date'];
-                            $values = [$global_response_brand['response'][0]['brand_id'], $code, $details['symbol_native'], '0', getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                            insertData($db_prefix.'currency', $columns, $values);
+                    $added = 0;
+                    foreach ($defaults as $codeUpper => $details) {
+                        $response = json_decode(getData($db_prefix.'currency','WHERE brand_id = :brand_id AND code = :code', '* FROM', [':brand_id' => $brandId, ':code' => $codeUpper]), true);
+                        if ($response['status'] == false) {
+                            $initRate = ($codeUpper === $baseUpper) ? '1' : $details['rate'];
+                            insertData(
+                                $db_prefix.'currency',
+                                ['brand_id', 'code', 'symbol', 'rate', 'created_date', 'updated_date'],
+                                [$brandId, $codeUpper, $details['symbol'], $initRate, $now, $now]
+                            );
+                            $added++;
                         }
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Currencies Imported', 'message' => 'All currency data has been imported successfully.', 'csrf_token' => $new_csrf_token]);
+                    $msg = $added > 0
+                        ? $added . ' default currencies added. You can edit any rate manually anytime.'
+                        : 'All 7 default currencies are already present.';
+
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Default Currencies Ready', 'message' => $msg, 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+            }
+
+            if($action == "currency-add"){
+                if($global_user_login == true){
+                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role']) || !hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'currency_settings', 'edit', $global_user_response['response'][0]['role'])) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $code = strtoupper(trim((string) ($_POST['currency_code'] ?? '')));
+                    $symbol = trim((string) ($_POST['currency_symbol'] ?? ''));
+                    $rate = trim((string) ($_POST['currency_rate'] ?? ''));
+
+                    if (!preg_match('/^[A-Z0-9]{2,12}$/', $code)) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Code', 'message' => 'Currency code must be 2–12 letters or digits (e.g. USD, USDT, EUR).', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    if ($symbol === '' || $rate === '' || !is_numeric($rate) || (float) $rate <= 0) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Input', 'message' => 'Please enter a valid symbol and positive exchange rate.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $brandId = $global_response_brand['response'][0]['brand_id'];
+                    $exists = json_decode(getData($db_prefix.'currency', 'WHERE brand_id = :brand_id AND code = :code', '* FROM', [':brand_id' => $brandId, ':code' => $code]), true);
+                    if (!empty($exists['status']) && $exists['status'] == true) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Already Exists', 'message' => $code . ' already exists in this brand.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $now = getCurrentDatetime('Y-m-d H:i:s');
+                    $sanitizedRate = ($code === strtoupper($global_brand_currency_code)) ? '1' : money_sanitize($rate);
+                    insertData($db_prefix.'currency', ['brand_id', 'code', 'symbol', 'rate', 'created_date', 'updated_date'], [$brandId, $code, $symbol, $sanitizedRate, $now, $now]);
+
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Currency Added', 'message' => $code . ' has been added successfully.', 'csrf_token' => $new_csrf_token]);
+                }else{
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+            }
+
+            if($action == "currency-delete"){
+                if($global_user_login == true){
+                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role']) || !hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'currency_settings', 'edit', $global_user_response['response'][0]['role'])) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $ItemID = (int) ($_POST['ItemID'] ?? 0);
+                    $brandId = $global_response_brand['response'][0]['brand_id'];
+                    $curRow = json_decode(getData($db_prefix.'currency', 'WHERE id = :id AND brand_id = :brand_id', '* FROM', [':id' => $ItemID, ':brand_id' => $brandId]), true);
+
+                    if (empty($curRow['status']) || $curRow['status'] != true) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Not Found', 'message' => 'Currency record not found.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    if (strtoupper($curRow['response'][0]['code']) === strtoupper($global_brand_currency_code)) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Cannot Delete Base Currency', 'message' => 'Change your Default Currency in General Settings before deleting this currency.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $db = connectDatabase();
+                    $stmt = $db->prepare("DELETE FROM `{$db_prefix}currency` WHERE id = :id AND brand_id = :brand_id");
+                    $stmt->execute([':id' => $ItemID, ':brand_id' => $brandId]);
+
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Currency Deleted', 'message' => $curRow['response'][0]['code'] . ' has been removed.', 'csrf_token' => $new_csrf_token]);
+                }else{
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "currency-rateSync"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'currency_settings', 'sync_rate', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -4642,125 +4829,56 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $response_brand = json_decode(getData($db_prefix.'currency','WHERE id = "'.$ItemID.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
                     if($response_brand['status'] == true){
-
-                            
-                        $url = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/'.strtolower($global_brand_currency_code).'.json';
-
-                        $ch = curl_init($url);
-                        curl_setopt_array($ch, [
-                            CURLOPT_RETURNTRANSFER => true,
-                            CURLOPT_TIMEOUT => 10,
-                            CURLOPT_SSL_VERIFYPEER => false,
-                        ]);
-
-                        $response = curl_exec($ch);
-                        curl_close($ch);
-
-                        $data = json_decode($response, true);
-
-                        if (!isset($data[strtolower($global_brand_currency_code)])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid default currency' , 'csrf_token' => $new_csrf_token]);
+                        $syncRes = pp_sync_brand_currencies($global_response_brand['response'][0]['brand_id'], $global_brand_currency_code, $response_brand['response'][0]['code']);
+                        if (!$syncRes['status']) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Sync Failed', 'message' => $syncRes['error'], 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
-
-                        $rates = $data[strtolower($global_brand_currency_code)];
-                        
-
-                        foreach ($rates as $currency => $rate) {
-
-                            if ($currency === strtolower($global_brand_currency_code)) {
-                                continue;
-                            }
-
-                            if ($rate <= 0) {
-                                continue;
-                            }
-
-                            if(strtolower($response_brand['response'][0]['code']) == $currency){
-                                $columns = ['rate', 'updated_date'];
-                                $values = [money_div(1, money_sanitize(sprintf('%.14f',$rate))), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                $condition = 'brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND id = "'.$ItemID.'"'; 
-                                
-                                updateData($db_prefix.'currency', $columns, $values, $condition);
-
-                                break;
-                            }
+                        if ($syncRes['updated'] === 0) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Rate Unavailable', 'message' => 'No live rate was returned for ' . $response_brand['response'][0]['code'] . '. Please edit it manually.', 'csrf_token' => $new_csrf_token]);
+                            exit();
                         }
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Currency Rate Updated', 'message' => 'The selected currency rate have been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Currency Rate Updated', 'message' => 'The selected currency rate has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "currency-bulk-rateSync"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'currency_settings', 'sync_rate', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
-                    $url = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/'.strtolower($global_brand_currency_code).'.json';
-
-                    $ch = curl_init($url);
-                    curl_setopt_array($ch, [
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_TIMEOUT => 10,
-                        CURLOPT_SSL_VERIFYPEER => false,
-                    ]);
-
-                    $response = curl_exec($ch);
-                    curl_close($ch);
-
-                    $data = json_decode($response, true);
-
-                    if (!isset($data[strtolower($global_brand_currency_code)])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid default currency' , 'csrf_token' => $new_csrf_token]);
+                    $syncRes = pp_sync_brand_currencies($global_response_brand['response'][0]['brand_id'], $global_brand_currency_code);
+                    if (!$syncRes['status']) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Sync Failed', 'message' => $syncRes['error'], 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
-                    $rates = $data[strtolower($global_brand_currency_code)];
-
-                    foreach ($rates as $currency => $rate) {
-
-                        if ($currency === strtolower($global_brand_currency_code)) {
-                            continue;
-                        }
-
-                        if ($rate <= 0) {
-                            continue;
-                        }
-
-                        $columns = ['rate', 'updated_date'];
-                        $values = [money_div(1, money_sanitize(sprintf('%.14f',$rate))), getCurrentDatetime('Y-m-d H:i:s')];
-
-                        $condition = 'brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND code = "'.$currency.'"'; 
-                        
-                        updateData($db_prefix.'currency', $columns, $values, $condition);
-                    }
-
-                    echo json_encode(['status' => 'true', 'title' => 'Currencies Rate Updated', 'message' => 'The selected currencies rate have been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Currencies Rate Updated', 'message' => 'Live rates synced via ' . $syncRes['source'] . ' (' . $syncRes['updated'] . ' rates processed).', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "geneal-application-settings"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', 'manage_general', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -4773,7 +4891,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $default_timezone = escape_string($_POST['default_timezone'] ?? '');
                     $webhook_attempts_limit = escape_string($_POST['webhook_attempts_limit'] ?? '');
 
-                    // Validation
+                    
                     $paths = [
                         'Admin path' => $adminPath,
                         'Invoice path' => $invoicePath,
@@ -4784,17 +4902,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     foreach ($paths as $name => $pathValue) {
                         if (!empty($pathValue) && !preg_match('/^[a-z0-9-]+$/', $pathValue)) {
-                            echo json_encode(['status' => 'false', 'title' => 'Validation Failed', 'message' => $name . ' must contain only lowercase letters, numbers, and dashes.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Validation Failed', 'message' => $name . ' must contain only lowercase letters, numbers, and dashes.' , 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
                     }
 
                     if (!empty($homepageRedirect) && !filter_var('http://' . $homepageRedirect, FILTER_VALIDATE_URL)) {
-                        echo json_encode(['status' => 'false', 'title' => 'Validation Failed', 'message' => 'Homepage Redirect must be a valid domain or URL.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Validation Failed', 'message' => 'Homepage Redirect must be a valid domain or URL.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     set_env('geneal-application-settings-homepageRedirect', $homepageRedirect);
+                    $defaultPaymentLink = (($_POST['defaultPaymentLink'] ?? 'disabled') === 'enabled') ? 'enabled' : 'disabled';
+                    set_env('geneal-application-settings-defaultPaymentLink', $defaultPaymentLink);
                     set_env('geneal-application-settings-adminPath', $adminPath);
                     set_env('geneal-application-settings-invoicePath', $invoicePath);
                     set_env('geneal-application-settings-paymentLinkPath', $paymentLinkPath);
@@ -4803,9 +4923,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     set_env('geneal-application-settings-default_timezone', $default_timezone);
                     set_env('geneal-application-settings-webhook_attempts_limit', $webhook_attempts_limit);
 
-                    echo json_encode(['status' => 'true', 'title' => 'Settings Updated', 'message' => 'The application settings has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Settings Updated', 'message' => 'The application settings has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -4824,7 +4944,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -4844,7 +4964,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -4885,7 +5005,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -4894,14 +5014,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -4930,12 +5050,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "faq-create"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'faq_settings', 'create', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -4944,17 +5064,17 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $faq_status = escape_string($_POST['faq_status'] ?? '');
 
                     if($faq_title == "" || $faq_description == "" || $faq_status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $columns = ['brand_id', 'title', 'description', 'status', 'created_date', 'updated_date'];
                         $values = [$global_response_brand['response'][0]['brand_id'], $faq_title, $faq_description, $faq_status, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
                         insertData($db_prefix.'faq', $columns, $values);
 
-                        echo json_encode(['status' => 'true', 'title' => 'FAQ Created', 'message' => 'The faq has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'FAQ Created', 'message' => 'The faq has been created successfully.', 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -4986,12 +5106,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "faq-edit"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'faq_settings', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5001,7 +5121,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $faq_status = escape_string($_POST['faq_status'] ?? '');
 
                     if($faq_id == "" || $faq_title == "" || $faq_description == "" || $faq_status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $response_faq = json_decode(getData($db_prefix.'faq','WHERE id = "'.$faq_id.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
                         if($response_faq['status'] == true){
@@ -5013,25 +5133,25 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             
                             updateData($db_prefix.'faq', $columns, $values, $condition);
 
-                            echo json_encode(['status' => 'true', 'title' => 'FAQ Updated', 'message' => 'The faq has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'FAQ Updated', 'message' => 'The faq has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "faq-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'faq_settings', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5079,24 +5199,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'FAQ '.$actionID, 'message' => 'The selected faqs have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'FAQ '.$actionID, 'message' => 'The selected faqs have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'FAQ Failed', 'message' => 'No faqs selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'FAQ Failed', 'message' => 'No faqs selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "faq-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'faq_settings', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5109,26 +5229,26 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         deleteData($db_prefix.'faq', $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'FAQ Deleted', 'message' => 'The selected faq have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'FAQ Deleted', 'message' => 'The selected faq have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "api-create"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'api_settings', 'view', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'api_settings', 'create', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5138,17 +5258,17 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $scopes = $_POST['scopes'] ?? [];
 
                     if($api_name == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $response = json_decode(getData($db_prefix.'api','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND name ="'.$api_name.'"'),true);
                         if($response['status'] == true){
-                            echo json_encode(['status' => 'false', 'title' => 'API Name Already Exists', 'message' => 'This API name is already in use. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'API Name Already Exists', 'message' => 'This API name is already in use. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
                         }else{
                             if($apiExpiryDate !== ""){
                                 if (dateformat($apiExpiryDate, 'Y-m-d')) {
 
                                 } else {
-                                    echo json_encode(['status' => "false", 'title' => 'Invalid expiry date format', 'message' => 'Please enter the expiry date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
+                                    echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid expiry date format', 'message' => 'Please enter the expiry date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
                                     exit();
                                 }
                             }else{
@@ -5163,11 +5283,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             insertData($db_prefix.'api', $columns, $values);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Api Created', 'message' => 'The api has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Api Created', 'message' => 'The api has been created successfully.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -5186,7 +5306,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -5206,7 +5326,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -5258,7 +5378,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -5267,14 +5387,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -5333,12 +5453,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "api-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'api_settings', 'view', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5388,29 +5508,29 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Api Key '.$actionID, 'message' => 'The selected api key have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Api Key '.$actionID, 'message' => 'The selected api key have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Api Key Failed', 'message' => 'No api selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Api Key Failed', 'message' => 'No api selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "api-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'api_settings', 'view', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'api_settings', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5423,27 +5543,26 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         deleteData($db_prefix.'api', $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Api Key Deleted', 'message' => 'The selected api key have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Api Key Deleted', 'message' => 'The selected api key have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "api-edit"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'api_settings', 'view', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'api_settings', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5454,7 +5573,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $scopes = $_POST['scopes'] ?? [];
 
                     if($api_name == "" || $api_status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $responseApi = json_decode(getData($db_prefix.'api','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND id ="'.$api_id.'"'),true);
                         if($responseApi['status'] == true){
@@ -5463,7 +5582,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 if($response['response'][0]['id'] == $api_id){
 
                                 }else{
-                                    echo json_encode(['status' => 'false', 'title' => 'API Name Already Exists', 'message' => 'This API name is already in use. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
+                                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'API Name Already Exists', 'message' => 'This API name is already in use. Please choose a different name.' , 'csrf_token' => $new_csrf_token]);
                                     exit();
                                 }
                             }
@@ -5472,7 +5591,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 if (dateformat($apiExpiryDate, 'Y-m-d')) {
 
                                 } else {
-                                    echo json_encode(['status' => "false", 'title' => 'Invalid expiry date format', 'message' => 'Please enter the expiry date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
+                                    echo ppAdminAuditJson(['status' => "false", 'title' => 'Invalid expiry date format', 'message' => 'Please enter the expiry date in the correct format (DD/MM/YYYY).', 'csrf_token' => $new_csrf_token]);
                                     exit();
                                 }
                             }else{
@@ -5488,24 +5607,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             
                             updateData($db_prefix.'api', $columns, $values, $condition);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Api Updated', 'message' => 'The api has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Api Updated', 'message' => 'The api has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
             if($action == "smtp-setting"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
                     
@@ -5521,8 +5640,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $error = error_get_last();
                             if ($error !== null && in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
                                 while (ob_get_level()) { ob_end_clean(); }
-                                http_response_code(200); // Force 200 OK so JS doesn't ignore the JSON!
-                                echo json_encode([
+                                http_response_code(200); 
+                                echo ppAdminAuditJson([
                                     'status' => 'false', 
                                     'title' => 'Fatal Error (500)', 
                                     'message' => $error['message'] . ' in ' . basename($error['file']) . ' on line ' . $error['line'], 
@@ -5548,23 +5667,23 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $mail->Port       = $smtp_port;
                             $mail->SMTPOptions = array(
                                 'ssl' => array(
-                                    'verify_peer' => false,
-                                    'verify_peer_name' => false,
-                                    'allow_self_signed' => true
+                                    'verify_peer' => true,
+                                    'verify_peer_name' => true,
+                                    'allow_self_signed' => false
                                 )
                             );
                             $mail->Timeout    = 10;
                             
                             if (!$mail->smtpConnect()) {
                                 while (ob_get_level()) { ob_end_clean(); }
-                                echo json_encode(['status' => 'false', 'title' => 'SMTP Connection Failed', 'message' => 'Could not connect to SMTP server. Please verify your Host, Port, and Credentials.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'SMTP Connection Failed', 'message' => 'Could not connect to SMTP server. Please verify your Host, Port, and Credentials.', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
                             $mail->smtpClose();
                             while (ob_get_level()) { ob_end_clean(); }
                         } catch (\Throwable $e) {
                             while (ob_get_level()) { ob_end_clean(); }
-                            echo json_encode(['status' => 'false', 'title' => 'SMTP Error', 'message' => $e->getMessage(), 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'SMTP Error', 'message' => $e->getMessage(), 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
                     }
@@ -5576,7 +5695,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     set_env('smtp_username', $smtp_username, $global_response_brand['response'][0]['brand_id']);
                     set_env('smtp_password', $smtp_password, $global_response_brand['response'][0]['brand_id']);
 
-                    echo json_encode(['status' => 'true', 'title' => 'SMTP Setting Updated', 'message' => 'The SMTP setting has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'SMTP Setting Updated', 'message' => 'The SMTP setting has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                     exit();
                 }
             }
@@ -5584,17 +5703,17 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "general-setting"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', 'view', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5630,8 +5749,13 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         set_env('sms_data_validity', $sms_data_validity, $global_response_brand['response'][0]['brand_id']);
                     }
 
+                    if (isset($_POST['checkout_expiry_time']) && $_POST['checkout_expiry_time'] !== '') {
+                        $checkout_expiry_time = max(0, intval($_POST['checkout_expiry_time']));
+                        set_env('checkout_expiry_time', (string)$checkout_expiry_time, $global_response_brand['response'][0]['brand_id']);
+                    }
+
                     if($autoExchange == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $max_file_size = 2 * 1024 * 1024; 
                         
@@ -5642,7 +5766,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             deleteImage($global_response_brand['response'][0]['favicon']);
                         }else{
                             if(isset($_FILES['favicon']) && $_FILES['favicon']['error'] !== UPLOAD_ERR_NO_FILE) {
-                                echo json_encode(['status' => 'false', 'title' => 'Favicon Upload Failed', 'message' => $branding_favicon['message'] ?? 'Unknown error', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Favicon Upload Failed', 'message' => $branding_favicon['message'] ?? 'Unknown error', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
                             $branding_favicon = $global_response_brand['response'][0]['favicon'];
@@ -5655,14 +5779,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             deleteImage($global_response_brand['response'][0]['logo']);
                         }else{
                             if(isset($_FILES['primary_logo']) && $_FILES['primary_logo']['error'] !== UPLOAD_ERR_NO_FILE) {
-                                echo json_encode(['status' => 'false', 'title' => 'Logo Upload Failed', 'message' => $branding_primary_logo['message'] ?? 'Unknown error', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Logo Upload Failed', 'message' => $branding_primary_logo['message'] ?? 'Unknown error', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
                             $branding_primary_logo = $global_response_brand['response'][0]['logo'];
                         }
 
                         if($site_name == "" || $default_timezone == "" || $default_language == "" || $default_currency == "" || $payment_tolerance == ""){
-                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
@@ -5674,20 +5798,25 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         } catch (\Throwable $e) {}
 
-
                         $columns = ['email_receipt', 'autoExchange', 'favicon', 'logo', 'name', 'timezone', 'language', 'currency_code', 'payment_tolerance', 'redirect_url', 'street_address', 'city_town', 'postal_code', 'country', 'support_phone_number', 'support_email_address', 'support_website', 'whatsapp_number', 'telegram', 'facebook_messenger', 'facebook_page', 'updated_date'];
                         $values = [$email_receipt, $autoExchange, $branding_favicon, $branding_primary_logo, $site_name, $default_timezone, $default_language, $default_currency, money_sanitize($payment_tolerance), $redirect_url, $street_address, $city_town, $postal_code, $country, $support_phone_number, $support_email_address, $support_website, $whatsapp_number, $telegram, $facebook_messenger, $facebook_page, getCurrentDatetime('Y-m-d H:i:s')];
                         $condition = "brand_id = '".$global_response_brand['response'][0]['brand_id']."'"; 
                         
+                        $oldBaseCurrency = strtoupper(trim((string) ($global_response_brand['response'][0]['currency_code'] ?? '')));
+                        $newBaseCurrency = strtoupper(trim((string) $default_currency));
+
                         $updateStatus = updateData($db_prefix.'brands', $columns, $values, $condition);
                         if ($updateStatus) {
-                            echo json_encode(['status' => 'true', 'title' => 'Brand Setting Updated', 'message' => 'The brand setting has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                            if ($newBaseCurrency !== '' && $newBaseCurrency !== $oldBaseCurrency) {
+                                ppUpdateExchangeRate(connectDatabase(), $db_prefix, $global_response_brand['response'][0]['brand_id'], $newBaseCurrency, '1', getCurrentDatetime('Y-m-d H:i:s'));
+                            }
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Brand Setting Updated', 'message' => 'The brand setting has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                         } else {
-                            echo json_encode(['status' => 'false', 'title' => 'Database Error', 'message' => 'Failed to update brand setting. Please check the system logs.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Database Error', 'message' => 'Failed to update brand setting. Please check the system logs.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -5696,20 +5825,57 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $pdo = connectDatabase();
                     if ($pdo) {
                         $pdo->exec("TRUNCATE TABLE {$db_prefix}system_logs");
-                        echo json_encode(['status' => 'true', 'title' => 'Logs Cleared', 'message' => 'All system logs have been cleared successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Logs Cleared', 'message' => 'All system logs have been cleared successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Error', 'message' => 'Database connection failed.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Database connection failed.', 'csrf_token' => $new_csrf_token]);
                     }
                 } else {
-                    echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
                 }
                 exit();
+            }
+
+            if ($action == "toggle-device-payment-review") {
+                if ($global_user_login == true) {
+                    $permArr = json_decode($global_response_permission['response'][0]['permission'], true);
+                    $roleStr = $global_user_response['response'][0]['role'];
+                    if (!canAccessPage($permArr, 'device', $roleStr) || !hasPermission($permArr, 'device', 'edit', $roleStr)) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $device_id = escape_string($_POST['device_id'] ?? '');
+                    $allowed = ($_POST['allowed'] ?? '0') === '1';
+                    if ($device_id === '') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Invalid device ID.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $deviceInfo = json_decode(getData($db_prefix . 'device', "WHERE device_id = '{$device_id}'"), true);
+                    if (empty($deviceInfo['status']) || empty($deviceInfo['response'])) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Device not found.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    require_once __DIR__ . '/pp-companion-payments.php';
+                    ppSetDevicePaymentReview($device_id, $allowed);
+                    $devLabel = trim((string)($deviceInfo['response'][0]['name'] ?? ''));
+                    if ($devLabel === '' || $devLabel === '--') $devLabel = $device_id;
+                    $msg = $allowed
+                        ? "Pending payment approve/reject enabled for {$devLabel}."
+                        : "Pending payment approve/reject disabled for {$devLabel}.";
+                    echo ppAdminAuditJson([
+                        'status' => 'true',
+                        'title' => $allowed ? 'Permission Enabled' : 'Permission Disabled',
+                        'message' => $msg,
+                        'allowed' => $allowed,
+                        'csrf_token' => $new_csrf_token
+                    ]);
+                    exit();
+                }
             }
 
             if ($action == "edit-device-name") {
                 if ($global_user_login == true) {
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5729,18 +5895,18 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             
                             $update = updateData($db_prefix . 'device', ['name'], [$new_name], $update_condition);
                             if ($update) {
-                                echo json_encode(['status' => 'true', 'title' => 'Success', 'message' => 'Device name updated successfully!', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Success', 'message' => 'Device name updated successfully!', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             } else {
-                                echo json_encode(['status' => 'false', 'title' => 'Failed', 'message' => 'Could not update device name.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Failed', 'message' => 'Could not update device name.', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
                         } else {
-                            echo json_encode(['status' => 'false', 'title' => 'Error', 'message' => 'Device not found.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Device not found.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Error', 'message' => 'Invalid data provided.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Invalid data provided.', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
                 }
@@ -5756,7 +5922,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -5780,8 +5946,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
                     
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
-
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -5800,32 +5965,39 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                        $sql_limit = " LIMIT $offset, $show_limit";
                     }
 
-                    $response_result = json_decode(getData($db_prefix.'device',' WHERE '.$where_sql.' status ="used" '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
+                    $response_result = json_decode(getData($db_prefix.'device',' WHERE '.$where_sql.' status ="used" AND (android_level IS NULL OR android_level <> "iOS") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
                     if($response_result['status'] == true){
+                        require_once __DIR__ . '/pp-companion-payments.php';
                         $response = [];
 
                         foreach($response_result['response'] as $row){
+                            $is_connected = !empty($row['updated_date']) && $row['updated_date'] !== '--'
+                                && (strtotime(getCurrentDatetime('Y-m-d H:i:s')) - strtotime((string)$row['updated_date'])) <= 360;
                             $response[] = [
-                                "id"   => $row['device_id'],
-                                "name"   => $row['name'],
-                                "model"   => $row['model'],
-                                "android_level"   => $row['android_level'],
-                                "status"   => $row['status'],
-                                "created_date"     => convertUTCtoUserTZ($row['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
-                                "updated_date"     => convertUTCtoUserTZ($row['updated_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
-                                "last_sync"     => ($row['last_sync'] == "--") ? '' : convertUTCtoUserTZ($row['last_sync'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")
+                                "id"                  => $row['device_id'],
+                                "db_id"               => $row['id'],
+                                "name"                => $row['name'],
+                                "model"               => $row['model'],
+                                "android_level"       => $row['android_level'],
+                                "app_version"         => ($row['app_version'] ?? '') === '--' ? '' : ($row['app_version'] ?? ''),
+                                "device_info"         => ppGetDeviceInfo($row),
+                                "status"              => $row['status'],
+                                "connection_status"   => $is_connected ? 'connected' : 'disconnected',
+                                "can_review_payments" => ppDeviceCanReviewPayments((string)$row['device_id']),
+                                "created_date"        => convertUTCtoUserTZ($row['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
+                                "updated_date"        => convertUTCtoUserTZ($row['updated_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
+                                "last_sync"           => ($row['last_sync'] == "--") ? '' : convertUTCtoUserTZ($row['last_sync'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")
                             ];
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'device',' WHERE '.$where_sql.' status ="used" '.$sql_query),true);
-
+                        $count_data = json_decode(getData($db_prefix.'device',' WHERE '.$where_sql.' status ="used" AND (android_level IS NULL OR android_level <> "iOS") '.$sql_query),true);
 
                         $total_records = count($count_data['response'] ?? []);
                         $total_pages = ceil($total_records / $show_limit);
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -5834,14 +6006,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -5870,12 +6042,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "device-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5892,16 +6064,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         deleteData($db_prefix.'balance_verification', $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Device Deleted', 'message' => 'The selected device have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Device Deleted', 'message' => 'The selected device have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "device-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -5930,50 +6102,137 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Devices '.$actionID, 'message' => 'The selected devices have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Devices '.$actionID, 'message' => 'The selected devices have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No devices selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No devices selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "device-connect-info"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'connect', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
-                    $otp = generateItemID();
-
-                    $response_brand = json_decode(getData($db_prefix.'device','WHERE status = "processing" AND d_id = "'.$pp_admin.'"'),true);
-                    if($response_brand['status'] == true){
-                        $columns = ['otp', 'updated_date'];
-                        $values = [$otp, getCurrentDatetime('Y-m-d H:i:s')];
-                        $condition = "id = '".$response_brand['response'][0]['id']."'"; 
-                        
-                        updateData($db_prefix.'device', $columns, $values, $condition);
-
-                        echo json_encode(['status' => 'true', 'otp' => $otp, 'csrf_token' => $new_csrf_token]);
-                    }else{
-                        $device_id = generateItemID();
-
-                        $columns = ['d_id', 'device_id', 'otp', 'created_date', 'updated_date'];
-                        $values = [$pp_admin, $device_id, $otp, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                        insertData($db_prefix.'device', $columns, $values);
-
-                        echo json_encode(['status' => 'true', 'otp' => $otp, 'csrf_token' => $new_csrf_token]);
+                    try {
+                        $otp = ppCreateCompanionPairing(connectDatabase(), $db_prefix, (string) $pp_admin,
+                            (string) ($global_response_brand['response'][0]['brand_id'] ?? ''));
+                        echo ppAdminAuditJson(['status' => 'true', 'otp' => $otp, 'csrf_token' => $new_csrf_token]);
+                    } catch (Throwable $error) {
+                        error_log('Could not create companion pairing code.');
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Pairing unavailable',
+                            'message' => 'Could not generate a pairing code. Try again.', 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+            }
+
+            if($action == "device-iphone-status" || $action == "device-iphone-generate" || $action == "device-iphone-disable"){
+                if($global_user_login == true){
+                    $permArr = json_decode($global_response_permission['response'][0]['permission'], true);
+                    $roleStr = $global_user_response['response'][0]['role'];
+                    $needPerm = ($action === 'device-iphone-status') ? null : 'connect';
+                    if (!canAccessPage($permArr, 'device', $roleStr) || ($needPerm && !hasPermission($permArr, 'device', $needPerm, $roleStr))) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $brandId = (string) ($global_response_brand['response'][0]['brand_id'] ?? 'default');
+                    $envSecretKey = 'ios-shortcut-secret-' . $brandId;
+                    $envDevKey    = 'ios-shortcut-device-' . $brandId;
+                    $baseEndpoint = $site_url . 'api/iphone/sms/';
+
+                    if ($action === 'device-iphone-status') {
+                        $savedSecret = trim((string)get_env($envSecretKey, 'both'));
+                        $savedDevId  = trim((string)get_env($envDevKey, 'both'));
+                        $enabled = false;
+                        if ($savedSecret !== '' && $savedSecret !== '--' && $savedDevId !== '' && $savedDevId !== '--') {
+                            $chk = json_decode(getData($db_prefix . 'device', "WHERE device_id = '" . escape_string($savedDevId) . "' AND status = 'used'"), true);
+                            $enabled = !empty($chk['status']) && !empty($chk['response']);
+                        }
+                        echo json_encode([
+                            'status'       => 'true',
+                            'enabled'      => $enabled,
+                            'endpoint_url' => $enabled ? ($baseEndpoint . $savedSecret) : '',
+                            'csrf_token'   => $new_csrf_token
+                        ]);
+                        exit();
+                    }
+
+                    if ($action === 'device-iphone-disable') {
+                        $savedDevId = trim((string)get_env($envDevKey, 'both'));
+                        if ($savedDevId !== '' && $savedDevId !== '--') {
+                            deleteData($db_prefix . 'device', "device_id = '" . escape_string($savedDevId) . "'");
+                        }
+                        set_env($envSecretKey, '--', 'both');
+                        set_env($envDevKey, '--', 'both');
+                        echo ppAdminAuditJson([
+                            'status'     => 'true',
+                            'enabled'    => false,
+                            'title'      => 'iPhone Sync Disabled',
+                            'message'    => 'iPhone Shortcuts sync has been turned off.',
+                            'csrf_token' => $new_csrf_token
+                        ]);
+                        exit();
+                    }
+
+                    try {
+                        $db = connectDatabase();
+                        $secTable = ppSecurityTable($db, $db_prefix);
+                        $brandLinkTable = ppCompanionBrandTable($db, $db_prefix);
+                        $token = bin2hex(random_bytes(32));
+                        $selector = substr($token, 0, 15);
+                        if (!ppClaimSecurityRequest($db, $secTable, 'device', hash('sha256', $selector), hash('sha256', $token))) {
+                            throw new RuntimeException('Could not allocate iPhone secret.');
+                        }
+                        $now = getCurrentDatetime('Y-m-d H:i:s');
+                        $oldDevId = trim((string)get_env($envDevKey, 'both'));
+                        $reused = false;
+                        if ($oldDevId !== '' && $oldDevId !== '--') {
+                            $chk = json_decode(getData($db_prefix . 'device', "WHERE device_id = '" . escape_string($oldDevId) . "' AND status = 'used'"), true);
+                            if (!empty($chk['status']) && !empty($chk['response'])) {
+                                $upd = $db->prepare("UPDATE `{$db_prefix}device` SET otp = ?, updated_date = ? WHERE device_id = ?");
+                                $upd->execute([$selector, $now, $oldDevId]);
+                                $devId = $oldDevId;
+                                $reused = true;
+                            }
+                        }
+                        if (!$reused) {
+                            $devId = generateItemID();
+                            $stmt = $db->prepare("INSERT INTO `{$db_prefix}device` (d_id, device_id, otp, name, model, android_level, app_version, status, created_date, updated_date)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, 'used', ?, ?)");
+                            $stmt->execute([(string)$pp_admin, $devId, $selector, 'iPhone (Shortcuts)', 'iPhone (iOS Shortcuts)', 'iOS', 'Shortcuts', $now, $now]);
+                            $rowId = $db->lastInsertId();
+                            if ($brandId !== '' && $brandId !== 'default' && $rowId) {
+                                $scope = $db->prepare("INSERT INTO $brandLinkTable (device_row, brand_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE brand_id = VALUES(brand_id)");
+                                $scope->execute([$rowId, $brandId]);
+                            }
+                        }
+                        set_env($envSecretKey, $token, 'both');
+                        set_env($envDevKey, $devId, 'both');
+                        echo ppAdminAuditJson([
+                            'status'       => 'true',
+                            'enabled'      => true,
+                            'title'        => $reused ? 'Secret Regenerated' : 'iPhone Sync Enabled',
+                            'message'      => $reused ? 'New endpoint URL generated. Update your iPhone Shortcut.' : 'Copy the Endpoint URL into Apple Shortcuts to start syncing.',
+                            'endpoint_url' => $baseEndpoint . $token,
+                            'csrf_token'   => $new_csrf_token
+                        ]);
+                    } catch (Throwable $error) {
+                        error_log('Could not generate iPhone secret: ' . $error->getMessage());
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Setup Failed', 'message' => 'Could not generate iPhone secret. Please try again.', 'csrf_token' => $new_csrf_token]);
+                    }
+                }else{
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -5990,10 +6249,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $d_id = escape_string($_POST['d_id'] ?? '');
+                    $brand_id = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($d_id !== '' && $brand_id !== '' && function_exists('ppAutoSyncDeviceBalanceVerifications')) {
+                        ppAutoSyncDeviceBalanceVerifications($brand_id, $d_id);
+                    }
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -6013,8 +6276,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
                     
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
-
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -6038,14 +6300,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $response = [];
 
                         foreach($response_result['response'] as $row){
-                            $provider = senderWhitelist(null, $row['sender_key']);
-
-                            if ($provider) {
-                                $payment_method = $provider['name'];     // Ipay
-                                $currency       = $provider['currency']; // BDT
-                            }else{
-                                $payment_method = '';     // Ipay
-                                $currency       = ''; // BDT
+                            if (function_exists('ppResolveBalanceMethodLabel')) {
+                                $resolved = ppResolveBalanceMethodLabel($brand_id, (string)$row['sender_key'], (string)$row['type']);
+                                $payment_method = $resolved['badge'];
+                                $currency = $resolved['currency'];
+                            } else {
+                                $provider = senderWhitelist(null, $row['sender_key']);
+                                $payment_method = $provider ? $provider['name'] : strtoupper((string)$row['sender_key']);
+                                $currency = $provider ? $provider['currency'] : 'BDT';
                             }
 
                             $response[] = [
@@ -6060,15 +6322,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             ];
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'balance_verification',' WHERE '.$where_sql.' status NOT IN ("--") '.$sql_query),true);
-
+                        $count_data = json_decode(getData($db_prefix.'balance_verification',' WHERE '.$where_sql.' device_id = "'.$d_id.'" AND status NOT IN ("--") '.$sql_query),true);
 
                         $total_records = count($count_data['response'] ?? []);
                         $total_pages = ceil($total_records / $show_limit);
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -6077,14 +6338,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -6113,7 +6374,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "balance-verification-bulk-action"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6163,24 +6424,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
 
-                        echo json_encode(['status' => 'true', 'title' => 'Balance verifications '.$actionID, 'message' => 'The selected balance verifications have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Balance verifications '.$actionID, 'message' => 'The selected balance verifications have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No balance verifications selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No balance verifications selected.' , 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "balance-verification-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'balance_verification_for', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6193,21 +6454,21 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         deleteData($db_prefix.'balance_verification', $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Balance Verification Deleted', 'message' => 'The selected balance verification have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Balance Verification Deleted', 'message' => 'The selected balance verification have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "balance-verification-create"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'balance_verification_for', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6219,12 +6480,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $balance_verification_status = escape_string($_POST['balance_verification_status'] ?? '');
 
                     if($sender_key == "" || $payment_type == "" || $simslot == "" || $current_balance == "" || $balance_verification_status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         if($balance_verification_status == "active" || $balance_verification_status == "inactive"){
 
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
@@ -6232,7 +6493,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         if($response['status'] == true){
                             $responseCheck = json_decode(getData($db_prefix.'balance_verification','WHERE device_id ="'.$d_id.'" AND sender_key ="'.$sender_key.'" AND type ="'.$payment_type.'"'),true);
                             if($responseCheck['status'] == true){
-                                echo json_encode(['status' => 'false', 'title' => 'Duplicate Entry', 'message' => 'A record with this info already exists.' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Entry', 'message' => 'A record with this info already exists.' , 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
 
@@ -6241,25 +6502,25 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             insertData($db_prefix.'balance_verification', $columns, $values);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Balance Verification Created', 'message' => 'The balance verification has been created successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Balance Verification Created', 'message' => 'The balance verification has been created successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "balance-verification-iupdate"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'balance_verification_for', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6279,9 +6540,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         updateData($db_prefix.'balance_verification', $columns, $values, $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Balance Verification Updated', 'message' => 'The selected balance verification have been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Balance Verification Updated', 'message' => 'The selected balance verification have been updated successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -6313,12 +6574,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "balance-verification-update"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'balance_verification_for', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6330,12 +6591,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $balance_verification_status = escape_string($_POST['balance_verification_status'] ?? '');
 
                     if($sender_key == "" || $payment_type == "" || $simslot == "" || $current_balance == "" || $balance_verification_status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         if($balance_verification_status == "active" || $balance_verification_status == "inactive"){
 
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
@@ -6346,7 +6607,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 if($responseCheck['response'][0]['id'] == $itemID){
 
                                 }else{
-                                    echo json_encode(['status' => 'false', 'title' => 'Duplicate Entry', 'message' => 'A record with this info already exists.' , 'csrf_token' => $new_csrf_token]);
+                                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Entry', 'message' => 'A record with this info already exists.' , 'csrf_token' => $new_csrf_token]);
                                     exit();
                                 }
                             }
@@ -6358,534 +6619,117 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             
                             updateData($db_prefix.'balance_verification', $columns, $values, $condition);
 
-                            echo json_encode(['status' => 'true', 'title' => 'Balance Verification Updated', 'message' => 'The balance verification has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Balance Verification Updated', 'message' => 'The balance verification has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
-            if($action == "sms-data-list"){
+            
+            if (in_array($action, ['sms-data-list', 'sms-data-info-byID', 'sms-data-create', 'sms-data-edit', 'sms-data-delete', 'sms-data-bulk-action'], true)) {
+                require __DIR__.'/pp-sms-data.php';
+                exit;
+            }
+            if($action == "brand-telegram-save"){
                 if($global_user_login == true){
-                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                    $tgPerms = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
+                    $tgRole = $global_user_response['response'][0]['role'] ?? 'staff';
+                    if (!canAccessPage($tgPerms, 'brand_settings', $tgRole) || !hasPermission($tgPerms, 'brand_settings', 'edit', $tgRole)) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to update Telegram alert settings.', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
+                    $activeBrandId = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
+                    $tgStatus    = (($_POST['telegram_alert_status'] ?? 'disabled') === 'enabled') ? 'enabled' : 'disabled';
+                    $tgToken     = trim((string)($_POST['telegram_bot_token'] ?? ''));
+                    $tgChatId    = trim((string)($_POST['telegram_chat_id'] ?? ''));
+                    $tgCompleted = (($_POST['telegram_alert_completed'] ?? '1') === '1') ? '1' : '0';
+                    $tgPending   = (($_POST['telegram_alert_pending'] ?? '1') === '1') ? '1' : '0';
 
-                    $search_input = escape_string($_POST['search_input'] ?? '');
-                    $show_limit = escape_string($_POST['show_limit'] ?? 5);
-
-                    $tabType = escape_string($_POST['tabType'] ?? '');
-
-                    /* Filters */
-                    $filter_status = escape_string($_POST['filter_status'] ?? '');
-                    $filter_start  = escape_string($_POST['filter_start'] ?? '');
-                    $filter_end    = escape_string($_POST['filter_end'] ?? '');
-
-                    $where = [];
-
-                    if ($tabType !== "all") {
-                        $where[] = "status = '{$tabType}'";
-                    }
-
-                    if ($filter_start !== '') {
-                        $where[] = "created_date >= '{$filter_start} 00:00:00'";
-                    }
-
-                    if ($filter_end !== '') {
-                        $where[] = "created_date <= '{$filter_end} 23:59:59'";
-                    }
-
-                    if ($filter_status !== '') {
-                        $where[] = "status = '{$filter_status}'";
-                    }
-
-                    $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
-
-
-                    $page = max(1, intval($_POST['page'] ?? 1));
-                    $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
-                    $offset = ($page - 1) * $show_limit;
-
-                    $sql_query = '';
-
-                    if ($search_input !== '') {
-                        $sql_query .= " AND ( sender_key LIKE '%$search_input%' OR amount LIKE '%$search_input%' OR currency LIKE '%$search_input%' OR trx_id LIKE '%$search_input%' OR message LIKE '%$search_input%' )";
-                    }
-
-                    $sql_limit = '';
-                    if($show_limit == 'all'){
-
-                    }else{
-                       $sql_limit = " LIMIT $offset, $show_limit";
-                    }
-
-                    $response_result = json_decode(getData($db_prefix.'sms_data',' WHERE '.$where_sql.' device_id NOT IN ("00") AND status NOT IN ("error") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
-                    if($response_result['status'] == true){
-                        $response = [];
-
-                        foreach($response_result['response'] as $row){
-                            $device_name = '';
-                            $response_device = json_decode(getData($db_prefix.'device',' WHERE device_id = "'.$row['device_id'].'"'),true);
-                            if($response_device['status'] == true){
-                                $device_name = $response_device['response'][0]['name'];
-                            }
-
-                            $provider = senderWhitelist(null, $row['sender_key']);
-
-                            if ($provider) {
-                                $payment_method = $provider['name'];     // Ipay
-                                $currency       = $provider['currency']; // BDT
-                            }else{
-                                $payment_method = '';     // Ipay
-                                $currency       = ''; // BDT
-                            }
-
-                            $response[] = [
-                                "id"   => $row['id'],
-                                "device"   => $device_name,
-                                "payment_method"   => $payment_method,
-                                "type"   => ($row['type'] === '--') ? '' : $row['type'],
-                                "mobileNumber"   => ($row['number'] === '--') ? '' : $row['number'],
-                                "transaction_id"   => ($row['trx_id'] === '--') ? '' : $row['trx_id'],
-                                "amount"  => ($row['currency'] === '--') ? '' : $row['currency'] .' '. money_round($row['amount'], 2),
-                                "balance" => ($row['currency'] === '--') ? '' : $row['currency'] .' '. money_round($row['balance'], 2),
-                                "status"   => $row['status'],
-                                "created_date"     => convertUTCtoUserTZ($row['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
-                                "updated_date"     => convertUTCtoUserTZ($row['updated_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")
-                            ];
+                    if ($tgStatus === 'enabled') {
+                        if (!preg_match('/^\d+:[A-Za-z0-9_-]{20,}$/', $tgToken)) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Bot Token', 'message' => 'Please enter a valid Telegram Bot Token from @BotFather.', 'csrf_token' => $new_csrf_token]);
+                            exit();
                         }
-
-                        $count_data = json_decode(getData($db_prefix.'sms_data',' WHERE '.$where_sql.' device_id NOT IN ("00") AND status NOT IN ("error") '.$sql_query),true);
-
-
-                        $total_records = count($count_data['response'] ?? []);
-                        $total_pages = ceil($total_records / $show_limit);
-
-                        $pagination = '<ul class="pagination m-0 ms-auto">';
-
-                        // Prev button
-                        $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
-                            <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
-                                    <path d="M15 6l-6 6l6 6"></path>
-                                </svg>
-                            </button>
-                        </li>';
-
-                        // Page numbers
-                        for ($i = 1; $i <= $total_pages; $i++) {
-                            $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
-                                <button class="page-link" data-page="'.$i.'">'.$i.'</button>
-                            </li>';
+                        if (!preg_match('/^(-?\d{5,20}|@[A-Za-z0-9_]{5,64})$/', $tgChatId)) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Chat ID', 'message' => 'Please enter a valid numeric Chat ID or @channel username.', 'csrf_token' => $new_csrf_token]);
+                            exit();
                         }
-
-                        // Next button
-                        $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
-                            <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
-                                    <path d="M9 6l6 6l-6 6"></path>
-                                </svg>
-                            </button>
-                        </li>';
-
-                        $pagination .= '</ul>';
-
-                        $start = ($offset + 1);
-                        $end = min($offset + $show_limit, $total_records);
-
-                        $datatableInfo = "Showing <strong>$start to $end</strong> of <strong>$total_records entries</strong>";
-
-                        echo json_encode(['status' => "true", 'response' => $response, 'datatableInfo' => $datatableInfo, 'pagination' => $pagination,'csrf_token' => $new_csrf_token]);
-                    }else{
-                        echo json_encode(['status' => "false", 'title' => 'Nothing Here Yet', 'message' => 'No data is available at the moment.', 'csrf_token' => $new_csrf_token]);
-                        exit();
                     }
+
+                    set_env('telegram_alert_status', $tgStatus, $activeBrandId);
+                    set_env('telegram_bot_token', $tgToken !== '' ? $tgToken : '--', $activeBrandId);
+                    set_env('telegram_chat_id', $tgChatId !== '' ? $tgChatId : '--', $activeBrandId);
+                    set_env('telegram_alert_completed', $tgCompleted, $activeBrandId);
+                    set_env('telegram_alert_pending', $tgPending, $activeBrandId);
+
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Settings Saved', 'message' => 'Telegram payment alert settings have been updated.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
                 }
             }
 
-            if($action == "sms-data-delete"){
+            if($action == "brand-telegram-test"){
                 if($global_user_login == true){
-                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                    $tgPerms = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
+                    $tgRole = $global_user_response['response'][0]['role'] ?? 'staff';
+                    if (!canAccessPage($tgPerms, 'brand_settings', $tgRole) || !hasPermission($tgPerms, 'brand_settings', 'edit', $tgRole)) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to test Telegram alerts.', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
-
-                    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }
-
-                    $ItemID = escape_string($_POST['ItemID'] ?? '');
-
-                    $response_brand = json_decode(getData($db_prefix.'sms_data','WHERE id = "'.$ItemID.'"'),true);
-                    if($response_brand['status'] == true){
-                        $condition = "id = '".$ItemID."'"; 
-                        
-                        deleteData($db_prefix.'sms_data', $condition);
-                    }
-
-                    echo json_encode(['status' => 'true', 'title' => 'SMS Data Deleted', 'message' => 'The selected sms data have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
-                }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
-                }
-            }
-
-            if($action == "sms-data-bulk-action"){
-                if($global_user_login == true){
-                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }
-
-                    $actionID = escape_string($_POST['actionID'] ?? '');
-                    $selected_ids_json = $_POST['selected_ids'] ?? '[]';
-                    $selected_ids = json_decode($selected_ids_json, true);
-
-                    if (!empty($selected_ids)) {
-                        foreach ($selected_ids as $id) {
-                            $itemID = escape_string($id);
-
-                            $response_brand = json_decode(getData($db_prefix.'sms_data','WHERE id = "'.$itemID.'"'),true);
-                            if($response_brand['status'] == true){
-                                if($actionID == "deleted"){
-                                    if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', 'delete', $global_user_response['response'][0]['role'])) {
-                                    
-                                        $condition = "id = '".$itemID."'"; 
-                                        
-                                        deleteData($db_prefix.'sms_data', $condition);
-
-                                    }
-                                }
-
-                                if($actionID !== "deleted"){
-                                    if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', 'edit', $global_user_response['response'][0]['role'])) {
-                                    
-                                        $columns = ['status', 'updated_date'];
-                                        $values = [$actionID, getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = "id = '".$itemID."'"; 
-                                        
-                                        updateData($db_prefix.'sms_data', $columns, $values, $condition);
-
-                                    }
-                                }
-                            }
-                        }
-
-                        echo json_encode(['status' => 'true', 'title' => 'SMS Data '.$actionID, 'message' => 'The selected sms datas have been '.$actionID.' successfully.', 'csrf_token' => $new_csrf_token]);
+                    $activeBrandId = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
+                    $tgToken  = trim((string)($_POST['telegram_bot_token'] ?? ''));
+                    $tgChatId = trim((string)($_POST['telegram_chat_id'] ?? ''));
+                    $res = ppSendTelegramAlert(
+                        $activeBrandId,
+                        'Test Payment Alert',
+                        '100.00 BDT | bKash Personal | Test Connection',
+                        'test',
+                        ['status' => 'enabled', 'bot_token' => $tgToken, 'chat_id' => $tgChatId]
+                    );
+                    if (!empty($res['ok'])) {
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Test Alert Sent', 'message' => 'Test notification delivered to your Telegram chat.', 'csrf_token' => $new_csrf_token]);
                     } else {
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'No customers selected.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Delivery Failed', 'message' => (string)($res['error'] ?? 'Could not deliver message to Telegram.'), 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
                 }
             }
 
-
-
-            if($action == "sms-data-create"){
+            if($action == "brand-rotate-webhook-secret"){
                 if($global_user_login == true){
-                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                    $apiPerms = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
+                    $apiRole = $global_user_response['response'][0]['role'] ?? 'staff';
+                    if (!canAccessPage($apiPerms, 'brand_settings', $apiRole) || !hasPermission($apiPerms, 'api_settings', 'edit', $apiRole)) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to rotate the webhook signing secret.', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
-
-                    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', 'create', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                    $activeBrandId = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($activeBrandId === '') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid active brand.', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
-
-                    $device_id = escape_string($_POST['device'] ?? '');
-                    $entry_type = escape_string($_POST['entry_type'] ?? '');
-                    $sender_key = escape_string($_POST['sender_key'] ?? '');
-                    $status = escape_string($_POST['status'] ?? '');
-                    $message = escape_string($_POST['message'] ?? '');
-                    $type = escape_string($_POST['type'] ?? '');
-                    $amount = escape_string($_POST['amount'] ?? '');
-                    $phone_number = escape_string($_POST['phone_number'] ?? '');
-                    $transaction_id = escape_string($_POST['transaction_id'] ?? '');
-                    $currency = escape_string($_POST['currency'] ?? '');
-
-                    if($entry_type == "" || $sender_key == "" || $status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                    }else{
-                        if($entry_type == "automatic"){
-                            if($message == ""){
-                                echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                                exit();
-                            }else{
-                                $result = MFSMessageVerified($sender_key, $message);
-
-                                if ($result === false) {
-                                    echo json_encode(['status' => "false", 'title' => 'Invalid or unknown MFS message', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                                    exit();
-                                } else {
-                                    $type = escape_string($result['type'] ?? '');
-                                    $amount = escape_string($result['amount'] ?? '');
-                                    $balance = escape_string($result['balance'] ?? '');
-                                    $phone_number = escape_string($result['sender'] ?? '');
-                                    $transaction_id = escape_string($result['trxid'] ?? '');
-
-                                    if($type == "" || $amount == "" || $phone_number == "" || $transaction_id == ""){
-                                        echo json_encode(['status' => "false", 'title' => 'Invalid or unknown MFS message', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                                        exit();
-                                    }
-                                    $params = [ ':sender_key' => $sender_key, ':trx_id' => $transaction_id ];
-
-                                    $response = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND trx_id = :trx_id', '* FROM', $params),true);
-                                    if($response['status'] == false){
-                                        if($device_id == ""){
-                                            $device_id = '--';
-                                        }
-
-                                        /*$response_balance_verification = json_decode(getData($db_prefix.'balance_verification','WHERE device_id ="'.$device_id.'" AND sender_key = "'.$sender_key.'" AND payment_type = "'.$type.'"'),true);
-                                        if($response_balance_verification['status'] == true){
-                                            $balance = $response_balance_verification['response'][0]['current_balance']+number_validator($amount);
-
-                                            $columns = ['current_balance', 'updated_date'];
-                                            $values = [$balance, getCurrentDatetime('Y-m-d H:i:s')];
-                                            $condition = "id = '".$response_balance_verification['response'][0]['id']."'"; 
-                                            
-                                            updateData($db_prefix.'balance_verification', $columns, $values, $condition);
-                                        }*/
-
-                                        $columns = ['device_id', 'sender_key', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'entry_type', 'status', 'message', 'created_date', 'updated_date'];
-                                        $values = [$device_id, $sender_key, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $entry_type, $status, $message, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                        insertData($db_prefix.'sms_data', $columns, $values);
-
-                                        echo json_encode(['status' => 'true', 'title' => 'SMS Data Created', 'message' => 'The sms data has been created successfully.'.$amount, 'csrf_token' => $new_csrf_token]);
-                                    }else{
-                                        echo json_encode(['status' => 'false', 'title' => 'Duplicate Transaction', 'message' => 'The provided Transaction ID already exists in our system.', 'csrf_token' => $new_csrf_token]); 
-                                    }
-                                }
-                            }
-                        }else{
-                            if($type == "" || $amount == "" || $phone_number == "" || $transaction_id == ""){
-                                echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                                exit();
-                            }else{
-                                $params = [ ':sender_key' => $sender_key, ':trx_id' => $transaction_id ];
-
-                                $response = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND trx_id = :trx_id', '* FROM', $params),true);
-                                if($response['status'] == false){
-                                    if($device_id == ""){
-                                        $device_id = '--';
-                                    }
-
-                                    $balance = 0;
-
-                                    /*$response_balance_verification = json_decode(getData($db_prefix.'balance_verification','WHERE device_id ="'.$device_id.'" AND sender_key = "'.$sender_key.'" AND payment_type = "'.$type.'"'),true);
-                                    if($response_balance_verification['status'] == true){
-                                        $balance = $response_balance_verification['response'][0]['current_balance']+number_validator($amount);
-
-                                        $columns = ['current_balance', 'updated_date'];
-                                        $values = [$balance, getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = "id = '".$response_balance_verification['response'][0]['id']."'"; 
-                                        
-                                        updateData($db_prefix.'balance_verification', $columns, $values, $condition);
-                                    }*/
-
-                                    $columns = ['device_name', 'sender_key', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'entry_type', 'status', 'message', 'created_date', 'updated_date'];
-                                    $values = [$device, $sender_key, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $entry_type, $status, $message, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                    insertData($db_prefix.'sms_data', $columns, $values);
-
-                                    echo json_encode(['status' => 'true', 'title' => 'SMS Data Created', 'message' => 'The sms data has been created successfully.', 'csrf_token' => $new_csrf_token]);
-                                }else{
-                                    echo json_encode(['status' => 'false', 'title' => 'Duplicate Transaction', 'message' => 'The provided Transaction ID already exists in our system.', 'csrf_token' => $new_csrf_token]); 
-                                }
-                            }
-                        }
-                    }
+                    $newSecret = bin2hex(random_bytes(32));
+                    set_env('webhook-signing-secret', $newSecret, $activeBrandId);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Secret Rotated', 'message' => 'A new webhook signing secret has been generated for this brand.', 'secret' => $newSecret, 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
-                }
-            }
-
-            if($action == "sms-data-info-byID"){
-                if($global_user_login == true){
-                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }
-
-                    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }
-
-                    $ItemID = escape_string($_POST['ItemID'] ?? '');
-
-                    $response_brand = json_decode(getData($db_prefix.'sms_data','WHERE id = "'.$ItemID.'"'),true);
-                    if($response_brand['status'] == true){
-                        echo json_encode(['status' => 'true', 'device_id' => $response_brand['response'][0]['device_id'], 'sender_key' => $response_brand['response'][0]['sender_key'], 'number' => $response_brand['response'][0]['number'], 'amount' => money_round($response_brand['response'][0]['amount'], 2),  'currency' => $response_brand['response'][0]['currency'],  'trx_id' => $response_brand['response'][0]['trx_id'],  'balance' => money_round($response_brand['response'][0]['balance'], 2),  'message' => $response_brand['response'][0]['message'],  'type' => $response_brand['response'][0]['type'],  'entry_type' => $response_brand['response'][0]['entry_type'],  'istatus' => $response_brand['response'][0]['status'],  'reason' => $response_brand['response'][0]['reason'], 'csrf_token' => $new_csrf_token]);
-                    }else{
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
-                    }
-                }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
-                }
-            }
-
-            if($action == "sms-data-edit"){
-                if($global_user_login == true){
-                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }
-
-                    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'sms_data', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }
-
-                    $itemid = escape_string($_POST['itemid'] ?? '');
-                    $device_id = escape_string($_POST['device'] ?? '');
-                    $sender_key = escape_string($_POST['sender_key'] ?? '');
-                    $status = escape_string($_POST['status'] ?? '');
-                    $message = escape_string($_POST['message'] ?? '');
-                    $type = escape_string($_POST['type'] ?? '');
-                    $amount = escape_string($_POST['amount'] ?? '');
-                    $phone_number = escape_string($_POST['phone_number'] ?? '');
-                    $transaction_id = escape_string($_POST['transaction_id'] ?? '');
-                    $currency = escape_string($_POST['currency'] ?? '');
-
-                    $responseV = json_decode(getData($db_prefix.'sms_data','WHERE id ="'.$itemid.'"'),true);
-                    if($responseV['status'] == false){
-                        echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
-                        exit();
-                    }else{
-                        $entry_type = $responseV['response'][0]['entry_type'];
-                    }
-
-                    if($entry_type == "" || $sender_key == "" || $status == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                    }else{
-                        if($entry_type == "automatic"){
-                            if($message == ""){
-                                echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                                exit();
-                            }else{
-                                $result = MFSMessageVerified($sender_key, $message);
-
-                                if ($result === false) {
-                                    echo json_encode(['status' => "false", 'title' => 'Invalid or unknown MFS message', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                                    exit();
-                                } else {
-                                    $type = escape_string($result['type'] ?? '');
-                                    $amount = escape_string($result['amount'] ?? '');
-                                    $balance = escape_string($result['balance'] ?? '');
-                                    $phone_number = escape_string($result['sender'] ?? '');
-                                    $transaction_id = escape_string($result['trxid'] ?? '');
-
-                                    if($type == "" || $amount == "" || $phone_number == "" || $transaction_id == ""){
-                                        echo json_encode(['status' => "false", 'title' => 'Invalid or unknown MFS message', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                                        exit();
-                                    }
-
-                                    $params = [ ':sender_key' => $sender_key, ':trx_id' => $transaction_id ];
-
-                                    $response = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND trx_id = :trx_id', '* FROM', $params),true);
-                                    if($response['status'] == false){
-                                        if($response['response'][0]['id'] == $itemid){
-
-                                        }else{
-                                            echo json_encode(['status' => 'false', 'title' => 'Duplicate Transaction', 'message' => 'The provided Transaction ID already exists in our system.', 'csrf_token' => $new_csrf_token]); 
-                                            exit();
-                                        }
-                                    }
-
-                                    if($device_id == ""){
-                                        $device_id = '--';
-                                    }
-
-                                    /*$response_balance_verification = json_decode(getData($db_prefix.'balance_verification','WHERE device_id ="'.$device_id.'" AND sender_key = "'.$sender_key.'" AND payment_type = "'.$type.'"'),true);
-                                    if($response_balance_verification['status'] == true){
-                                        $balance = $response_balance_verification['response'][0]['current_balance']-$responseV['response'][0]['amount']+number_validator($amount);
-
-                                        $columns = ['current_balance', 'updated_date'];
-                                        $values = [$balance, getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = "id = '".$response_balance_verification['response'][0]['id']."'"; 
-                                        
-                                        updateData($db_prefix.'balance_verification', $columns, $values, $condition);
-                                    }*/
-
-                                    $columns = ['device_id', 'sender_key', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'entry_type', 'status', 'message', 'updated_date'];
-                                    $values = [$device_id, $sender_key, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $entry_type, $status, $message, getCurrentDatetime('Y-m-d H:i:s')];
-
-                                    $condition = "id = '".$itemid."'"; 
-                                    
-                                    updateData($db_prefix.'sms_data', $columns, $values, $condition);
-
-                                    echo json_encode(['status' => 'true', 'title' => 'SMS Data Updated', 'message' => 'The sms data has been updated successfully.', 'csrf_token' => $new_csrf_token]);
-                                }
-                            }
-                        }else{
-                            if($type == "" || $amount == "" || $phone_number == "" || $transaction_id == ""){
-                                echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
-                                exit();
-                            }else{
-                                $params = [ ':sender_key' => $sender_key, ':trx_id' => $transaction_id ];
-
-                                $response = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND trx_id = :trx_id', '* FROM', $params),true);
-                                if($response['status'] == false){
-                                    if($response['response'][0]['id'] == $itemid){
-
-                                    }else{
-                                        echo json_encode(['status' => 'false', 'title' => 'Duplicate Transaction', 'message' => 'The provided Transaction ID already exists in our system.', 'csrf_token' => $new_csrf_token]); 
-                                        exit();
-                                    }
-                                }
-
-                                if($device_id == ""){
-                                    $device_id = '--';
-                                }
-
-                                $balance = 0;
-
-                                /*$response_balance_verification = json_decode(getData($db_prefix.'balance_verification','WHERE device_id ="'.$device_id.'" AND sender_key = "'.$sender_key.'" AND payment_type = "'.$type.'"'),true);
-                                if($response_balance_verification['status'] == true){
-                                    $balance = $response_balance_verification['response'][0]['current_balance']-$responseV['response'][0]['amount']+number_validator($amount);
-
-                                    $columns = ['current_balance', 'updated_date'];
-                                    $values = [$balance, getCurrentDatetime('Y-m-d H:i:s')];
-                                    $condition = "id = '".$response_balance_verification['response'][0]['id']."'"; 
-                                    
-                                    updateData($db_prefix.'balance_verification', $columns, $values, $condition);
-                                }*/
-
-                                $columns = ['device_id', 'sender_key', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'entry_type', 'status', 'message', 'updated_date'];
-                                $values = [$device_id, $sender_key, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $entry_type, $status, $message, getCurrentDatetime('Y-m-d H:i:s')];
-
-                                $condition = "id = '".$itemid."'"; 
-                                
-                                updateData($db_prefix.'sms_data', $columns, $values, $condition);
-
-                                echo json_encode(['status' => 'true', 'title' => 'SMS Data Updated', 'message' => 'The sms data has been updated successfully.', 'csrf_token' => $new_csrf_token]);
-                            }
-                        }
-                    }
-                }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "paymentLink-defaultLinkLogo"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6902,24 +6746,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         }
 
                         set_env('payment-link-default-logo', $logo_url, $global_response_brand['response'][0]['brand_id']);
-                        echo json_encode(['status' => 'true', 'title' => 'Logo Updated', 'message' => 'The default payment link logo has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Logo Updated', 'message' => 'The default payment link logo has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                     }else{
-                        echo json_encode(['status' => 'false', 'title' => 'Upload Failed', 'message' => $logo_upload['message'] ?? 'Failed to upload logo.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Upload Failed', 'message' => $logo_upload['message'] ?? 'Failed to upload logo.', 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "paymentLink-removeDefaultLogo"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6930,21 +6774,21 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
                     
                     set_env('payment-link-default-logo', '--', $global_response_brand['response'][0]['brand_id']);
-                    echo json_encode(['status' => 'true', 'title' => 'Logo Removed', 'message' => 'The default link logo has been removed successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Logo Removed', 'message' => 'The default link logo has been removed successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "paymentLink-defaultLinkCurrency"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6952,21 +6796,81 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     set_env('payment-link-default-currency', $DefaultCurrency, $global_response_brand['response'][0]['brand_id']);
 
-                    echo json_encode(['status' => 'true', 'title' => 'Default Currency Updated', 'message' => 'The default payment link currency has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Default Currency Updated', 'message' => 'The default payment link currency has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+            }
+
+            if($action == "payment-link-regenerate-code"){
+                if($global_user_login == true){
+                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])
+                        || !hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role'])) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $activeBrandId = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
+                    $currentCode   = (string)get_env('payment-link-default-code', $activeBrandId);
+                    $pdo           = connectDatabase();
+                    $newCode       = '';
+                    for ($attempt = 0; $attempt < 20; $attempt++) {
+                        $cand = generateOrderID(6);
+                        if ($cand === $currentCode) continue;
+                        $stmt = $pdo->prepare("SELECT brand_id FROM `{$db_prefix}env` WHERE option_name = 'payment-link-default-code' AND value = ? LIMIT 1");
+                        $stmt->execute([$cand]);
+                        if (!$stmt->fetch(PDO::FETCH_ASSOC)) {
+                            $newCode = $cand;
+                            break;
+                        }
+                    }
+                    if ($newCode === '') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Could not generate a unique link code. Please try again.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    set_env('payment-link-default-code', $newCode, $activeBrandId);
+                    $newUrl = $site_url . $path_payment_link . '/default/' . $newCode;
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Link Regenerated', 'message' => 'Default payment link URL has been updated.', 'code' => $newCode, 'url' => $newUrl, 'csrf_token' => $new_csrf_token]);
+                }else{
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
+                }
+            }
+
+            if($action == "paymentLink-defaultLinkFields"){
+                if($global_user_login == true){
+                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role'])) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $brand_id_target = $global_response_brand['response'][0]['brand_id'];
+                    $collect_name  = (!empty($_POST['collect_name']) && $_POST['collect_name'] === '1') ? '1' : '0';
+                    $collect_email = (!empty($_POST['collect_email']) && $_POST['collect_email'] === '1') ? '1' : '0';
+                    $collect_phone = (!empty($_POST['collect_phone']) && $_POST['collect_phone'] === '1') ? '1' : '0';
+
+                    set_env('payment-link-default-collect-name', $collect_name, $brand_id_target);
+                    set_env('payment-link-default-collect-email', $collect_email, $brand_id_target);
+                    set_env('payment-link-default-collect-phone', $collect_phone, $brand_id_target);
+
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Customer Fields Updated', 'message' => 'Default payment link customer fields have been saved.', 'csrf_token' => $new_csrf_token]);
+                }else{
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "themes-new-active"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'theme_settings', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
@@ -6979,46 +6883,46 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     
                     updateData($db_prefix.'brands', $columns, $values, $condition);
 
-                    echo json_encode(['status' => 'true', 'title' => 'Theme Activated', 'message' => 'The theme has been activated successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Theme Activated', 'message' => 'The theme has been activated successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "theme-setting-update"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'theme_settings', 'edit', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     $themeSlug = $global_response_brand['response'][0]['theme'];
 
                     foreach($_POST as $key=>$value){
-                        if(in_array($key,['action','csrf_token'])) continue;
+                        if(in_array($key,['action','csrf_token','analytics_code'], true)) continue;
 
                         $optionName = $themeSlug.'-'.$key;
 
-                        // Multi-select arrays -> JSON
+                        
                         if(is_array($value)){
                             $value = json_encode($value);
                         }
 
-                        // Checkbox unchecked -> 0
+                        
                         if(!isset($_POST[$key]) && strpos($key, 'is_')===0){
                             $value = 0;
                         }
 
-                        set_env($optionName, $value, $global_response_brand['response'][0]['brand_id']);  // save in DB
+                        set_env($optionName, $value, $global_response_brand['response'][0]['brand_id']);  
                     }
 
                     foreach ($_FILES as $key => $file) {
-                        // Skip empty uploads
+                        
                         if (empty($file['name'])) continue;
 
                         $max_file_size = 5 * 1024 * 1024; 
@@ -7031,9 +6935,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         }
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Theme Setting Updated', 'message' => 'The theme setting has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Theme Setting Updated', 'message' => 'The theme setting has been updated successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -7049,7 +6953,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $tabType = escape_string($_POST['tabType'] ?? '');
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -7073,7 +6977,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -7157,17 +7061,17 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
                         
-                        // We will use a default currency symbol for the summary
+                        
                         $summary_currency = '৳'; 
                         if (!empty($response)) {
-                            // Extract symbol from the first row's net_amount if possible, or just default
+                            
                             $summary_currency = preg_replace('/[0-9.,]/', '', $response[0]['net_amount']) ?: '৳';
                         }
                         $formatted_revenue = trim($summary_currency) . ' ' . money_round($total_revenue, 2);
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -7176,14 +7080,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -7216,302 +7120,17 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-            if($action == "transaction-bulk-action"){
-                if($global_user_login == true){
-                        if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', $global_user_response['response'][0]['role'])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
-                            exit();
-                        }
-
-                        $actionID = escape_string($_POST['actionID'] ?? '');
-                        $selected_ids_json = $_POST['selected_ids'] ?? '[]';
-                        $selected_ids = json_decode($selected_ids_json, true);
-                        $actionsID = $actionID;
-
-                        if (!empty($selected_ids)) {
-                            $all_transactions = [];
-
-                            $jobs = [];
-                            $failed = [];
-
-                            foreach ($selected_ids as $id) {
-                                $itemID = escape_string($id);
-
-                                $response_brand = json_decode(getData($db_prefix.'transaction','WHERE ref = "'.$itemID.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
-                                if($response_brand['status'] == true){
-                                    if($actionID == "deleted"){
-                                        if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'delete', $global_user_response['response'][0]['role'])) {
-                                            $condition = "ref = '".$itemID."'"; 
-                                            
-                                            deleteData($db_prefix.'transaction', $condition);
-                                        }
-                                    }
-
-                                    if($actionID == "approved"){
-                                        if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'approve', $global_user_response['response'][0]['role'])) {
-                                            $columns = ['status', 'updated_date'];
-                                            $values = ['completed', getCurrentDatetime('Y-m-d H:i:s')];
-
-                                            $condition = "ref = '".$itemID."'"; 
-                                            
-                                            updateData($db_prefix.'transaction', $columns, $values, $condition);
-                                            
-                                            if (function_exists('addNotification')) {
-                                                $transactionRow = $response_brand['response'][0];
-                                                $cleanAmount = floatval($transactionRow['local_net_amount']);
-                                                $gatewayInfo = json_decode(getData($db_prefix.'gateways', 'WHERE id ="'.$transactionRow['gateway_id'].'"'), true);
-                                                $gatewayName = $gatewayInfo['response'][0]['name'] ?? 'Payment';
-                                                $identifier = ($transactionRow['sender'] && $transactionRow['sender'] !== '--') ? $transactionRow['sender'] : $transactionRow['trx_id'];
-                                                addNotification("Payment Successful", "$cleanAmount " . $transactionRow['local_currency'] . " | " . $gatewayName . " | " . $identifier, "success");
-                                            }
-                                            
-                                            $response_brand['response'][0]['status'] = 'completed';
-                                        }
-                                    }
-
-                                    if($actionID == "refunded"){
-                                        if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'refund', $global_user_response['response'][0]['role'])) {
-                                            $transactionRow = $response_brand['response'][0];
-
-                                            if (($transactionRow['status'] ?? '') !== 'completed') {
-                                                $failed[] = [
-                                                    'ref' => $itemID,
-                                                    'message' => 'Only completed transactions can be refunded.'
-                                                ];
-                                                continue;
-                                            }
-
-                                            $refundResult = null;
-                                            $params = [ ':gateway_id' => $transactionRow['gateway_id'], ':brand_id' => $transactionRow['brand_id'] ];
-                                            $response_gateway_info = json_decode(getData($db_prefix.'gateways','WHERE gateway_id = :gateway_id AND brand_id = :brand_id', '* FROM', $params),true);
-                                            $gateway_slug = $response_gateway_info['response'][0]['slug'] ?? '';
-
-                                            if ($gateway_slug === 'bkash-api-tokenized') {
-                                                $refundPayload = [
-                                                    'amount' => money_round($transactionRow['local_net_amount']),
-                                                    'sku' => $transactionRow['ref'],
-                                                    'reason' => 'Admin refund'
-                                                ];
-
-                                                $refundResult = pp_bkash_tokenized_refund($transactionRow, $refundPayload);
-
-                                                if (empty($refundResult['status'])) {
-                                                    $failed[] = [
-                                                        'ref' => $itemID,
-                                                        'message' => $refundResult['message'] ?? 'Refund failed.'
-                                                    ];
-                                                    continue;
-                                                }
-                                            }
-
-                                            $source_info = json_decode($transactionRow['source_info'], true) ?: [];
-                                            $source_info_changed = false;
-
-                                            if (!empty($refundResult['data'])) {
-                                                $refundTrxId = $refundResult['data']['refundTrxId'] ?? '';
-                                                $refundAmount = $refundResult['data']['refundAmount'] ?? '';
-                                                $completedTime = $refundResult['data']['completedTime'] ?? '';
-
-                                                if ($refundTrxId !== '') {
-                                                    $source_info[] = ['label' => 'Refund TrxID', 'value' => $refundTrxId];
-                                                    $source_info_changed = true;
-                                                }
-                                                if ($refundAmount !== '') {
-                                                    $source_info[] = ['label' => 'Refund Amount', 'value' => $refundAmount];
-                                                    $source_info_changed = true;
-                                                }
-                                                if ($completedTime !== '') {
-                                                    $source_info[] = ['label' => 'Refund Time', 'value' => $completedTime];
-                                                    $source_info_changed = true;
-                                                }
-                                            }
-
-                                            $columns = ['status', 'updated_date'];
-                                            $values = ['refunded', getCurrentDatetime('Y-m-d H:i:s')];
-
-                                            if ($source_info_changed) {
-                                                $columns[] = 'source_info';
-                                                $values[] = json_encode($source_info, JSON_UNESCAPED_UNICODE);
-                                                $response_brand['response'][0]['source_info'] = json_encode($source_info, JSON_UNESCAPED_UNICODE);
-                                            }
-
-                                            $condition = "ref = '".$itemID."'"; 
-                                            updateData($db_prefix.'transaction', $columns, $values, $condition);
-
-                                            $response_brand['response'][0]['status'] = 'refunded';
-                                        }
-                                    }
-
-                                    if($actionID == "canceled"){
-                                        if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'cancel', $global_user_response['response'][0]['role'])) {
-                                            $columns = ['status', 'updated_date'];
-                                            $values = ['canceled', getCurrentDatetime('Y-m-d H:i:s')];
-
-                                            $condition = "ref = '".$itemID."'"; 
-                                            
-                                            updateData($db_prefix.'transaction', $columns, $values, $condition);
-                                            
-                                            $response_brand['response'][0]['status'] = 'canceled';
-                                            
-                                            if (function_exists('addNotification')) {
-                                                $transactionRow = $response_brand['response'][0];
-                                                $cleanAmount = floatval($transactionRow['local_net_amount']);
-                                                $gatewayInfo = json_decode(getData($db_prefix.'gateways', 'WHERE id ="'.$transactionRow['gateway_id'].'"'), true);
-                                                $gatewayName = $gatewayInfo['response'][0]['name'] ?? 'Payment';
-                                                $identifier = ($transactionRow['sender'] && $transactionRow['sender'] !== '--') ? $transactionRow['sender'] : $transactionRow['trx_id'];
-                                                addNotification("Payment Cancelled", "$cleanAmount " . $transactionRow['local_currency'] . " | " . $gatewayName . " | " . $identifier, "error");
-                                            }
-                                        }
-                                    }
-
-                                    if($actionID == "ipnsend"){
-                                        if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'send_ipn', $global_user_response['response'][0]['role'])) {
-                                            $actionsID = 'IPN Triggered';
-
-                                            if($response_brand['response'][0]['webhook_url'] == "--" || $response_brand['response'][0]['webhook_url'] == ""){
-
-                                            }else{
-                                                $metadata = json_decode($response_brand['response'][0]['metadata'], true) ?: [];
-
-                                                $response_gateway = json_decode(getData($db_prefix.'gateways',' WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND gateway_id = "'.$response_brand['response'][0]['gateway_id'].'"'),true);
-
-                                                $gateway = $response_gateway['response'][0]['name'] ?? '';
-
-                                                $customer_info = json_decode($response_brand['response'][0]['customer_info'], true) ?: [];
-
-                                                $net = money_sub(money_add($response_brand['response'][0]['amount'], $response_brand['response'][0]['processing_fee']), $response_brand['response'][0]['discount_amount']);
-
-                                                $ipnData = [
-                                                    "pp_id" => $response_brand['response'][0]['ref'],
-                                                    "full_name" => $customer_info['name'] ?? 'N/A',
-                                                    "email_address" => $customer_info['email'] ?? 'N/A',
-                                                    "mobile_number" => $customer_info['mobile'] ?? 'N/A',
-                                                    "gateway" => $gateway,
-                                                    "amount" => money_round($response_brand['response'][0]['amount']),
-                                                    "fee" => money_round($response_brand['response'][0]['processing_fee']),
-                                                    "discount_amount" => money_round($response_brand['response'][0]['discount_amount']),
-                                                    "total" => money_round($net),
-                                                    "local_net_amount" => money_round($response_brand['response'][0]['local_net_amount']),
-                                                    "currency" => $response_brand['response'][0]['currency'],
-                                                    "local_currency" => $response_brand['response'][0]['local_currency'],
-                                                    "metadata" => $metadata, // ← AS-IS
-                                                    "sender" => $response_brand['response'][0]['sender'],
-                                                    "transaction_id" => $response_brand['response'][0]['trx_id'],
-                                                    "status" => $response_brand['response'][0]['status'],
-                                                    "date" => convertUTCtoUserTZ($response_brand['response'][0]['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")
-                                                ];
-
-                                                $payload = json_encode($ipnData, JSON_UNESCAPED_UNICODE);
-                                                
-                                                $jobs[] = [
-                                                    'id'      => rand(),
-                                                    'url'     => $response_brand['response'][0]['webhook_url'],
-                                                    'payload' => json_decode($payload, true),
-                                                ];
-                                            }
-                                        }
-                                    }
-
-                                    if($actionID == "refunded" || $actionID == "canceled" || $actionID == "approved"){
-                                        $metadata = json_decode($response_brand['response'][0]['metadata'], true) ?: [];
-
-                                        $response_gateway = json_decode(getData($db_prefix.'gateways',' WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND gateway_id = "'.$response_brand['response'][0]['gateway_id'].'"'),true);
-
-                                        $gateway = $response_gateway['response'][0]['name'] ?? '';
-
-                                        $customer_info = json_decode($response_brand['response'][0]['customer_info'], true) ?: [];
-
-                                        $net = money_sub(money_add($response_brand['response'][0]['amount'], $response_brand['response'][0]['processing_fee']), $response_brand['response'][0]['discount_amount']);
-
-                                        $transactionData = [
-                                            "pp_id" => $response_brand['response'][0]['ref'],
-                                            "full_name" => $customer_info['name'] ?? 'N/A',
-                                            "email_address" => $customer_info['email'] ?? 'N/A',
-                                            "mobile_number" => $customer_info['mobile'] ?? 'N/A',
-                                            "gateway" => $gateway,
-                                            "amount" => money_round($response_brand['response'][0]['amount']),
-                                            "fee" => money_round($response_brand['response'][0]['processing_fee']),
-                                            "discount_amount" => money_round($response_brand['response'][0]['discount_amount']),
-                                            "total" => money_round($net),
-                                            "local_net_amount" => money_round($response_brand['response'][0]['local_net_amount']),
-                                            "currency" => $response_brand['response'][0]['currency'],
-                                            "local_currency" => $response_brand['response'][0]['local_currency'],
-                                            "metadata" => $metadata, // ← AS-IS
-                                            "sender" => $response_brand['response'][0]['sender'],
-                                            "transaction_id" => $response_brand['response'][0]['trx_id'],
-                                            "status" => $response_brand['response'][0]['status'],
-                                            "date" => convertUTCtoUserTZ($response_brand['response'][0]['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")
-                                        ];
-
-                                        $all_transactions[] = $transactionData;
-
-                                        if ($response_brand['response'][0]['webhook_url'] !== "--" && $response_brand['response'][0]['webhook_url'] !== "") {
-                                            $jobs[] = [
-                                                'id'      => rand(),
-                                                'url'     => $response_brand['response'][0]['webhook_url'],
-                                                'payload' => $transactionData,
-                                            ];
-                                        }
-                                    }
-                                }
-                            }
-                            
-                            error_log("DEBUG: jobs count = " . count($jobs));
-                            error_log("DEBUG: all_transactions count = " . count($all_transactions));
-
-                            if (isset($all_transactions) && !empty($all_transactions)) {
-                                foreach($all_transactions as $txn) {
-                                    sendCustomerEmailReceipt($txn, $global_response_brand['response'][0] ?? $response_brand['response'][0] ?? []);
-                                }
-                            }
-                            $results = sendIPNMulti($jobs);
-
-                            foreach ($jobs as $job) {
-                                $code = $results[$job['id']] ?? 0;
-                                $status = ($code === 200) ? 'completed' : 'pending';
-
-                                if($status == 'completed'){
-
-                                }else{
-                                    $columns = ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'];
-                                    $values = [rand(), $response_brand['response'][0]['brand_id'], json_encode($job['payload']), $job['url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                    insertData($db_prefix.'webhook_log', $columns, $values);
-                                }
-                            }
-
-                            if (!empty($all_transactions)) {
-                                if (function_exists('do_action')) {
-                                    do_action('transactions.updated', $all_transactions);
-                                }
-                            }
-
-                            if (!empty($failed)) {
-                                $firstFail = $failed[0];
-                                $failCount = count($failed);
-                                $message = $failCount > 1
-                                    ? $firstFail['message'].' (and '.($failCount - 1).' more)'
-                                    : $firstFail['message'];
-
-                                echo json_encode([
-                                    'status' => 'false',
-                                    'title' => 'Refund Failed',
-                                    'message' => $message,
-                                    'csrf_token' => $new_csrf_token
-                                ]);
-                                exit();
-                            }else{
-                                echo json_encode(['status' => 'true', 'title' => 'Transactions '.$actionsID, 'message' => 'The selected transactions have been '.$actionsID.' successfully.', 'csrf_token' => $new_csrf_token]);
-                                exit();
-                            }
-                        } else {
-                            echo json_encode(['status' => 'false', 'title' => 'Transactions Failed', 'message' => 'No transactions selected.' , 'csrf_token' => $new_csrf_token]);
-                            exit();
-                        }
-                }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
-                    exit();
-                }
+            if ($action === 'transaction-bulk-action') {
+                $bulkAuthenticated = $global_user_login;
+                $bulkUser = $global_user_response['response'][0] ?? [];
+                $bulkBrand = $global_response_brand['response'][0] ?? [];
+                $bulkPermissions = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
+                $bulkAction = escape_string($_POST['actionID'] ?? '');
+                $bulkSelected = json_decode($_POST['selected_ids'] ?? '[]', true);
+                $bulkReviewBrand = null;
+                $bulkCsrf = $new_csrf_token;
+                $bulkRespond = static function (array $result): void { echo ppAdminAuditJson($result); };
+                require __DIR__ . '/pp-transaction-bulk-action.php';
             }
 
             if($action == "transaction-quick-view"){
@@ -7520,134 +7139,165 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $response_transaction = json_decode(getData($db_prefix.'transaction',' WHERE ref = "'.$t_id.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
                     if($response_transaction['status'] == true){
                         $row = $response_transaction['response'][0];
-                        $customer_info = json_decode($row['customer_info'], true);
-                        
-                        $html = '<div class="row row-cards">';
+                        $customer_info = json_decode($row['customer_info'], true) ?: [];
 
-                        // FORMAT AMOUNTS TO 2 DECIMAL PLACES
-                        $amount_fmt = number_format((float)$row['amount'], 2, '.', '');
-                        $net_amount_fmt = number_format((float)$row['net_amount'], 2, '.', '');
-                        $fee_fmt = number_format((float)$row['processing_fee'], 2, '.', '');
-                        $discount_fmt = number_format((float)$row['discount_amount'], 2, '.', '');
+                        $amount_val     = (float)($row['amount'] ?? 0);
+                        $fee_val        = (float)($row['processing_fee'] ?? 0);
+                        $discount_val   = (float)($row['discount_amount'] ?? 0);
+                        $net_val        = isset($row['net_amount']) ? (float)$row['net_amount'] : ($amount_val + $fee_val - $discount_val);
 
-                        // ZiniPay Matching Styles
-                        $box_stl = 'border: 1px solid var(--tblr-border-color); border-radius: 0.5rem; background-color: var(--tblr-bg-surface); padding: 1rem; margin-bottom: 1rem;';
-                        $hdr_stl = 'font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tblr-muted); margin-bottom: 0.75rem; margin-top: 0;';
-                        $lbl_stl = 'font-size: 0.75rem; font-weight: 600; color: var(--tblr-muted); margin-bottom: 0.25rem;';
-                        $val_stl = 'font-size: 0.875rem; font-weight: 500; color: var(--tblr-body-color); word-break: break-all; margin-bottom: 0;';
+                        $amount_fmt     = number_format($amount_val, 2, '.', '');
+                        $net_amount_fmt = number_format($net_val, 2, '.', '');
+                        $fee_fmt        = number_format($fee_val, 2, '.', '');
+                        $discount_fmt   = number_format($discount_val, 2, '.', '');
+                        $currency_esc   = htmlspecialchars((string)($row['currency'] ?? ''), ENT_QUOTES, 'UTF-8');
+                        $ref_esc        = htmlspecialchars((string)($row['ref'] ?? ''), ENT_QUOTES, 'UTF-8');
+                        $brand_name_esc = htmlspecialchars((string)($global_response_brand['response'][0]['name'] ?? ''), ENT_QUOTES, 'UTF-8');
+                        $tz_str         = (($global_response_brand['response'][0]['timezone'] ?? '') === '--' || empty($global_response_brand['response'][0]['timezone'])) ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'];
 
-                        // SVG COPY ICON
-                        $copy_svg = '<svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="14px" width="14px" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>';
+                        $response_gateway = json_decode(getData($db_prefix.'gateways',' WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND gateway_id = "'.$row['gateway_id'].'"'),true);
+                        $gateway_raw  = $response_gateway['response'][0]['display'] ?? ($response_gateway['response'][0]['name'] ?? 'Unknown');
+                        if ($gateway_raw === '' || $gateway_raw === '--') $gateway_raw = $response_gateway['response'][0]['name'] ?? 'Unknown';
+                        $gateway_esc  = htmlspecialchars((string)$gateway_raw, ENT_QUOTES, 'UTF-8');
 
-                        $html .= '<div class="row">';
+                        $status_raw = strtolower((string)($row['status'] ?? 'unknown'));
+                        $status_cls = 'default';
+                        if ($status_raw === 'completed') $status_cls = 'completed';
+                        elseif ($status_raw === 'pending') $status_cls = 'pending';
+                        elseif ($status_raw === 'refunded') $status_cls = 'refunded';
+                        elseif ($status_raw === 'canceled') $status_cls = 'canceled';
 
-                        // COLUMN 1
-                        $html .= '<div class="col-md-6">';
-                        
-                        // TRANSACTION IDENTITY
-                        $html .= '<div style="'.$box_stl.'"><h3 style="'.$hdr_stl.'">Transaction Identity</h3>';
-                        $html .= '<div class="row mb-3"><div class="col-12">';
-                        $copy_js_ref = "pp_copy('".$row['ref']."', 'Invoice ID copied!', this);";
-                        $html .= '<div style="'.$lbl_stl.'">Invoice ID</div><div class="d-flex align-items-center"><p style="'.$val_stl.'">'.$row['ref'].'</p><div class="ms-2" style="cursor:pointer; color:#64748b; display:flex; align-items:center; transition: color 0.2s;" onmouseover="this.style.color=\'#3b82f6\'" onmouseout="this.style.color=\'#64748b\'" onclick="'.$copy_js_ref.'" title="Copy">'.$copy_svg.'</div></div>';
-                        $html .= '</div></div>';
-                        
-                        $badgeBg = 'bg-secondary';
-                        if ($row['status'] === 'completed') { $badgeBg = 'bg-success'; }
-                        if ($row['status'] === 'pending') { $badgeBg = 'bg-warning'; }
-                        if ($row['status'] === 'refunded') { $badgeBg = 'bg-indigo'; }
-                        if ($row['status'] === 'canceled') { $badgeBg = 'bg-danger'; }
+                        $trx_raw    = (string)($row['trx_id'] ?? '');
+                        $trx_clean  = ($trx_raw !== '' && $trx_raw !== '--') ? $trx_raw : '';
+                        $sender_raw = (string)($row['sender'] ?? '');
+                        $sender_clean = ($sender_raw !== '' && $sender_raw !== '--') ? $sender_raw : '';
+                        $val_id_raw = (string)($row['validation_id'] ?? '');
+                        $val_id_clean = ($val_id_raw !== '' && $val_id_raw !== '--') ? $val_id_raw : '';
 
-                        $html .= '<div class="row"><div class="col-6"><div style="'.$lbl_stl.'">Status</div><div><span class="badge '.$badgeBg.' text-white px-2 py-1 shadow-sm" style="font-size: 0.7rem; font-weight: 600; border-radius: 4px;">'.strtoupper($row['status']).'</span></div></div>';
-                        $html .= '<div class="col-6"><div style="'.$lbl_stl.'">Brand Name</div><p style="'.$val_stl.'">'.$global_response_brand['response'][0]['name'].'</p></div></div>';
-                        $html .= '</div>';
+                        $cust_name  = !empty($customer_info['name']) && $customer_info['name'] !== '--' ? htmlspecialchars($customer_info['name'], ENT_QUOTES, 'UTF-8') : 'Guest';
+                        $cust_email = !empty($customer_info['email']) && $customer_info['email'] !== '--' ? htmlspecialchars($customer_info['email'], ENT_QUOTES, 'UTF-8') : '—';
+                        $cust_phone = !empty($customer_info['mobile']) && $customer_info['mobile'] !== '--' ? htmlspecialchars($customer_info['mobile'], ENT_QUOTES, 'UTF-8') : '—';
 
-                        // FINANCIAL DETAILS
-                        $html .= '<div style="'.$box_stl.'"><h3 style="'.$hdr_stl.'">Financial Details</h3>';
-                        $html .= '<div class="row mb-3"><div class="col-6"><div style="'.$lbl_stl.'">Amount</div><p style="'.$val_stl.'">'.$amount_fmt.' '.$row['currency'].'</p></div>';
-                        $html .= '<div class="col-6"><div style="'.$lbl_stl.'">Net Amount (Without Fee)</div><p style="'.$val_stl.'">'.$net_amount_fmt.' '.$row['currency'].'</p></div></div>';
-                        $html .= '<div class="row"><div class="col-6"><div style="'.$lbl_stl.'">Fee</div><p style="'.$val_stl.'">'.$fee_fmt.' '.$row['currency'].'</p></div>';
-                        $html .= '<div class="col-6"><div style="'.$lbl_stl.'">Discount</div><p style="'.$val_stl.'">'.$discount_fmt.' '.$row['currency'].'</p></div></div>';
-                        $html .= '</div>';
-                        
-                        $html .= '</div>'; // end col-md-6
-
-                        // COLUMN 2
-                        $html .= '<div class="col-md-6">';
-                        
-                        // CUSTOMER DETAILS
-                        $html .= '<div style="'.$box_stl.'"><h3 style="'.$hdr_stl.'">Customer Details</h3>';
-                        $html .= '<div class="row mb-3"><div class="col-6"><div style="'.$lbl_stl.'">Customer Name</div><p style="'.$val_stl.'">'.(empty($customer_info['name']) ? 'No data' : htmlspecialchars($customer_info['name'])).'</p></div>';
-                        $html .= '<div class="col-6"><div style="'.$lbl_stl.'">Customer Email</div><p style="'.$val_stl.'">'.(empty($customer_info['email']) ? 'No data' : htmlspecialchars($customer_info['email'])).'</p></div></div>';
-                        
                         $domain = 'Unknown';
                         $url_for_domain = (!empty($row['return_url']) && $row['return_url'] !== '--') ? $row['return_url'] : ((!empty($row['webhook_url']) && $row['webhook_url'] !== '--') ? $row['webhook_url'] : '');
-                        if($url_for_domain) {
+                        if ($url_for_domain) {
                             $parsed = parse_url($url_for_domain, PHP_URL_HOST);
-                            if($parsed) $domain = $parsed;
+                            if ($parsed) $domain = $parsed;
                         }
-                        $html .= '<div class="row"><div class="col-6"><div style="'.$lbl_stl.'">Customer Phone</div><p style="'.$val_stl.'">'.(empty($customer_info['mobile']) ? 'No data' : htmlspecialchars($customer_info['mobile'])).'</p></div>';
-                        $html .= '<div class="col-6"><div style="'.$lbl_stl.'">Domain</div><p style="'.$val_stl.'">'.$domain.'</p></div></div>';
+
+                        $payment_link = $site_url.$path_payment_link.'/default/'.pp_get_default_payment_link_code($global_response_brand['response'][0]['brand_id']).'?id='.$row['ref'];
+                        $payment_link_esc = htmlspecialchars($payment_link, ENT_QUOTES, 'UTF-8');
+                        $return_url_esc = (empty($row['return_url']) || $row['return_url'] == '--') ? '—' : htmlspecialchars($row['return_url'], ENT_QUOTES, 'UTF-8');
+                        $webhook_url_esc = (empty($row['webhook_url']) || $row['webhook_url'] == '--') ? '—' : htmlspecialchars($row['webhook_url'], ENT_QUOTES, 'UTF-8');
+                        $created_fmt = convertUTCtoUserTZ($row['created_date'], $tz_str, "M d, Y h:i A");
+                        $updated_fmt = convertUTCtoUserTZ($row['updated_date'], $tz_str, "M d, Y h:i A");
+
+                        $metadata_decoded = (!empty($row['metadata']) && $row['metadata'] !== '--') ? json_decode($row['metadata'], true) : null;
+                        $metadata_json = $metadata_decoded ? json_encode($metadata_decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) : '{}';
+
+                        $copy_svg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>';
+                        $ref_js = htmlspecialchars(json_encode((string)$row['ref']), ENT_QUOTES, 'UTF-8');
+                        $trx_js = htmlspecialchars(json_encode($trx_clean), ENT_QUOTES, 'UTF-8');
+                        $link_js = htmlspecialchars(json_encode($payment_link), ENT_QUOTES, 'UTF-8');
+
+                        $html  = '<div class="txqv-wrap">';
+
+                        
+                        $html .= '<div class="txqv-hero">';
+                        $html .= '<div class="txqv-hero-left">';
+                        $html .= '<div class="txqv-amount-row"><span class="txqv-amount">'.$amount_fmt.'</span><span class="txqv-curr">'.$currency_esc.'</span><span class="txqv-status '.$status_cls.'"><span class="txqv-dot"></span>'.ucfirst($status_raw).'</span></div>';
+                        $html .= '<div class="txqv-sub-row"><span>'.$gateway_esc.'</span><span>&middot;</span><span>'.$brand_name_esc.'</span><span>&middot;</span><span>'.htmlspecialchars($created_fmt, ENT_QUOTES, 'UTF-8').'</span></div>';
+                        $html .= '</div>';
+                        $html .= '<div class="txqv-hero-right">';
+                        $html .= '<div class="txqv-id-label">Invoice ID</div>';
+                        $html .= '<div class="txqv-id-chip"><span>'.$ref_esc.'</span><button type="button" class="txqv-copy" onclick="pp_copy('.$ref_js.', \'Invoice ID copied!\', this)" title="Copy Invoice ID">'.$copy_svg.'</button></div>';
+                        $html .= '</div>';
                         $html .= '</div>';
 
-                        // TRANSACTION DETAILS
-                        $response_gateway = json_decode(getData($db_prefix.'gateways',' WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND gateway_id = "'.$row['gateway_id'].'"'),true);
-                        $gateway_name = $response_gateway['response'][0]['name'] ?? 'Unknown';
+                        
+                        $html .= '<div class="row g-3">';
 
-                        $html .= '<div style="'.$box_stl.'"><h3 style="'.$hdr_stl.'">Transaction Details</h3>';
-                        $html .= '<div class="row mb-3"><div class="col-6"><div style="'.$lbl_stl.'">Payment Method</div><p style="'.$val_stl.'">'.$gateway_name.'</p></div>';
-                        $trx_id_val = ($row['trx_id'] == '--' || empty($row['trx_id'])) ? 'No data' : $row['trx_id'];
                         
-                        $copy_js_trx = "pp_copy('".$row['trx_id']."', 'Transaction ID copied!', this);";
-                        $trx_copy_btn = ($trx_id_val !== 'No data') ? '<div class="ms-2" style="cursor:pointer; color:#64748b; display:flex; align-items:center; transition: color 0.2s;" onmouseover="this.style.color=\'#3b82f6\'" onmouseout="this.style.color=\'#64748b\'" onclick="'.$copy_js_trx.'" title="Copy">'.$copy_svg.'</div>' : '';
-                        
-                        $html .= '<div class="col-6"><div style="'.$lbl_stl.'">Transaction ID (Txn ID)</div><div class="d-flex align-items-center"><p style="'.$val_stl.'">'.$trx_id_val.'</p>'.$trx_copy_btn.'</div></div></div>';
+                        $html .= '<div class="col-md-6 d-flex flex-column gap-3">';
 
-                        $html .= '<div class="row"><div class="col-6"><div style="'.$lbl_stl.'">Validation ID</div><p style="'.$val_stl.'">'.(empty($row['validation_id']) ? 'No data' : $row['validation_id']).'</p></div>';
-                        $html .= '<div class="col-6"><div style="'.$lbl_stl.'">Return Type</div><p style="'.$val_stl.'">API / Web</p></div></div>';
-                        $html .= '</div>';
                         
-                        $html .= '</div>'; // end col-md-6
-                        $html .= '</div>'; // end row
-
-                        // URLS & INTEGRATION
-                        $html .= '<div class="col-12"><div style="'.$box_stl.'"><h3 style="'.$hdr_stl.'">URLs & Integration</h3>';
-                        $payment_link = $site_url.$path_payment_link.'/default/'.$global_response_brand['response'][0]['brand_id'].'?id='.$row['ref'];
-                        
-                        $copy_js_link = "pp_copy('".$payment_link."', 'Payment Link copied!', this);";
-                        $html .= '<div class="row mb-3"><div class="col-12"><div style="'.$lbl_stl.'">Payment Link</div><div class="d-flex align-items-center"><p style="'.$val_stl.'">'.$payment_link.'</p><div class="ms-2" style="cursor:pointer; color:#64748b; display:flex; align-items:center; transition: color 0.2s;" onmouseover="this.style.color=\'#3b82f6\'" onmouseout="this.style.color=\'#64748b\'" onclick="'.$copy_js_link.'" title="Copy">'.$copy_svg.'</div></div></div></div>';
-                        
-                        $html .= '<div class="row mb-3"><div class="col-12"><div style="'.$lbl_stl.'">Return URL</div><p style="'.$val_stl.'">'.(empty($row['return_url']) || $row['return_url'] == '--' ? 'No data' : htmlspecialchars($row['return_url'])).'</p></div></div>';
-                        $html .= '<div class="row mb-0"><div class="col-12"><div style="'.$lbl_stl.'">Webhook URL</div><p style="'.$val_stl.'">'.(empty($row['webhook_url']) || $row['webhook_url'] == '--' ? 'No data' : htmlspecialchars($row['webhook_url'])).'</p></div></div>';
+                        $html .= '<div class="txqv-card">';
+                        $html .= '<div class="txqv-card-head">Financial Details</div>';
+                        $html .= '<div class="txqv-kv-grid">';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Amount</span><span class="txqv-v">'.$amount_fmt.' '.$currency_esc.'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Net Amount</span><span class="txqv-v txqv-v-green">'.$net_amount_fmt.' '.$currency_esc.'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Processing Fee</span><span class="txqv-v">'.$fee_fmt.' '.$currency_esc.'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Discount</span><span class="txqv-v">'.$discount_fmt.' '.$currency_esc.'</span></div>';
                         $html .= '</div></div>';
 
-                        // SYSTEM DATA
-                        $html .= '<div class="col-12"><div style="'.$box_stl.'"><h3 style="'.$hdr_stl.'">System Data</h3>';
-                        $html .= '<div class="row"><div class="col-6"><div style="'.$lbl_stl.'">Created At</div><p style="'.$val_stl.'">'.convertUTCtoUserTZ($row['created_date'], $global_response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka', "M d, Y h:i A").'</p></div>';
-                        $html .= '<div class="col-6"><div style="'.$lbl_stl.'">Updated At</div><p style="'.$val_stl.'">'.convertUTCtoUserTZ($row['updated_date'], $global_response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka', "M d, Y h:i A").'</p></div></div>';
-                        $html .= '</div></div>';
-
-                        // JSON DATA
-                        $html .= '<div class="col-12"><div style="'.$box_stl.'"><h3 style="'.$hdr_stl.'">JSON Data</h3>';
-                        $metadata_json = !empty($row['metadata']) && $row['metadata'] !== '--' ? json_encode(json_decode($row['metadata']), JSON_PRETTY_PRINT) : '{}';
-                        $html .= '<div style="'.$lbl_stl.'">Metadata</div>';
-                        $html .= '<pre style="max-height: 16rem; overflow-y: auto; border-radius: 0.5rem; background-color: #f3f4f6; padding: 1rem; font-size: 0.75rem; color: #1f2937; margin-bottom: 0;"><code>'.htmlspecialchars($metadata_json).'</code></pre>';
-                        $html .= '</div></div>';
-
-                        $html .= '</div>'; // end row-cards
-
-                        // Footer Action Buttons
-                        $html .= '<div class="d-flex align-items-center justify-content-between mt-2 pt-3 border-top">';
-                        $html .= '<div><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button></div>';
-                        $html .= '<div class="d-flex gap-2">';
                         
+                        $html .= '<div class="txqv-card">';
+                        $html .= '<div class="txqv-card-head">Payment &amp; Verification</div>';
+                        $html .= '<div class="txqv-kv-grid">';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Payment Method</span><span class="txqv-v">'.$gateway_esc.'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Sender Number</span><span class="txqv-v">'.($sender_clean !== '' ? htmlspecialchars($sender_clean, ENT_QUOTES, 'UTF-8') : '—').'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Transaction ID</span><span class="txqv-v txqv-v-inline">'.($trx_clean !== '' ? '<span>'.htmlspecialchars($trx_clean, ENT_QUOTES, 'UTF-8').'</span><button type="button" class="txqv-copy" onclick="pp_copy('.$trx_js.', \'Transaction ID copied!\', this)" title="Copy Trx ID">'.$copy_svg.'</button>' : '—').'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Validation ID</span><span class="txqv-v">'.($val_id_clean !== '' ? htmlspecialchars($val_id_clean, ENT_QUOTES, 'UTF-8') : '—').'</span></div>';
+                        $html .= '</div></div>';
+
+                        $html .= '</div>'; 
+
+                        
+                        $html .= '<div class="col-md-6 d-flex flex-column gap-3">';
+
+                        
+                        $html .= '<div class="txqv-card">';
+                        $html .= '<div class="txqv-card-head">Customer Details</div>';
+                        $html .= '<div class="txqv-kv-grid">';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Customer Name</span><span class="txqv-v">'.$cust_name.'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Phone Number</span><span class="txqv-v">'.$cust_phone.'</span></div>';
+                        $html .= '<div class="txqv-kv txqv-kv-full"><span class="txqv-k">Email Address</span><span class="txqv-v">'.$cust_email.'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Origin Domain</span><span class="txqv-v">'.htmlspecialchars($domain, ENT_QUOTES, 'UTF-8').'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Integration</span><span class="txqv-v">API / Web</span></div>';
+                        $html .= '</div></div>';
+
+                        
+                        $html .= '<div class="txqv-card">';
+                        $html .= '<div class="txqv-card-head">Timeline</div>';
+                        $html .= '<div class="txqv-kv-grid">';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Created At</span><span class="txqv-v">'.htmlspecialchars($created_fmt, ENT_QUOTES, 'UTF-8').'</span></div>';
+                        $html .= '<div class="txqv-kv"><span class="txqv-k">Last Updated</span><span class="txqv-v">'.htmlspecialchars($updated_fmt, ENT_QUOTES, 'UTF-8').'</span></div>';
+                        $html .= '</div></div>';
+
+                        $html .= '</div>'; 
+
+                        
+                        $html .= '<div class="col-12"><div class="txqv-card">';
+                        $html .= '<div class="txqv-card-head">URLs &amp; Endpoints</div>';
+                        $html .= '<div class="txqv-url-list">';
+                        $html .= '<div class="txqv-url-row"><span class="txqv-k">Payment Link</span><div class="txqv-v txqv-v-inline"><span class="txqv-url-text">'.$payment_link_esc.'</span><button type="button" class="txqv-copy" onclick="pp_copy('.$link_js.', \'Payment Link copied!\', this)" title="Copy Payment Link">'.$copy_svg.'</button></div></div>';
+                        $html .= '<div class="txqv-url-row"><span class="txqv-k">Return URL</span><div class="txqv-v txqv-url-text">'.$return_url_esc.'</div></div>';
+                        $html .= '<div class="txqv-url-row"><span class="txqv-k">Webhook URL</span><div class="txqv-v txqv-url-text">'.$webhook_url_esc.'</div></div>';
+                        $html .= '</div></div></div>';
+
+                        
+                        $html .= '<div class="col-12"><div class="txqv-card">';
+                        $html .= '<div class="txqv-card-head">Metadata (JSON)</div>';
+                        $html .= '<pre class="txqv-pre"><code>'.htmlspecialchars($metadata_json, ENT_QUOTES, 'UTF-8').'</code></pre>';
+                        $html .= '</div></div>';
+
+                        $html .= '</div>'; 
+
+                        
+                        $html .= '<div class="txqv-footer">';
+                        $html .= '<button type="button" class="txqv-btn" data-bs-dismiss="modal">Close</button>';
+                        $html .= '<div class="txqv-footer-right">';
+
                         $allowIpn = hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'send_ipn', $global_user_response['response'][0]['role']);
-                        if($row['webhook_url'] != '--' && $row['webhook_url'] != '' && $allowIpn){
-                            $html .= '<button type="button" class="btn btn-info btnIpnItem-'.$row['ref'].'" onclick="ipnItem(\''.$row['ref'].'\')"> <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-webhook" width="20" height="20" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4.876 13.61a4 4 0 1 0 6.124 3.39h6" /><path d="M15.066 20.502a4 4 0 1 0 1.934 -7.502c-.706 0 -1.424 .179 -2 .5l-3 -5.5" /><path d="M16 8a4 4 0 1 0 -8 0c0 1.506 .77 2.818 2 3.5l-3 5.5" /></svg> Trigger Webhook</button>';
+                        if($allowIpn){
+                            $html .= '<button type="button" class="txqv-btn secondary btnIpnItem-'.$ref_esc.'" onclick="ipnItem(\''.$ref_esc.'\')"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.876 13.61a4 4 0 1 0 6.124 3.39h6"/><path d="M15.066 20.502a4 4 0 1 0 1.934 -7.502c-.706 0 -1.424 .179 -2 .5l-3 -5.5"/><path d="M16 8a4 4 0 1 0 -8 0c0 1.506 .77 2.818 2 3.5l-3 5.5"/></svg> Trigger Webhook</button>';
                         }
-                        
-                        $html .= '<button type="button" class="btn btn-primary" onclick="$(\'#quickViewModal\').modal(\'hide\'); setTimeout(() => load_content(\'Edit Transaction\',\''.$site_url.$path_admin.'/transaction/edit?t_id='.$row['ref'].'\',\'nav-item-transaction\'), 300);"> <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-external-link" width="20" height="20" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6" /><path d="M11 13l9 -9" /><path d="M15 4h5v5" /></svg> View Full Details</button>';
+
+                        $editUrlEsc = htmlspecialchars($site_url.$path_admin.'/transaction/edit?t_id='.$row['ref'], ENT_QUOTES, 'UTF-8');
+                        $html .= '<button type="button" class="txqv-btn primary" onclick="$(\'#quickViewModal\').modal(\'hide\'); setTimeout(function(){ load_content(\'Edit Transaction\',\''.$editUrlEsc.'\',\'nav-item-transaction\'); }, 250);"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6"/><path d="M11 13l9 -9"/><path d="M15 4h5v5"/></svg> View Full Details</button>';
                         $html .= '</div></div>';
-                        
+                        $html .= '</div>';
+
                         echo json_encode(['status' => 'true', 'html' => $html, 'csrf_token' => $new_csrf_token]);
                     }else{
                         echo json_encode(['status' => 'false', 'message' => 'Transaction not found', 'csrf_token' => $new_csrf_token]);
@@ -7659,45 +7309,45 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "transaction-delete"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'delete', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
-                    $response_brand = json_decode(getData($db_prefix.'transaction','WHERE ref = "'.$ItemID.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
+                    $response_brand = json_decode(getData($db_prefix.'transaction', 'WHERE ref = :ref AND brand_id = :brand', '* FROM', [':ref' => $ItemID, ':brand' => $global_response_brand['response'][0]['brand_id']]),true);
                     if($response_brand['status'] == true){
-                        $condition = "ref = '".$ItemID."'"; 
+                        $condition = 'id = '.(int) $response_brand['response'][0]['id'].' AND brand_id = '.connectDatabase()->quote((string) $global_response_brand['response'][0]['brand_id']); 
                         
                         deleteData($db_prefix.'transaction', $condition);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Transaction Deleted', 'message' => 'The selected Transaction have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Transaction Deleted', 'message' => 'The selected Transaction have been deleted successfully.', 'csrf_token' => $new_csrf_token]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "transaction-ipn"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'send_ipn', $global_user_response['response'][0]['role'])) {
-                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
-                    $response_brand = json_decode(getData($db_prefix.'transaction','WHERE ref = "'.$ItemID.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
+                    $response_brand = json_decode(getData($db_prefix.'transaction', 'WHERE ref = :ref AND brand_id = :brand', '* FROM', [':ref' => $ItemID, ':brand' => $global_response_brand['response'][0]['brand_id']]),true);
                     if($response_brand['status'] == true){
                         $metadata = json_decode($response_brand['response'][0]['metadata'], true) ?: [];
 
@@ -7721,7 +7371,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             "total" => money_round($net),
                             "local_net_amount" => money_round($response_brand['response'][0]['local_net_amount']),
                             "currency" => $response_brand['response'][0]['currency'],
-                            "metadata" => $metadata, // ← AS-IS
+                            "local_currency" => $response_brand['response'][0]['local_currency'] ?? $response_brand['response'][0]['currency'],
+                            "metadata" => $metadata, 
                             "sender" => $response_brand['response'][0]['sender'],
                             "transaction_id" => $response_brand['response'][0]['trx_id'],
                             "status" => $response_brand['response'][0]['status'],
@@ -7732,31 +7383,43 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             sendCustomerEmailReceipt($ipnData, $global_response_brand['response'][0] ?? $response_brand['response'][0] ?? []);
                         }
 
-                        if($response_brand['response'][0]['webhook_url'] == "--" || $response_brand['response'][0]['webhook_url'] == ""){
-
-                        }else{
-                            sendIPN($response_brand['response'][0]['webhook_url'], $ipnData);
+                        $whUrl = trim((string)($response_brand['response'][0]['webhook_url'] ?? ''));
+                        if ($whUrl === '' || $whUrl === '--') {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'No Webhook URL', 'message' => 'No webhook URL is configured for this transaction.', 'csrf_token' => $new_csrf_token]);
+                            exit();
                         }
+                        $deliveryStatus = sendIPN($whUrl, $ipnData);
                     }
 
-                    echo json_encode(['status' => 'true', 'title' => 'Transaction IPN Triggered', 'message' => 'The IPN for the transaction has been sent successfully.', 'csrf_token' => $new_csrf_token]);
+                    $delivered = isset($deliveryStatus) && $deliveryStatus >= 200 && $deliveryStatus < 300;
+                    $failMsg = !isset($deliveryStatus)
+                        ? 'Transaction not found.'
+                        : ($deliveryStatus === 0
+                            ? 'Webhook blocked or unreachable (HTTP 0). Ensure the URL is HTTPS and its domain is Active under Domains.'
+                            : 'Destination returned HTTP ' . $deliveryStatus . '. Check your webhook endpoint.');
+                    echo ppAdminAuditJson([
+                        'status' => $delivered ? 'true' : 'false',
+                        'title' => $delivered ? 'Webhook Delivered' : 'Webhook Not Delivered',
+                        'message' => $delivered ? 'The destination accepted the notification (HTTP ' . $deliveryStatus . ').' : $failMsg,
+                        'csrf_token' => $new_csrf_token
+                    ]);
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
             if($action == "system-settings-update-setting"){
                 if($global_user_login == true){
                     if (!empty($pp_demo_mode)) {
-                        echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
                         if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', 'manage_update', $global_user_response['response'][0]['role'])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
@@ -7768,10 +7431,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         set_env('system-settings-automatic_update', $automatic_update);
                         set_env('system-settings-create_backup', $create_backup);
 
-                        echo json_encode(['status' => 'true', 'title' => 'Settings Updated', 'message' => 'Your changes have been saved successfully.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Settings Updated', 'message' => 'Your changes have been saved successfully.', 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -7790,80 +7453,38 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             exit();
                         }
 
-                        set_env('last-auto-update-check', getCurrentDatetime('Y-m-d H:i:s'));
-
-                        $manifest = json_decode(file_get_contents(''), true);
-
-                        $current_code = $professorpay_current_version['version_code'];
-                        $current_name = $professorpay_current_version['version_name'];
-                        $version_hash = $professorpay_current_version['version_hash'];
-
-                        if(get_env('system-settings-update_channel') == "" || get_env('system-settings-update_channel') == "--" || get_env('system-settings-update_channel') == "stable"){
-                            $update_channel = 'stable';
-                        }else{
-                            $update_channel = 'beta';
-                        }
-
-                        $channel_data = $manifest['channels'][$update_channel] ?? null;
-
-                        $update_available = false;
-                        $latest_name = null;
-                        $latest_code = null;
-                        $latest_hash = null;
-
-                        if ($channel_data) {
-                            $latest_name = $channel_data['latest_version_name'];
-                            $latest_code = $channel_data['latest_version_code'];
-
-                            $latest_hash = '';
-                            foreach ($channel_data['versions'] as $version) {
-                                if ($version['version_code'] === $latest_code) {
-                                    $latest_hash = $version['checksum'];
-                                    break;
-                                }
-                            }
-
-                            if (version_compare($latest_code, $current_code, '>')) {
-                                $update_available = true;
-                            }
-                        }
-
-                        if($update_available == true){
-                            set_env('last-update-version-name', $latest_name);
-                            set_env('last-update-version-hash', $latest_hash);
-                            set_env('last-update-version', $latest_code);
-
-                            echo json_encode(['status' => 'true', 'title' => 'Update Available', 'message' => 'A new system update is available. Please update to get the latest features and improvements.', 'csrf_token' => $new_csrf_token]);
-                        }else{
-                            set_env('last-update-version-name', $current_name);
-                            set_env('last-update-version-hash', $version_hash);
-                            set_env('last-update-version', $current_code);
-
-                           echo json_encode(['status' => 'true', 'title' => 'System Up to Date', 'message' => 'Everything is up to date. No updates were found.', 'csrf_token' => $new_csrf_token]);
-                        }
+                        
+                        echo json_encode(['status' => 'false', 'title' => 'Update Check Unavailable', 'message' => 'The legacy update source is not configured. Use the update page in System Settings.', 'csrf_token' => $new_csrf_token]);
                     }
                 }else{
                     echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
-
             if($action == "system-settings-update-download"){
                 if($global_user_login == true){
                     if (!empty($pp_demo_mode)) {
-                        echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
+                        if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'Only the owner administrator can manage system updates.' , 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
+
                         if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
                         if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', 'manage_update', $global_user_response['response'][0]['role'])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
-                        $lasted_update_version = get_env('last-update-version');
+                        $lasted_update_version = (string) get_env('last-update-version');
+                        if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/D', $lasted_update_version)) {
+                            $lasted_update_version = '0';
+                        }
 
                         if (version_compare($lasted_update_version, $professorpay_current_version['version_code'], '>')) {
                             $update_available = true;
@@ -7880,15 +7501,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             $saveTo = $saveDir . $lasted_update_version . '.zip';
 
-                            // Initialize curl
+                            
                             $ch = curl_init($url);
                             $fp = fopen($saveTo, 'w');
 
-                            curl_setopt($ch, CURLOPT_FILE, $fp);          // write to file
-                            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true); // follow redirects
-                            curl_setopt($ch, CURLOPT_FAILONERROR, true);    // HTTP >= 400 will fail
-                            curl_setopt($ch, CURLOPT_TIMEOUT, 120);        // max 2 minutes
-                            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);  // connection timeout
+                            curl_setopt($ch, CURLOPT_FILE, $fp);          
+                            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true); 
+                            curl_setopt($ch, CURLOPT_FAILONERROR, true);    
+                            curl_setopt($ch, CURLOPT_TIMEOUT, 120);        
+                            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);  
 
                             $success = curl_exec($ch);
                             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -7898,36 +7519,43 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             fclose($fp);
 
                             if (!$success || $httpCode >= 400) {
-                                echo json_encode(['status' => 'false', 'title' => 'Download Failed', 'message' => 'The latest update could not be downloaded. Please check your internet connection or try again later.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Download Failed', 'message' => 'The latest update could not be downloaded. Please check your internet connection or try again later.', 'csrf_token' => $new_csrf_token]);
                             }else{
-                                echo json_encode(['status' => 'true', 'title' => 'Update Downloaded', 'message' => 'The latest version has been downloaded successfully and is ready to be installed.', 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'true', 'title' => 'Update Downloaded', 'message' => 'The latest version has been downloaded successfully and is ready to be installed.', 'csrf_token' => $new_csrf_token]);
                             }
                         }else{
-                            echo json_encode(['status' => 'true', 'title' => 'System Up to Date', 'message' => 'Everything is up to date. No updates were found.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'System Up to Date', 'message' => 'Everything is up to date. No updates were found.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
-
 
             if($action == "system-settings-update-install"){
                 if($global_user_login == true){
                     if (!empty($pp_demo_mode)) {
-                        echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
+                        echo ppAdminAuditJson(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
+                        if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'Only the owner administrator can manage system updates.' , 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
+
                         if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
                         if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', 'manage_update', $global_user_response['response'][0]['role'])) {
-                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
 
-                        $lasted_update_version = get_env('last-update-version');
+                        $lasted_update_version = (string) get_env('last-update-version');
+                        if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/D', $lasted_update_version)) {
+                            $lasted_update_version = '0';
+                        }
                         $lasted_update_version_hash = get_env('last-update-version-hash');
 
                         if (version_compare($lasted_update_version, $professorpay_current_version['version_code'], '>')) {
@@ -7939,41 +7567,49 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $storage = __DIR__ . '/../../pp-media/storage/';
 
                             $backupDir = $storage . 'backup/';
-                            $tempDir   = $storage . "temp/$lasted_update_version/";
+
                             $zipFile   = $storage . "updates/$lasted_update_version.zip";
 
                             if (sha1_file($zipFile) !== $lasted_update_version_hash) {
-                                echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Update file checksum mismatch! Possible corruption or tampering.' , 'csrf_token' => $new_csrf_token]);
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Update file checksum mismatch! Possible corruption or tampering.' , 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
 
                             @mkdir($backupDir, 0755, true);
-                            @mkdir($tempDir, 0755, true);
 
                             zipFolder($root, "$backupDir/".$professorpay_current_version['version_code'].".zip");
 
                             backupDatabasePDO("$backupDir/db_".$professorpay_current_version['version_code'].".sql");
 
-                            file_put_contents("$root/.maintenance", 'updating');
-
-                            extractUpdate($zipFile, $tempDir);
-
-                            copyFolder($tempDir, $root);
-
-                            if (file_exists("$tempDir/update.sql")) {
-                                runSql("$tempDir/update.sql");
+                            $tempDir = null;
+                            $maintenanceStarted = false;
+                            $updateApplied = false;
+                            try {
+                                $tempDir = ppPrivateUpdateDirectory();
+                                ppExtractSignedUpdate($zipFile, $tempDir, $root);
+                                if (file_put_contents("$root/.maintenance", 'updating') === false) {
+                                    throw new RuntimeException('Could not enable maintenance mode.');
+                                }
+                                $maintenanceStarted = true;
+                                copyFolder($tempDir, $root);
+                                if (is_file("$tempDir/update.sql")) runSql("$tempDir/update.sql");
+                                $updateApplied = true;
+                            } catch (Throwable $error) {
+                                error_log('Signed system update was rejected or could not be applied.');
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Update Rejected', 'message' => 'The signed package could not be verified or applied.', 'csrf_token' => $new_csrf_token]);
+                            } finally {
+                                if ($tempDir !== null) deleteFolder($tempDir);
+                                if ($maintenanceStarted) unlink("$root/.maintenance");
                             }
+                            if (!$updateApplied) exit;
 
-                            deleteFolder($tempDir);
-                            unlink("$root/.maintenance");
-
-                            echo json_encode(['status' => 'true', 'title' => 'Installation Successful', 'message' => 'The latest version has been installed successfully. Your system is now up to date.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'Installation Successful', 'message' => 'The latest version has been installed successfully. Your system is now up to date.', 'csrf_token' => $new_csrf_token]);
                         }else{
-                            echo json_encode(['status' => 'true', 'title' => 'System Up to Date', 'message' => 'Everything is up to date. No updates were found.', 'csrf_token' => $new_csrf_token]);
+                            echo ppAdminAuditJson(['status' => 'true', 'title' => 'System Up to Date', 'message' => 'Everything is up to date. No updates were found.', 'csrf_token' => $new_csrf_token]);
                         }
                     }
                 }else{
-                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -7982,6 +7618,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     if (!empty($pp_demo_mode)) {
                         echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
+                        if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                            echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'Only the owner administrator can import system packages.' , 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
+
                         if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])) {
                             echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                             exit();
@@ -8003,7 +7644,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         }
 
                         $uploadedFile = $_FILES['zip_file'];
-                        $max_file_size = 100 * 1024 * 1024; // 100MB
+                        $max_file_size = 100 * 1024 * 1024; 
 
                         if ($uploadedFile['size'] > $max_file_size) {
                             echo json_encode([
@@ -8070,7 +7711,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             deleteFolder($tempDir);
 
                             if (file_exists($destination)) {
-                                unlink($destination); // deletes the file
+                                unlink($destination); 
                             }
 
                             echo json_encode([
@@ -8119,7 +7760,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             $slug = basename(__DIR__ . '/../pp-modules/pp-gateways/'.$gateway);
 
-                            // twenty-six → TwentySixTheme
+                            
                             $class = str_replace(' ', '', ucwords(str_replace('-', ' ', $slug))) . 'Gateway';
 
                             if (!class_exists($class)) {
@@ -8147,7 +7788,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-
             if($action == "gateways-list"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'gateways', $global_user_response['response'][0]['role'])) {
@@ -8160,7 +7800,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $tabType = escape_string($_POST['tabType'] ?? '');
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -8184,7 +7824,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -8209,22 +7849,34 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $response = [];
 
                         foreach($response_result['response'] as $row){
-                            $response_mobile = json_decode(getData($db_prefix.'gateways_parameter', 'WHERE gateway_id = "'.$row['gateway_id'].'" AND brand_id = "'.$global_response_brand['response'][0]['brand_id'].'" AND option_name = "mobile_number"'), true);
-                            $response_account = json_decode(getData($db_prefix.'gateways_parameter', 'WHERE gateway_id = "'.$row['gateway_id'].'" AND brand_id = "'.$global_response_brand['response'][0]['brand_id'].'" AND option_name = "account_number"'), true);
-                            
-                            $subtitle = $row['display'];
-                            if($response_mobile['status'] == true && !empty($response_mobile['response'][0]['value']) && $response_mobile['response'][0]['value'] != '--'){
-                                $subtitle = $response_mobile['response'][0]['value'];
-                            } else if($response_account['status'] == true && !empty($response_account['response'][0]['value']) && $response_account['response'][0]['value'] != '--'){
-                                $subtitle = $response_account['response'][0]['value'];
+                            $paramRes = json_decode(getData($db_prefix.'gateways_parameter', 'WHERE gateway_id = "'.$row['gateway_id'].'" AND brand_id = "'.$global_response_brand['response'][0]['brand_id'].'"'), true);
+                            $gwParams = [];
+                            if ($paramRes['status'] == true && !empty($paramRes['response'])) {
+                                foreach ($paramRes['response'] as $pRow) {
+                                    $pVal = trim((string) ($pRow['value'] ?? ''));
+                                    if ($pVal !== '' && $pVal !== '--') {
+                                        $gwParams[$pRow['option_name']] = $pVal;
+                                    }
+                                }
                             }
 
+                            $accountSubtitle = '';
+                            foreach (['mobile_number', 'account_number', 'binance_uid', 'bybit_uid', 'store_id', 'merchant_id', 'app_account', 'paypal_email', 'payoneer_email', 'wise_email', 'payeer_account', 'email', 'username'] as $subKey) {
+                                if (!empty($gwParams[$subKey])) {
+                                    $accountSubtitle = $gwParams[$subKey];
+                                    break;
+                                }
+                            }
+
+                            $subtitle = ($accountSubtitle !== '') ? $accountSubtitle : $row['display'];
+
                             $response[] = [
-                                "id"    => $row['gateway_id'],
-                                "name"   => $row['name'],
-                                "display"   => $subtitle,
-                                "currency"  => $row['currency'],
-                                "status"  => $row['status']
+                                "id"             => $row['gateway_id'],
+                                "name"           => $row['name'],
+                                "display"        => $subtitle,
+                                "account_number" => $accountSubtitle,
+                                "currency"       => $row['currency'],
+                                "status"         => $row['status']
                             ];
                         }
 
@@ -8235,7 +7887,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -8244,14 +7896,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -8409,6 +8061,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         if($gateway_id == "" || $display_name == "" || $min_amount == "" || $max_amount == "" || $fixed_charge == "" || $percentage_charge == "" || $fixed_discount == "" || $percentage_discount == "" || $primary_color == "" || $text_color == "" || $btn_color == "" || $btn_text_color == ""){
                             echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
+                        }elseif(((float)$fixed_discount > 0 || (float)$percentage_discount > 0) && ((float)$fixed_charge > 0 || (float)$percentage_charge > 0)){
+                            echo json_encode(['status' => "false", 'title' => 'Invalid Configuration', 'message' => 'You can set either Discount or Charge for a gateway, not both at the same time.', 'csrf_token' => $new_csrf_token]);
                         }else{
                             $response = json_decode(getData($db_prefix.'gateways','WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND gateway_id ="'.$gateway_id.'"'),true);
                             if($response['status'] == true){
@@ -8431,7 +8085,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                 foreach ($_POST as $key => $value) {
 
-                                    // Skip known system fields
+                                    
                                     if (in_array($key, [
                                         'action','gateway-id','csrf_token',
                                         'gateway_name','display_name',
@@ -8445,7 +8099,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         continue;
                                     }
 
-                                    // Handle multi-select (array)
+                                    
+                                    if (strpos((string)$key, 'remove_') === 0) {
+                                        $targetField = substr((string)$key, 7);
+                                        if ($targetField !== '' && (string)$value === '1') {
+                                            $configData[$targetField] = '';
+                                        }
+                                        continue;
+                                    }
+
                                     if (is_array($value)) {
                                         $value = json_encode($value);
                                     }
@@ -8454,7 +8116,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 }
 
                                 foreach ($_FILES as $key => $file) {
-                                    // Skip empty uploads
+                                    
                                     if (empty($file['name'])) continue;
 
                                     $max_file_size = 5 * 1024 * 1024; 
@@ -8549,7 +8211,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         foreach ($_POST as $key => $value) {
 
-                            // Skip known system fields
+                            
                             if (in_array($key, [
                                 'action','csrf_token',
                                 'gateway_name','display_name',
@@ -8562,7 +8224,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 continue;
                             }
 
-                            // Handle multi-select (array)
+                            
                             if (is_array($value)) {
                                 $value = json_encode($value);
                             }
@@ -8608,7 +8270,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             $slug = basename(__DIR__ . '/../pp-modules/pp-addons/'.$addon);
 
-                            // twenty-six → TwentySixTheme
+                            
                             $class = str_replace(' ', '', ucwords(str_replace('-', ' ', $slug))) . 'Addon';
 
                             if (!class_exists($class)) {
@@ -8645,7 +8307,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $search_input = escape_string($_POST['search_input'] ?? '');
                     $show_limit = escape_string($_POST['show_limit'] ?? 5);
 
-                    /* Filters */
+                    
                     $filter_status = escape_string($_POST['filter_status'] ?? '');
                     $filter_start  = escape_string($_POST['filter_start'] ?? '');
                     $filter_end    = escape_string($_POST['filter_end'] ?? '');
@@ -8665,7 +8327,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $where_sql = $where ? implode(' AND ', $where) . ' AND ' : '';
-                    /* Filters */
+                    
 
                     $page = max(1, intval($_POST['page'] ?? 1));
                     $show_limit = ($_POST['show_limit'] == '') ? 999999 : intval($_POST['show_limit']);
@@ -8703,7 +8365,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
 
-                        // Prev button
+                        
                         $pagination .= '<li class="page-item'.($page <= 1 ? ' disabled' : '').'">
                             <button class="page-link" '.($page > 1 ? 'data-page="'.($page-1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -8712,14 +8374,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             </button>
                         </li>';
 
-                        // Page numbers
+                        
                         for ($i = 1; $i <= $total_pages; $i++) {
                             $pagination .= '<li class="page-item'.($i == $page ? ' active' : '').'">
                                 <button class="page-link" data-page="'.$i.'">'.$i.'</button>
                             </li>';
                         }
 
-                        // Next button
+                        
                         $pagination .= '<li class="page-item'.($page >= $total_pages ? ' disabled' : '').'">
                             <button class="page-link" '.($page < $total_pages ? 'data-page="'.($page+1).'"' : '').'>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1">
@@ -8899,7 +8561,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $configData = [];
 
                             foreach ($_POST as $key => $value) {
-                                // Handle multi-select (array)
+                                
                                 if (is_array($value)) {
                                     $value = json_encode($value);
                                 }
@@ -8945,163 +8607,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             if ($action == "process-system-update") {
                 if ($global_user_login == true) {
                     $step = escape_string($_POST['step'] ?? '');
@@ -9114,7 +8619,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     
                     try {
                         if ($step == '1') {
-                            // Step 1: Preflight & Download
+                            
                             $release = $updater->getLatestRelease();
                             if (!$release || isset($release['message'])) throw new \Exception("Could not fetch release from GitHub.");
                             
@@ -9139,7 +8644,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         elseif ($step == '3') {
                             $updater->stepInstall();
                             
-                            // Update version in DB
+                            
                             $targetVersion = escape_string($_POST['target_version'] ?? '');
                             if ($targetVersion) {
                                 $pdo = connectDatabase();
@@ -9195,9 +8700,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
     }
 
     if(isset($_POST['action-v2'])){
-        // 'check-status' is handled by the payment route in index.php — skip it here
+        
         if (($_POST['action-v2'] ?? '') === 'check-status') {
-            // Do not handle here; let the router in index.php process it
+            
         } else {
         $action = escape_string($_POST['action-v2'] ?? '');
 
@@ -9271,7 +8776,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $return_url = $site_url.$path_invoice.'/'.$itemid;
                         $webhook_url= $site_url.$path_invoice.'/webhook';
 
-                        $payment_id = generateItemID(27, 27);
+                        $payment_id = generateOrderID(27);
 
                         $columns = ['brand_id', 'source', 'ref', 'customer_info', 'amount', 'currency', 'source_info', 'metadata', 'return_url', 'webhook_url', 'created_date', 'updated_date'];
                         $values = [$invoiceRow['brand_id'], 'invoice', $payment_id, '{ "name": "'.$customer_name.'", "email": "'.$customer_email.'", "mobile": "'.$customer_mobile.'" }', money_sanitize($amount), $currency, $source_info, $metadata, $return_url, $webhook_url, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
@@ -9280,7 +8785,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         
                         if (function_exists('addNotification')) {
                             $cleanAmount = floatval($amount);
-                            addNotification("New Payment Initiated", "$cleanAmount $currency | New Order | $payment_id", "info");
+                            addNotification("New Payment Initiated", "$cleanAmount $currency | New Order | $payment_id", "info", ['brand_id' => $invoiceRow['brand_id'] ?? '', 'event_key' => $payment_id]);
                         }
 
                         echo json_encode(['status' => "true", 'redirect' => $site_url.$path_payment.'/'.$payment_id]);
@@ -9423,7 +8928,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $currency = 'USDT';
                         }
 
-                        $payment_id = generateItemID(27, 27);
+                        $payment_id = generateOrderID(27);
 
                         $return_url = $paymentRow['return_url'] ?? '';
                         $columns = ['brand_id', 'source', 'ref', 'customer_info', 'amount', 'currency', 'source_info', 'metadata', 'return_url', 'created_date', 'updated_date'];
@@ -9433,7 +8938,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         
                         if (function_exists('addNotification')) {
                             $cleanAmount = floatval($payment_amount);
-                            addNotification("New Payment Initiated", "$cleanAmount $currency | New Order | $payment_id", "info");
+                            addNotification("New Payment Initiated", "$cleanAmount $currency | New Order | $payment_id", "info", ['brand_id' => $paymentRow['brand_id'] ?? '', 'event_key' => $payment_id]);
                         }
 
                         echo json_encode(['status' => "true", 'redirect' => $site_url.$path_payment.'/'.$payment_id]);
@@ -9455,9 +8960,22 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     if($response_brand['status'] == true){
                         $brandRow = $response_brand['response'][0];
 
-                        $customer_name  = trim($_POST['full-name'] ?? '');
-                        $customer_email          = trim($_POST['email-address'] ?? '');
-                        $customer_mobile  = trim($_POST['mobile-number'] ?? '');
+                        $customer_name   = trim($_POST['full-name'] ?? '');
+                        $customer_email  = trim($_POST['email-address'] ?? '');
+                        $customer_mobile = trim($_POST['mobile-number'] ?? '');
+
+                        $req_name  = get_env('payment-link-default-collect-name', $brandRow['brand_id']) === '1';
+                        $req_email = get_env('payment-link-default-collect-email', $brandRow['brand_id']) === '1';
+                        $req_phone = get_env('payment-link-default-collect-phone', $brandRow['brand_id']) === '1';
+
+                        if (($req_name && $customer_name === '') || ($req_email && $customer_email === '') || ($req_phone && $customer_mobile === '')) {
+                            echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required customer details before proceeding.']);
+                            exit();
+                        }
+                        if ($req_email && !filter_var($customer_email, FILTER_VALIDATE_EMAIL)) {
+                            echo json_encode(['status' => "false", 'title' => 'Invalid Email', 'message' => 'Please enter a valid email address.']);
+                            exit();
+                        }
 
                         $metadata = '{"paymentLink_id": "'.$itemid.'"}';
 
@@ -9469,16 +8987,21 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $currency = 'USDT';
                         }
 
-                        $payment_id = generateItemID(27, 27);
+                        $payment_id = generateOrderID(27);
+                        $customer_json = json_encode([
+                            'name'   => $customer_name,
+                            'email'  => $customer_email,
+                            'mobile' => $customer_mobile,
+                        ], JSON_UNESCAPED_UNICODE);
 
                         $columns = ['brand_id', 'source', 'ref', 'customer_info', 'amount', 'currency', 'created_date', 'updated_date'];
-                        $values = [$brandRow['brand_id'], 'payment-link-default', $payment_id, '{ "name": "'.$customer_name.'", "email": "'.$customer_email.'", "mobile": "'.$customer_mobile.'" }', money_sanitize($amount), $currency, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                        $values = [$brandRow['brand_id'], 'payment-link-default', $payment_id, $customer_json, money_sanitize($amount), $currency, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
                         insertData($db_prefix.'transaction', $columns, $values);
                         
                         if (function_exists('addNotification')) {
                             $cleanAmount = floatval($amount);
-                            addNotification("New Payment Initiated", "$cleanAmount $currency | New Order | $payment_id", "info");
+                            addNotification("New Payment Initiated", "$cleanAmount $currency | New Order | $payment_id", "info", ['brand_id' => $brandRow['brand_id'] ?? '', 'event_key' => $payment_id]);
                         }
 
                         echo json_encode(['status' => "true", 'redirect' => $site_url.$path_payment.'/'.$payment_id]);
@@ -9532,15 +9055,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 $txnAmount   = money_sanitize($response_transaction['response'][0]['amount']);
                 $txnCurrency = $response_transaction['response'][0]['currency'];
                 $gatewayCurrency = $response_gateway['response'][0]['currency'];
+                $brandBaseCurrency = $response_brand['response'][0]['currency_code'] ?? 'BDT';
 
-                if ($txnCurrency === $gatewayCurrency) {
-                    $convertedAmount = $txnAmount;
-                } else {
-                    if (isset($currencyRates[$gatewayCurrency])) {
-                        $convertedAmount = money_div($txnAmount, $currencyRates[$gatewayCurrency]);
-                    } else {
-                        $convertedAmount = "0";
-                    }
+                $convertedAmount = pp_convert_currency($txnAmount, $txnCurrency, $gatewayCurrency, $currencyRates, $brandBaseCurrency);
+                if ($convertedAmount === false) {
+                    $convertedAmount = "0";
                 }
 
                 $fixed_discount = money_sanitize( $response_gateway['response'][0]['fixed_discount']);
@@ -9570,15 +9089,23 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
 
                 if(isset($gateway_info) && $gateway_info['gateway_type'] == "automation"){
-                    $verification_method = $options['verification_method'] ?? 'trxid';
+                    $verification_method = (!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount';
 
-                    $sms_validity = get_env('sms_data_validity', $response_transaction['response'][0]['brand_id'], '1');
+                    $payment_window_min = isset($options['payment_window']) ? (int)$options['payment_window'] : 0;
                     $validity_condition = "";
                     $validity_params = [];
-                    if ($sms_validity > 0) {
-                        $validity_time = date('Y-m-d H:i:s', strtotime("-{$sms_validity} hours"));
+                    if ($payment_window_min > 0) {
+                        $payment_window_min = max(1, min(1440, $payment_window_min));
+                        $validity_time = date('Y-m-d H:i:s', time() - ($payment_window_min * 60));
                         $validity_condition = " AND created_date >= :validity_time";
                         $validity_params[':validity_time'] = $validity_time;
+                    } else {
+                        $sms_validity = get_env('sms_data_validity', $response_transaction['response'][0]['brand_id'], '1');
+                        if ($sms_validity > 0) {
+                            $validity_time = date('Y-m-d H:i:s', strtotime("-{$sms_validity} hours"));
+                            $validity_condition = " AND created_date >= :validity_time";
+                            $validity_params[':validity_time'] = $validity_time;
+                        }
                     }
 
                     $matched_sms = null;
@@ -9594,7 +9121,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             if($response_pending_SMSTransaction['status'] == true && !empty($response_pending_SMSTransaction['response'])){
                                 foreach($response_pending_SMSTransaction['response'] as $sms) {
-                                    if (verifyPaymentTolerance($convertedAmount, $sms['amount'], $response_brand['response'][0]['payment_tolerance'])) {
+                                    if (verifyGatewayPaymentTolerance((string)$convertedAmount, (string)$sms['amount'], pp_load_gateway_options($response_gateway['response'][0]), (string)($response_brand['response'][0]['payment_tolerance'] ?? '0'))) {
                                         $matched_sms = $sms;
                                         break;
                                     }
@@ -9609,7 +9136,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             if ($response_sms['status'] == true && !empty($response_sms['response'])) {
                                 foreach ($response_sms['response'] as $sms) {
-                                    if (verifyPaymentTolerance($convertedAmount, $sms['amount'], $response_brand['response'][0]['payment_tolerance'])) {
+                                    if (verifyGatewayPaymentTolerance((string)$convertedAmount, (string)$sms['amount'], pp_load_gateway_options($response_gateway['response'][0]), (string)($response_brand['response'][0]['payment_tolerance'] ?? '0'))) {
                                         $matched_sms = $sms;
                                         break;
                                     }
@@ -9619,27 +9146,35 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     if ($matched_sms) {
-                            // Update SMS to used
-                            $columns = ['status', 'updated_date'];
-                            $values = ['used', getCurrentDatetime('Y-m-d H:i:s')];
-                            $condition = 'id ="'.$matched_sms['id'].'"'; 
-                            updateData($db_prefix.'sms_data', $columns, $values, $condition);
-
-                            // Update Transaction
                             $trxid = $matched_sms['trx_id'];
+                            $holdPending = pp_gateway_should_hold_pending($response_gateway['response'][0], (string)$convertedAmount);
+                            $targetStatus = $holdPending ? 'pending' : 'completed';
                             $columns = ['processing_fee', 'discount_amount', 'local_net_amount', 'local_currency', 'gateway_id', 'sender_key',  'status', 'sender', 'trx_id', 'updated_date'];
-                            $values = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'completed', $mobile_number, $trxid, getCurrentDatetime('Y-m-d H:i:s')];
-                            $condition = 'id ="'.$response_transaction['response'][0]['id'].'"'; 
-                            updateData($db_prefix.'transaction', $columns, $values, $condition);
+                            $values = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], $targetStatus, $mobile_number, $trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                            if (!ppCommitPayment($response_transaction['response'][0], $response_gateway['response'][0],
+                                array_combine($columns, $values), ['initiated', 'pending'], $matched_sms)) {
+                                echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
+                                exit;
+                            }
+                            if ($holdPending) {
+                                if (function_exists('addNotification')) {
+                                    $cleanAmount = floatval($convertedAmount);
+                                    $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
+                                    $identifier = (isset($mobile_number) && $mobile_number !== '--') ? $mobile_number : $trxid;
+                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                }
+                                echo json_encode(['status' => 'pending', 'title' => 'Payment Pending Review', 'message' => 'Your payment has been received and held for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id]);
+                                exit;
+                            }
                             
                             if (function_exists('addNotification')) {
                                 $cleanAmount = floatval($convertedAmount);
                                 $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
                                 $identifier = (isset($mobile_number) && $mobile_number !== '--') ? $mobile_number : $trxid;
-                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success");
+                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
                             }
 
-                            // Trigger Webhook logic
+                            
                             $params = [ ':ref' => $transaction_id, ':status' => 'completed' ];
                             $response_transaction2 = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref AND status = :status ', '* FROM', $params),true);
                             $metadata = json_decode($response_transaction2['response'][0]['metadata'], true) ?: [];
@@ -9665,13 +9200,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 "date" => convertUTCtoUserTZ($response_transaction2['response'][0]['created_date'], ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y h:i A")
                             ];
 
-                            $logFile = __DIR__ . '/../../payment_debug.log';
-                            $time = date('Y-m-d H:i:s');
-                            file_put_contents($logFile, "[$time] [AUTO] Transaction {$response_transaction2['response'][0]['ref']} verified automatically.\n", FILE_APPEND);
-
                             if (isset($ipnData)) {
-                                file_put_contents($logFile, "[$time] [AUTO] Calling sendCustomerEmailReceipt for {$ipnData['email_address']}\n", FILE_APPEND);
-                                sendCustomerEmailReceipt($ipnData, $global_response_brand['response'][0] ?? $response_brand['response'][0] ?? []);
+                                sendCustomerEmailReceipt($ipnData, $response_brand['response'][0] ?? $global_response_brand['response'][0] ?? []);
                             }
 
                             if($response_transaction2['response'][0]['webhook_url'] != "" && $response_transaction2['response'][0]['webhook_url'] != "--"){
@@ -9681,16 +9211,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     'url'     => $response_transaction2['response'][0]['webhook_url'],
                                     'payload' => json_decode($payload, true),
                                 ]];
-                                file_put_contents($logFile, "[$time] [WEBHOOK-AUTO] Dispatching webhook to {$response_transaction2['response'][0]['webhook_url']}\n", FILE_APPEND);
-                                if (isset($ipnData)) {
-                                    sendCustomerEmailReceipt($ipnData, $global_response_brand['response'][0] ?? $response_brand['response'][0] ?? []);
-                                }
                                 $results = sendIPNMulti($jobs);
 
                                 foreach ($jobs as $job) {
-                                    $code = $results[$job['id']] ?? 0;
-                                    $status = ($code === 200) ? 'completed' : 'pending';
-                                    if($status != 'completed'){
+                                    $code = (int)($results[$job['id']] ?? 0);
+                                    $delivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($code) : ($code >= 200 && $code < 300);
+                                    if(!$delivered){
                                         $columns = ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'];
                                         $values = [rand(), $response_brand['response'][0]['brand_id'], $payload, $response_transaction2['response'][0]['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
                                         insertData($db_prefix.'webhook_log', $columns, $values);
@@ -9712,6 +9238,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             if($action == "transaction-verify"){
                     $gateway_id = escape_string($_POST['gateway-id'] ?? '');
                     $transaction_id = trim(escape_string($_POST['transaction-id'] ?? ''));
+                    $pollOnly = ($_POST['poll_only'] ?? '') === '1';
 
                     if($gateway_id == "" || $transaction_id == ""){
                         echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.']);
@@ -9719,6 +9246,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $params = [ ':ref' => $transaction_id ];
 
                         $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref AND (status = "initiated" OR status = "pending") ', '* FROM', $params),true);
+                        if ($pollOnly && empty($response_transaction['status'])) {
+                            $completed = json_decode(getData($db_prefix.'transaction',
+                                'WHERE ref = :ref AND status = "completed" AND gateway_id = :gateway',
+                                '* FROM', $params + [':gateway' => $gateway_id]), true);
+                            if (!empty($completed['status'])) {
+                                echo json_encode(['status' => 'true', 'redirect' => pp_checkout_address($transaction_id)]);
+                                exit;
+                            }
+                        }
                         if($response_transaction['status'] == true){
                             $params = [ ':brand_id' => $response_transaction['response'][0]['brand_id'] ];
 
@@ -9755,16 +9291,26 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     $txnAmount   = money_sanitize($response_transaction['response'][0]['amount']);
                                     $txnCurrency = $response_transaction['response'][0]['currency'];
 
-                                    $gatewayCurrency = $response_gateway['response'][0]['currency'];
+                                    // Server-side Checkout Session Expiry Guard (with 2-min grace for in-flight SMS)
+                                    $verifyBrandId = $response_transaction['response'][0]['brand_id'] ?? '';
+                                    $verifyExpiryMin = intval(get_env('checkout_expiry_time', $verifyBrandId, '15'));
+                                    $verifyCreated = $response_transaction['response'][0]['created_date'] ?? '';
+                                    if ($verifyExpiryMin > 0 && !empty($verifyCreated) && ($response_transaction['response'][0]['status'] ?? '') === 'initiated') {
+                                        try {
+                                            $dtVerify = new DateTime($verifyCreated, new DateTimeZone('UTC'));
+                                            if (time() > ($dtVerify->getTimestamp() + (($verifyExpiryMin + 2) * 60))) {
+                                                echo json_encode(['status' => 'false', 'title' => 'Session Expired', 'message' => 'This checkout session has expired. Please start a new payment.']);
+                                                exit();
+                                            }
+                                        } catch (Exception $e) {}
+                                    }
 
-                                    if ($txnCurrency === $gatewayCurrency) {
-                                        $convertedAmount = $txnAmount;
-                                    } else {
-                                        if (isset($currencyRates[$gatewayCurrency])) {
-                                            $convertedAmount = money_div($txnAmount, $currencyRates[$gatewayCurrency]);
-                                        } else {
-                                            $convertedAmount = "0";
-                                        }
+                                    $gatewayCurrency = $response_gateway['response'][0]['currency'];
+                                    $brandBaseCurrency = $response_brand['response'][0]['currency_code'] ?? 'BDT';
+
+                                    $convertedAmount = pp_convert_currency($txnAmount, $txnCurrency, $gatewayCurrency, $currencyRates, $brandBaseCurrency);
+                                    if ($convertedAmount === false) {
+                                        $convertedAmount = "0";
                                     }
 
                                     $fixed_discount = money_sanitize( $response_gateway['response'][0]['fixed_discount']);
@@ -9816,9 +9362,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         $all_transactions = [];
 
                                         if(isset($gateway_info['gateway_type']) && $gateway_info['gateway_type'] == "automation"){
-                                            $verification_method = $options['verification_method'] ?? 'trxid';
+                                            $verification_method = (!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount';
 
-                                            // ── NUMBER+AMOUNT MODE ──────────────────────────────────────────
+                                            
                                             if ($verification_method === 'number_amount') {
                                                 $mobile_number = trim(escape_string($_POST['mobile_number'] ?? ''));
 
@@ -9851,8 +9397,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     if ($response_sms['status'] == true && !empty($response_sms['response'])) {
                                                         $response_brand_tol = json_decode(getData($db_prefix.'brands', ' WHERE brand_id ="'.$response_transaction['response'][0]['brand_id'].'"'), true);
                                                         $tolerance = $response_brand_tol['response'][0]['payment_tolerance'] ?? 0;
+                                                        $gwOpts = pp_load_gateway_options($response_gateway['response'][0]);
                                                         foreach ($response_sms['response'] as $sms) {
-                                                            if (verifyPaymentTolerance($convertedAmount, $sms['amount'], $tolerance)) {
+                                                            if (verifyGatewayPaymentTolerance((string)$convertedAmount, (string)$sms['amount'], $gwOpts, (string)$tolerance)) {
                                                                 $matched_sms = $sms;
                                                                 break;
                                                             }
@@ -9860,31 +9407,44 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     }
 
                                                     if ($matched_sms) {
-                                                        // Mark SMS as used
-                                                        updateData($db_prefix.'sms_data', ['status','updated_date'], ['used', getCurrentDatetime('Y-m-d H:i:s')], 'id ="'.$matched_sms['id'].'"');
-
-                                                        // Complete transaction
                                                         $matched_trxid = $matched_sms['trx_id'] ?? '--';
+                                                        $holdPending = pp_gateway_should_hold_pending($response_gateway['response'][0], (string)$convertedAmount);
+                                                        $targetStatus = $holdPending ? 'pending' : 'completed';
                                                         $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','sender','trx_id','updated_date'];
-                                                        $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'completed', $mobile_number, $matched_trxid, getCurrentDatetime('Y-m-d H:i:s')];
-                                                        updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$response_transaction['response'][0]['id'].'"');
-                                                        
-                                                        if (function_exists('addNotification')) {
-                                                            $cleanAmount = floatval($convertedAmount);
-                                                            $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
-                                                            $identifier = (isset($mobile_number) && $mobile_number !== '--') ? $mobile_number : $matched_trxid;
-                                                            addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success");
+                                                        $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], $targetStatus, $mobile_number, $matched_trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                                                        if (!ppCommitPayment($response_transaction['response'][0], $response_gateway['response'][0],
+                                                            array_combine($columns, $values), ['initiated', 'pending'], $matched_sms)) {
+                                                            echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
+                                                            exit;
                                                         }
+                                                        if ($holdPending) {
+                                                            if (function_exists('addNotification')) {
+                                                                $cleanAmount = floatval($convertedAmount);
+                                                                $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
+                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $mobile_number, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                            }
+                                                            echo json_encode(['status' => "pending", 'title' => 'Payment Pending Review', 'message' => 'Your payment has been received and held for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $matched_trxid, 'sender' => $mobile_number]);
+                                                        } else {
+                                                            if (function_exists('addNotification')) {
+                                                                $cleanAmount = floatval($convertedAmount);
+                                                                $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
+                                                                $identifier = (isset($mobile_number) && $mobile_number !== '--') ? $mobile_number : $matched_trxid;
+                                                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                            }
 
-                                                        echo json_encode(['status' => "true", 'title' => 'Payment Verified', 'message' => 'Your payment has been successfully verified.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $matched_trxid, 'sender' => $mobile_number]);
+                                                            echo json_encode(['status' => "true", 'title' => 'Payment Verified', 'message' => 'Your payment has been successfully verified.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $matched_trxid, 'sender' => $mobile_number]);
+                                                        }
                                                     } else {
                                                         $txn_id = $response_transaction['response'][0]['id'];
-                                                        if (!isset($_SESSION['verify_attempt_'.$txn_id])) {
-                                                            $_SESSION['verify_attempt_'.$txn_id] = 1;
+                                                        $vAttempts = (int)($_SESSION['verify_attempt_'.$txn_id] ?? 0);
+                                                        if (!pp_gateway_allows_unmatched_pending($response_gateway['response'][0])) {
+                                                            echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'We could not find a matching payment for this Mobile Number. Please check and try again.']);
+                                                        } elseif ($vAttempts < 2) {
+                                                            $_SESSION['verify_attempt_'.$txn_id] = $vAttempts + 1;
                                                             echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'We could not find a matching payment for this Mobile Number. Please check and try again.']);
                                                         } else {
                                                             unset($_SESSION['verify_attempt_'.$txn_id]);
-                                                            // No matching SMS — push to pending
+                                                            
                                                             $posted_trxid = trim(escape_string($_POST['trxid'] ?? ''));
                                                             
                                                             if ($posted_trxid !== '' && $posted_trxid !== '--') {
@@ -9902,26 +9462,26 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$txn_id.'"');
                                                             if (function_exists('addNotification')) {
                                                                 $cleanAmount = floatval($convertedAmount);
-                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $mobile_number, "warning");
+                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $mobile_number, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
                                                             }
                                                             echo json_encode(['status' => "pending", 'title' => 'Payment Submitted', 'message' => 'Your payment is under review. Please wait for confirmation.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id]);
                                                         }                                                    }
                                                 }
 
-                                            // ── TRXID MODE (default) ────────────────────────────────────────
+                                            
                                             } else {
                                                 $trxid = escape_string($_POST['trxid'] ?? '');
 
                                                 if ($trxid === '') {
                                                     echo json_encode(['status' => "false", 'title' => 'Missing Transaction ID', 'message' => 'The Transaction ID field cannot be empty. Please provide a valid Transaction ID.']);
                                                 } else {
-                                                    // Check duplicate
+                                                    
                                                     $params = [':trx_id' => $trxid];
                                                     $dupCheck = json_decode(getData($db_prefix.'transaction', 'WHERE trx_id = :trx_id', '* FROM', $params), true);
                                                     if ($dupCheck['status'] == true) {
                                                         echo json_encode(['status' => "false", 'title' => 'Duplicate Transaction ID', 'message' => 'This Transaction ID already exists. Please provide a different one.']);
                                                     } else {
-                                                        // Match SMS by trxid + amount
+                                                        
                                                         $params = [
                                                             ':sender_key' => $gateway_info['sender_key'],
                                                             ':type'       => $gateway_info['sender_type'],
@@ -9943,8 +9503,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         if ($response_sms['status'] == true && !empty($response_sms['response'])) {
                                                             $response_brand_tol = json_decode(getData($db_prefix.'brands', ' WHERE brand_id ="'.$response_transaction['response'][0]['brand_id'].'"'), true);
                                                             $tolerance = $response_brand_tol['response'][0]['payment_tolerance'] ?? 0;
+                                                            $gwOpts = pp_load_gateway_options($response_gateway['response'][0]);
                                                             foreach ($response_sms['response'] as $sms) {
-                                                                if (verifyPaymentTolerance($convertedAmount, $sms['amount'], $tolerance)) {
+                                                                if (verifyGatewayPaymentTolerance((string)$convertedAmount, (string)$sms['amount'], $gwOpts, (string)$tolerance)) {
                                                                     $matched_sms = $sms;
                                                                     break;
                                                                 }
@@ -9952,23 +9513,34 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         }
 
                                                         if ($matched_sms) {
-                                                            // Mark SMS as used
-                                                            updateData($db_prefix.'sms_data', ['status','updated_date'], ['used', getCurrentDatetime('Y-m-d H:i:s')], 'id ="'.$matched_sms['id'].'"');
-
-                                                            // Complete transaction
                                                             $sender_num = $matched_sms['number'] ?? '--';
+                                                            $holdPending = pp_gateway_should_hold_pending($response_gateway['response'][0], (string)$convertedAmount);
+                                                            $targetStatus = $holdPending ? 'pending' : 'completed';
                                                             $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','sender','trx_id','updated_date'];
-                                                            $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'completed', $sender_num, $trxid, getCurrentDatetime('Y-m-d H:i:s')];
-                                                            updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$response_transaction['response'][0]['id'].'"');
+                                                            $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], $targetStatus, $sender_num, $trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                                                            if (!ppCommitPayment($response_transaction['response'][0], $response_gateway['response'][0],
+                                                                array_combine($columns, $values), ['initiated', 'pending'], $matched_sms)) {
+                                                                echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
+                                                                exit;
+                                                            }
+                                                            if ($holdPending) {
+                                                                if (function_exists('addNotification')) {
+                                                                    $cleanAmount = floatval($convertedAmount);
+                                                                    $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
+                                                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $trxid, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                                }
+                                                                echo json_encode(['status' => "pending", 'title' => 'Payment Pending Review', 'message' => 'Your payment has been received and held for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $trxid, 'sender' => $sender_num]);
+                                                                exit;
+                                                            }
                                                             
                                                             if (function_exists('addNotification')) {
                                                                 $cleanAmount = floatval($convertedAmount);
                                                                 $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
                                                                 $identifier = (isset($sender_num) && $sender_num !== '--') ? $sender_num : $trxid;
-                                                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success");
+                                                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
                                                             }
 
-                                                            // Build IPN Data for Email
+                                                            
                                                             $metadata = json_decode($response_transaction['response'][0]['metadata'], true) ?: [];
                                                             $customer_info = json_decode($response_transaction['response'][0]['customer_info'], true) ?: [];
                                                             $response_brand_ipn = json_decode(getData($db_prefix.'brands',' WHERE brand_id ="'.$response_transaction['response'][0]['brand_id'].'"'),true);
@@ -9995,13 +9567,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 "date" => convertUTCtoUserTZ(getCurrentDatetime('Y-m-d H:i:s'), ($response_brand_ipn['response'][0]['timezone'] === '--' || $response_brand_ipn['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand_ipn['response'][0]['timezone'], "M d, Y h:i A")
                                                             ];
 
-                                                            $logFile = __DIR__ . '/../../payment_debug.log';
-                                                            $time = date('Y-m-d H:i:s');
-                                                            file_put_contents($logFile, "[$time] [IPN-MANUAL] Transaction {$response_transaction['response'][0]['ref']} verified manually/ipn.\n", FILE_APPEND);
-
                                                             if (function_exists('sendCustomerEmailReceipt')) {
-                                                                file_put_contents($logFile, "[$time] [IPN-MANUAL] Calling sendCustomerEmailReceipt for {$ipnData['email_address']}\n", FILE_APPEND);
-                                                                sendCustomerEmailReceipt($ipnData, $global_response_brand['response'][0] ?? $response_brand_ipn['response'][0] ?? []);
+                                                                sendCustomerEmailReceipt($ipnData, $response_brand_ipn['response'][0] ?? $global_response_brand['response'][0] ?? []);
                                                             }
 
                                                             if($response_transaction['response'][0]['webhook_url'] != "" && $response_transaction['response'][0]['webhook_url'] != "--"){
@@ -10011,11 +9578,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                     'url'     => $response_transaction['response'][0]['webhook_url'],
                                                                     'payload' => json_decode($payload, true),
                                                                 ]];
-                                                                file_put_contents($logFile, "[$time] [WEBHOOK-MANUAL] Dispatching webhook to {$response_transaction['response'][0]['webhook_url']}\n", FILE_APPEND);
                                                                 $results = sendIPNMulti($jobs);
                                                                 foreach ($jobs as $job) {
-                                                                    $code = $results[$job['id']] ?? 0;
-                                                                    if($code !== 200){
+                                                                    $code = (int)($results[$job['id']] ?? 0);
+                                                                    $delivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($code) : ($code >= 200 && $code < 300);
+                                                                    if(!$delivered){
                                                                         $columns = ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'];
                                                                         $values = [rand(), $response_transaction['response'][0]['brand_id'], $payload, $response_transaction['response'][0]['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
                                                                         insertData($db_prefix.'webhook_log', $columns, $values);
@@ -10026,18 +9593,21 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             echo json_encode(['status' => "true", 'title' => 'Transaction Verified', 'message' => 'The Transaction ID has been successfully verified.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $trxid, 'sender' => $sender_num]);
                                                         } else {
                                                             $txn_id = $response_transaction['response'][0]['id'];
-                                                            if (!isset($_SESSION['verify_attempt_'.$txn_id])) {
-                                                                $_SESSION['verify_attempt_'.$txn_id] = 1;
+                                                            $vAttempts = (int)($_SESSION['verify_attempt_'.$txn_id] ?? 0);
+                                                            if (!pp_gateway_allows_unmatched_pending($response_gateway['response'][0])) {
+                                                                echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'We could not find a matching payment for this Transaction ID. Please check and try again.']);
+                                                            } elseif ($vAttempts < 2) {
+                                                                $_SESSION['verify_attempt_'.$txn_id] = $vAttempts + 1;
                                                                 echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'We could not find a matching payment for this Transaction ID. Please check and try again.']);
                                                             } else {
                                                                 unset($_SESSION['verify_attempt_'.$txn_id]);
-                                                                // No matching SMS — push to pending
+                                                                
                                                                 $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','trx_id','updated_date'];
                                                                 $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $trxid, getCurrentDatetime('Y-m-d H:i:s')];
                                                                 updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$txn_id.'"');
                                                                 if (function_exists('addNotification')) {
                                                                     $cleanAmount = floatval($convertedAmount);
-                                                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $trxid, "warning");
+                                                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $trxid, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
                                                                 }
                                                                 echo json_encode(['status' => "pending", 'title' => 'Transaction Submitted', 'message' => 'Your Transaction ID has been submitted for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id]);
                                                             }                                                        }
@@ -10047,11 +9617,237 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         }
                                         if(isset($gateway_info['gateway_type']) && $gateway_info['gateway_type'] == "manual"){
                                             if(isset($gateway_info['verify_by']) && $gateway_info['verify_by'] == "trxid"){
-                                                $trxid = escape_string($_POST['trxid'] ?? '');
+                                                $trxid = trim(escape_string($_POST['trxid'] ?? ''));
+                                                $isBanglaQrAuto = (($gateway_info['sender_key'] ?? '') === 'banglaqr' && (($options['verification_mode'] ?? 'manual') === 'auto'));
+                                                $isAutoBank = $isBanglaQrAuto || (($gateway_info['tab'] ?? '') === 'bank' && !empty($gateway_info['sender_key']) && (($options['verification_mode'] ?? 'manual') === 'auto'));
 
-                                                if($trxid == ""){
+                                                if ($isAutoBank) {
+                                                    if (!$isBanglaQrAuto) {
+                                                        try {
+                                                            pp_register_bank_auto_checkout($transaction_id, $response_gateway['response'][0],
+                                                                $convertedAmount, $totalProcessingFee, $totalDiscount);
+                                                            if (pp_retry_bank_checkout_sms($response_transaction['response'][0], $gateway_info['sender_key'],
+                                                                (string) ($options['account_number'] ?? ''), money_round($convertedAmount, 2),
+                                                                $response_brand['response'][0]['payment_tolerance'] ?? 0)) {
+                                                                $bankRedirectUrl = pp_checkout_address($transaction_id);
+                                                                $bankReturnUrl = trim((string)($response_transaction['response'][0]['return_url'] ?? ''));
+                                                                if (in_array(($response_transaction['response'][0]['source'] ?? ''), ['api', 'payment-link'], true)
+                                                                    && $bankReturnUrl !== '' && $bankReturnUrl !== '--'
+                                                                    && preg_match('#^https?://#i', $bankReturnUrl)) {
+                                                                    $bankRedirectUrl = $bankReturnUrl;
+                                                                }
+                                                                echo json_encode(['status' => 'true', 'title' => 'Payment Received',
+                                                                    'redirect' => $bankRedirectUrl]);
+                                                                exit;
+                                                            }
+                                                        } catch (Throwable $error) {
+                                                            error_log('Bank checkout SMS verification could not be completed.');
+                                                        }
+                                                        if ($pollOnly) {
+                                                            echo json_encode(['status' => 'waiting']);
+                                                            exit;
+                                                        }
+                                                    }
+                                                    if ($trxid !== '') {
+                                                        $dupBank = json_decode(getData($db_prefix.'transaction', 'WHERE trx_id = :trx_id', '* FROM', [':trx_id' => $trxid]), true);
+                                                        if (!empty($dupBank['status'])) {
+                                                            echo json_encode(['status' => "false", 'title' => 'Duplicate Transaction ID', 'message' => 'This Transaction ID is already exits. Please provide a different one.']);
+                                                            exit();
+                                                        }
+                                                    }
+
+                                                    $brandId = $response_transaction['response'][0]['brand_id'];
+                                                    $txnDbId = $response_transaction['response'][0]['id'];
+                                                    $sms_validity = (int)get_env('sms_data_validity', $brandId, '1');
+                                                    $valCond = '';
+                                                    if ($isBanglaQrAuto) {
+                                                        $bqrProvider = trim((string)($options['settlement_provider'] ?? 'any'));
+                                                        if ($bqrProvider === 'ebl_bank') $bqrProvider = 'eastern_bank';
+                                                        $smsParams = [':status' => 'approved'];
+                                                        $providerCond = '';
+                                                        if ($bqrProvider !== '' && $bqrProvider !== 'any' && $bqrProvider !== '--') {
+                                                            $providerCond = ' AND sender_key = :sender_key';
+                                                            $smsParams[':sender_key'] = $bqrProvider;
+                                                        }
+                                                        if ($sms_validity > 0) {
+                                                            $valCond = ' AND created_date >= :validity_time';
+                                                            $smsParams[':validity_time'] = date('Y-m-d H:i:s', strtotime("-{$sms_validity} hours"));
+                                                        }
+                                                        $response_sms = json_decode(getData($db_prefix.'sms_data', 'WHERE status = :status'.$providerCond.$valCond.' ORDER BY id DESC', '* FROM', $smsParams), true);
+                                                    } else {
+                                                        $response_sms = [];
+                                                    }
+                                                    $response_brand_tol = json_decode(getData($db_prefix.'brands', ' WHERE brand_id ="'.$brandId.'"'), true);
+                                                    $tolerance = $response_brand_tol['response'][0]['payment_tolerance'] ?? 0;
+
+                                                    $matched_sms = null;
+                                                    if (!empty($response_sms['status']) && !empty($response_sms['response'])) {
+                                                        $configuredAcct = trim((string)($options['account_number'] ?? ''));
+                                                        if ($configuredAcct === '--') $configuredAcct = '';
+                                                        foreach ($response_sms['response'] as $smsRow) {
+                                                            if (!verifyPaymentTolerance($convertedAmount, $smsRow['amount'], $tolerance)) continue;
+                                                            if ($isBanglaQrAuto) {
+                                                                if ($trxid !== '' && strcasecmp((string)($smsRow['trx_id'] ?? ''), $trxid) === 0) {
+                                                                    $matched_sms = $smsRow;
+                                                                    break;
+                                                                }
+                                                                if ($configuredAcct !== '' && ($smsRow['type'] ?? '') === 'Bank' && !pp_match_masked_account($configuredAcct, (string)($smsRow['number'] ?? ''))) {
+                                                                    continue;
+                                                                }
+                                                                $matched_sms = $smsRow;
+                                                                break;
+                                                            } else {
+                                                                if (pp_match_masked_account($configuredAcct, (string)($smsRow['number'] ?? ''))) {
+                                                                    $matched_sms = $smsRow;
+                                                                    break;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    
+                                                    $hasConflict = false;
+                                                    if ($matched_sms) {
+                                                        $confParams = [':gid' => $gateway_id, ':bid' => $brandId, ':status' => 'pending'];
+                                                        $confValCond = '';
+                                                        if ($sms_validity > 0) {
+                                                            $confValCond = ' AND updated_date >= :vt';
+                                                            $confParams[':vt'] = date('Y-m-d H:i:s', strtotime("-{$sms_validity} hours"));
+                                                        }
+                                                        $confRes = json_decode(getData($db_prefix.'transaction', 'WHERE gateway_id = :gid AND brand_id = :bid AND status = :status'.$confValCond, '* FROM', $confParams), true);
+                                                        if (!empty($confRes['status']) && !empty($confRes['response'])) {
+                                                            foreach ($confRes['response'] as $otherTxn) {
+                                                                if ((string)$otherTxn['id'] === (string)$txnDbId) continue;
+                                                                $otherAmt = (float)($otherTxn['local_net_amount'] ?? 0);
+                                                                if (verifyPaymentTolerance($otherAmt, $convertedAmount, $tolerance)) {
+                                                                    $hasConflict = true;
+                                                                    break;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    if ($matched_sms && !$hasConflict) {
+                                                        $finalTrxId = $trxid !== '' ? $trxid : ($matched_sms['trx_id'] ?? '--');
+                                                        $matchedAcct = $matched_sms['number'] ?? '--';
+                                                        $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','sender','trx_id','updated_date'];
+                                                        $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'completed', $matchedAcct, $finalTrxId, getCurrentDatetime('Y-m-d H:i:s')];
+                                                        if (!ppCommitPayment($response_transaction['response'][0], $response_gateway['response'][0],
+                                                            array_combine($columns, $values), ['initiated', 'pending'], $matched_sms, [$matched_sms['trx_id']])) {
+                                                            echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
+                                                            exit;
+                                                        }
+
+                                                        // Sync invoice status, email receipt, and webhook for Bangla QR / Bank Auto-Verify
+                                                        $txnRefreshed = $response_transaction['response'][0];
+                                                        $txnRefreshed['status'] = 'completed';
+                                                        $txnRefreshed['gateway_id'] = $gateway_id;
+                                                        $txnRefreshed['sender'] = $matchedAcct;
+                                                        $txnRefreshed['trx_id'] = $finalTrxId;
+                                                        if (($txnRefreshed['source'] ?? '') === 'invoice' && function_exists('ppSyncInvoicePayment')) {
+                                                            ppSyncInvoicePayment($txnRefreshed);
+                                                        }
+
+                                                        $bqrMeta = json_decode($txnRefreshed['metadata'] ?? '', true) ?: [];
+                                                        $bqrCust = json_decode($txnRefreshed['customer_info'] ?? '', true) ?: [];
+                                                        $bqrBrandRes = json_decode(getData($db_prefix.'brands', ' WHERE brand_id ="'.$brandId.'"'), true);
+                                                        $bqrBrand = $bqrBrandRes['response'][0] ?? [];
+                                                        $bqrNet = money_sub(money_add($txnRefreshed['amount'], $totalProcessingFee), $totalDiscount);
+                                                        $bqrTz = (($bqrBrand['timezone'] ?? '--') === '--' || ($bqrBrand['timezone'] ?? '') === '') ? 'Asia/Dhaka' : $bqrBrand['timezone'];
+                                                        $bqrIpnData = [
+                                                            "pp_id"            => $txnRefreshed['ref'],
+                                                            "full_name"        => $bqrCust['name'] ?? 'N/A',
+                                                            "email_address"    => $bqrCust['email'] ?? 'N/A',
+                                                            "mobile_number"    => $bqrCust['mobile'] ?? 'N/A',
+                                                            "gateway"          => $response_gateway['response'][0]['display'] ?? ($response_gateway['response'][0]['name'] ?? ''),
+                                                            "amount"           => money_round($txnRefreshed['amount']),
+                                                            "fee"              => money_round($totalProcessingFee),
+                                                            "discount_amount"  => money_round($totalDiscount),
+                                                            "total"            => money_round($bqrNet),
+                                                            "local_net_amount" => money_round($convertedAmount),
+                                                            "currency"         => $txnRefreshed['currency'],
+                                                            "local_currency"   => $response_gateway['response'][0]['currency'],
+                                                            "metadata"         => $bqrMeta,
+                                                            "sender"           => $matchedAcct,
+                                                            "transaction_id"   => $finalTrxId,
+                                                            "status"           => 'completed',
+                                                            "date"             => convertUTCtoUserTZ(getCurrentDatetime('Y-m-d H:i:s'), $bqrTz, "M d, Y h:i A")
+                                                        ];
+                                                        if (function_exists('sendCustomerEmailReceipt')) {
+                                                            sendCustomerEmailReceipt($bqrIpnData, $bqrBrand);
+                                                        }
+                                                        if (($txnRefreshed['webhook_url'] ?? '') !== '' && ($txnRefreshed['webhook_url'] ?? '') !== '--' && ($txnRefreshed['source'] ?? '') !== 'invoice') {
+                                                            $bqrPayload = json_encode($bqrIpnData, JSON_UNESCAPED_UNICODE);
+                                                            $bqrJobs = [[
+                                                                'id'      => rand(),
+                                                                'url'     => $txnRefreshed['webhook_url'],
+                                                                'payload' => json_decode($bqrPayload, true),
+                                                            ]];
+                                                            $bqrResults = sendIPNMulti($bqrJobs);
+                                                            foreach ($bqrJobs as $bqrJob) {
+                                                                $bqrCode = (int)($bqrResults[$bqrJob['id']] ?? 0);
+                                                                $bqrDelivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($bqrCode) : ($bqrCode >= 200 && $bqrCode < 300);
+                                                                if (!$bqrDelivered) {
+                                                                    insertData($db_prefix.'webhook_log', ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'], [rand(), $brandId, $bqrPayload, $txnRefreshed['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')]);
+                                                                }
+                                                            }
+                                                        }
+
+                                                        if (function_exists('addNotification')) {
+                                                            $cleanAmount = floatval($convertedAmount);
+                                                            $methodName = $response_gateway['response'][0]['name'] ?? ($gateway_info['title'] ?? 'Bank');
+                                                            addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $matchedAcct, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                        }
+
+                                                        $bqrRedirectUrl = $site_url.$path_payment.'/'.$transaction_id;
+                                                        $bqrReturnUrl = trim((string)($txnRefreshed['return_url'] ?? ''));
+                                                        if (in_array(($txnRefreshed['source'] ?? ''), ['api', 'payment-link'], true)
+                                                            && $bqrReturnUrl !== '' && $bqrReturnUrl !== '--'
+                                                            && preg_match('#^https?://#i', $bqrReturnUrl)) {
+                                                            $bqrRedirectUrl = $bqrReturnUrl;
+                                                        }
+                                                        echo json_encode(['status' => "true", 'title' => 'Payment Received', 'message' => $isBanglaQrAuto ? 'Your BanglaQR payment has been automatically verified.' : 'Your bank payment has been automatically verified.', 'redirect' => $bqrRedirectUrl, 'trxid' => $finalTrxId, 'sender' => $matchedAcct]);
+                                                    } else {
+                                                        if (isset($_POST['poll_only']) && $_POST['poll_only'] === '1') {
+                                                            echo json_encode(['status' => 'waiting']);
+                                                            exit();
+                                                        }
+                                                        $hasSlipFile = isset($_FILES['slip']) && !empty($_FILES['slip']['name']) && ($_FILES['slip']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
+                                                        if (!$hasSlipFile) {
+                                                            echo json_encode(['status' => "false", 'title' => 'Payment Slip Required', 'message' => $isBanglaQrAuto ? 'Please upload your payment confirmation screenshot or PDF receipt.' : 'Please upload your Payment Slip / Screenshot to submit for manual review.']);
+                                                            exit();
+                                                        }
+                                                        $max_file_size = 5 * 1024 * 1024;
+                                                        $slipUpload = json_decode(uploadImage($_FILES['slip'] ?? null, $max_file_size), true);
+                                                        if (empty($slipUpload['status']) || empty($slipUpload['file'])) {
+                                                            echo json_encode(['status' => "false", 'title' => 'Invalid Payment Slip', 'message' => $slipUpload['message'] ?? 'Could not upload your payment slip. Please upload a valid image (JPG, PNG, WEBP).']);
+                                                            exit();
+                                                        }
+                                                        $trx_slip_url = $site_url . 'pp-media/storage/' . $slipUpload['file'];
+                                                        $reqPrefix = $isBanglaQrAuto ? 'BQR-REQ-' : 'BNK-REQ-';
+                                                        $pendingTrxId = $trxid !== '' ? $trxid : ($reqPrefix . strtoupper(substr(md5($transaction_id . microtime(true)), 0, 8)));
+                                                        $columns = ['processing_fee', 'discount_amount', 'local_net_amount', 'local_currency', 'gateway_id', 'sender_key', 'status', 'trx_id', 'trx_slip', 'updated_date'];
+                                                        $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $pendingTrxId, $trx_slip_url, getCurrentDatetime('Y-m-d H:i:s')];
+                                                        updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$txnDbId.'"');
+
+                                                        if (function_exists('addNotification')) {
+                                                            $methodName = $response_gateway['response'][0]['name'] ?? ($gateway_info['title'] ?? ($isBanglaQrAuto ? 'BanglaQR' : 'Bank'));
+                                                            $cleanAmount = floatval($convertedAmount);
+                                                            $noteSuffix = $hasConflict ? ' (Multiple identical pending orders)' : '';
+                                                            addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | $methodName | $pendingTrxId$noteSuffix", "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                        }
+
+                                                        echo json_encode(['status' => "pending", 'title' => 'Payment Submitted', 'message' => $isBanglaQrAuto ? 'Your BanglaQR payment has been submitted and will be verified shortly.' : 'Your bank payment has been submitted and will be verified shortly.', 'trxid' => $pendingTrxId]);
+                                                    }
+                                                } elseif((($gateway_info['sender_key'] ?? '') === 'banglaqr' || ($gateway_info['tab'] ?? '') === 'bank') && (empty($_FILES['slip']['name']) || ($_FILES['slip']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK)){
+                                                    echo json_encode(['status' => "false", 'title' => 'Payment Slip Required', 'message' => 'Please upload your Payment Slip / Screenshot before submitting.']);
+                                                } elseif($trxid == "" && ($gateway_info['sender_key'] ?? '') !== 'banglaqr' && ($gateway_info['tab'] ?? '') !== 'bank'){
                                                     echo json_encode(['status' => "false", 'title' => 'Missing Transaction ID', 'message' => 'The Transaction ID field cannot be empty. Please provide a valid Transaction ID.']);
                                                 }else{
+                                                    if ($trxid === '' && (($gateway_info['sender_key'] ?? '') === 'banglaqr' || ($gateway_info['tab'] ?? '') === 'bank')) {
+                                                        $prefix = (($gateway_info['sender_key'] ?? '') === 'banglaqr') ? 'BQR-REQ-' : 'BNK-REQ-';
+                                                        $trxid = $prefix . strtoupper(substr(md5($transaction_id . microtime(true)), 0, 8));
+                                                    }
                                                     $params = [ ':trx_id' => $trxid ];
 
                                                     $response_Checktransaction = json_decode(getData($db_prefix.'transaction','WHERE trx_id = :trx_id', '* FROM', $params),true);
@@ -10060,8 +9856,23 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     }else{
                                                         $response_brand = json_decode(getData($db_prefix.'brands',' WHERE brand_id ="'.$response_transaction['response'][0]['brand_id'].'"'),true);
                                                         if($response_brand['status'] == true){
+                                                            $trx_slip_url = null;
+                                                            $hasManualSlip = isset($_FILES['slip']) && !empty($_FILES['slip']['name']) && ($_FILES['slip']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
+                                                            if ($hasManualSlip) {
+                                                                $max_file_size = 5 * 1024 * 1024;
+                                                                $slipUpload = json_decode(uploadImage($_FILES['slip'] ?? null, $max_file_size), true);
+                                                                if (empty($slipUpload['status']) || empty($slipUpload['file'])) {
+                                                                    echo json_encode(['status' => "false", 'title' => 'Invalid Payment Slip', 'message' => $slipUpload['message'] ?? 'Could not upload your payment slip. Please upload a valid image (JPG, PNG, WEBP).']);
+                                                                    exit();
+                                                                }
+                                                                $trx_slip_url = $site_url . 'pp-media/storage/' . $slipUpload['file'];
+                                                            }
                                                             $columns = ['processing_fee', 'discount_amount', 'local_net_amount', 'local_currency', 'gateway_id', 'status', 'trx_id', 'updated_date'];
                                                             $values = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, 'pending', $trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                                                            if ($trx_slip_url !== null) {
+                                                                $columns[] = 'trx_slip';
+                                                                $values[] = $trx_slip_url;
+                                                            }
                                                             $condition = 'id ="'.$response_transaction['response'][0]['id'].'"'; 
 
                                                             updateData($db_prefix.'transaction', $columns, $values, $condition);
@@ -10069,7 +9880,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             if (function_exists('addNotification')) {
                                                                 $methodName = $gateway_info['name'] ?? 'Manual';
                                                                 $cleanAmount = floatval($convertedAmount);
-                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | $methodName | $trxid", "warning");
+                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | $methodName | $trxid", "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
                                                             }
 
                                                             $params = [ ':ref' => $transaction_id, ':status' => 'pending' ];
@@ -10097,7 +9908,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 "local_net_amount" => money_round($response_transaction['response'][0]['local_net_amount']),
                                                                 "currency" => $response_transaction['response'][0]['currency'],
                                                                 "local_currency" => $response_transaction['response'][0]['local_currency'],
-                                                                "metadata" => $metadata, // ← AS-IS
+                                                                "metadata" => $metadata, 
                                                                 "sender" => '--',
                                                                 "transaction_id" => $response_transaction['response'][0]['trx_id'],
                                                                 "status" => $response_transaction['response'][0]['status'],
@@ -10158,7 +9969,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 "local_net_amount" => money_round($response_transaction['response'][0]['local_net_amount']),
                                                                 "currency" => $response_transaction['response'][0]['currency'],
                                                                 "local_currency" => $response_transaction['response'][0]['local_currency'],
-                                                                "metadata" => $metadata, // ← AS-IS
+                                                                "metadata" => $metadata, 
                                                                 "sender" => '--',
                                                                 "transaction_id" => '--',
                                                                 "status" => $response_transaction['response'][0]['status'],
@@ -10196,8 +10007,148 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
     }
     }
 
+    $ppIsIosShortcutRequest = false;
+    if (($_GET['action-companion'] ?? '') === 'ios-shortcut-sms' || ($_POST['action-companion'] ?? '') === 'ios-shortcut-sms') {
+        $ppIsIosShortcutRequest = true;
+        header('Content-Type: application/json; charset=UTF-8');
+        $rawIos = file_get_contents('php://input');
+        $iosJson = is_string($rawIos) && $rawIos !== '' ? json_decode($rawIos, true) : null;
+        if (is_array($iosJson)) {
+            foreach (['token', 'secret', 'sender', 'message', 'simSlot', 'sim_slot'] as $k) {
+                if (isset($iosJson[$k]) && !isset($_POST[$k])) {
+                    $_POST[$k] = is_scalar($iosJson[$k]) ? (string)$iosJson[$k] : '';
+                }
+            }
+        }
+        if (empty($_POST['token'])) {
+            $_POST['token'] = trim((string)($_GET['secret'] ?? ($_POST['secret'] ?? '')));
+        }
+        $iosSender = trim((string)($_POST['sender'] ?? ''));
+        $iosMsg = trim(str_replace(["\r\n", "\r"], "\n", (string)($_POST['message'] ?? '')));
+        $iosSim = trim((string)($_POST['simSlot'] ?? ($_POST['sim_slot'] ?? 'sim1')));
+        if ($iosSender === '' || senderWhitelist($iosSender) === false) {
+            if (preg_match('/\bbKash\b/i', $iosMsg)) $iosSender = 'bKash';
+            elseif (preg_match('/\bNagad\b/i', $iosMsg)) $iosSender = 'NAGAD';
+            elseif (preg_match('/\bRocket\b|\bDBBL\b/i', $iosMsg)) $iosSender = '16216';
+            elseif (preg_match('/\bUpay\b/i', $iosMsg)) $iosSender = 'Upay';
+            elseif (preg_match('/\bPathao\b|received\s+payment\s+BDT/i', $iosMsg)) $iosSender = 'PathaoPay';
+            elseif (preg_match('/(?:Tk\.?|BDT)\s*[\d,.]+\s+(?:Deposit|Credited).*A\/?C[:#]?/is', $iosMsg)) $iosSender = 'CITY BANK';
+            elseif (preg_match('/credited\s+to\s+(?:your\s+)?A\/?C[#:\s]/i', $iosMsg)) $iosSender = 'BRACBANK';
+            elseif (preg_match('/\bDhaka\s*Bank\b/i', $iosMsg)) $iosSender = 'DHAKA BANK';
+            elseif (preg_match('/\bBank\s*Asia\b/i', $iosMsg)) $iosSender = 'BANK ASIA';
+            elseif (preg_match('/\bAB\s*Bank\b/i', $iosMsg)) $iosSender = 'AB BANK';
+            elseif (preg_match('/\bEastern\s*Bank\b|\bEBL\b/i', $iosMsg)) $iosSender = 'EBL';
+            elseif (preg_match('/\bUCB\b|\bUnited\s*Commercial\s*Bank\b/i', $iosMsg)) $iosSender = 'UCB';
+            elseif (preg_match('/\bCellfin\b|\bIBBL\b|\bIslami\s*Bank\b/i', $iosMsg)) $iosSender = 'IBBL';
+            elseif (preg_match('/\bTap\b/i', $iosMsg)) $iosSender = 'Tap';
+        }
+        $_POST['action-companion'] = 'sms-transmit-bulk';
+        $_POST['sms_list'] = json_encode([[
+            'id'        => 'ios-' . bin2hex(random_bytes(6)),
+            'sender'    => $iosSender,
+            'message'   => $iosMsg,
+            'simSlot'   => $iosSim !== '' ? $iosSim : 'sim1',
+            'timestamp' => (string)(time() * 1000)
+        ]], JSON_UNESCAPED_UNICODE);
+    }
+
     if(isset($_POST['action-companion'])){
-        $action = escape_string($_POST['action-companion'] ?? '');
+        $rawAction = $_POST['action-companion'] ?? '';
+        $action = is_string($rawAction) ? $rawAction : '';
+        $paymentPushActions = ['payment-push-settings', 'payment-push-enable', 'payment-push-disable',
+            'payment-push-summary', 'payment-push-detail'];
+        if (in_array($action, ['pending-payment-count', 'pending-payments', 'pending-payment-decision',
+            'payment-summary', 'payment-detail', ...$paymentPushActions], true)) {
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: no-store');
+            $respond = static function (array $result): void {
+                echo json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE);
+            };
+            if (!empty($pp_demo_mode) || !str_starts_with($site_url, 'https://')) {
+                $respond(['status' => 'false', 'message' => 'Payment review requires a secure portal connection.']);
+                exit;
+            }
+            try {
+                $db = connectDatabase();
+                $selector = ppDeviceTokenSelector($db, $db_prefix, $_POST['token'] ?? null);
+                $context = $selector === '' ? ['code' => 'PAIR_REQUIRED'] : ppCompanionReviewContext($db, $db_prefix, $selector);
+                if (isset($context['code'])) {
+                    $respond(['status' => 'false', 'code' => $context['code'],
+                        'message' => $context['code'] === 'PAIR_REQUIRED'
+                            ? 'Scan a fresh device QR code from the website to enable payment review.'
+                            : 'This device no longer has access to this brand’s transactions.']);
+                    exit;
+                }
+                if (in_array($action, $paymentPushActions, true)) {
+                    require_once __DIR__ . '/pp-payment-push-api.php';
+                    $respond(ppPaymentPushApi($db, $db_prefix, $context, $action, $_POST));
+                    exit;
+                }
+                if ($action === 'payment-summary') {
+                    $respond(ppCompanionPaymentSummary($db, $db_prefix, $context));
+                    exit;
+                }
+                if ($action === 'payment-detail') {
+                    $ref = $_POST['ref'] ?? null;
+                    $respond(ppCompanionPaymentDetail($db, $db_prefix, $context, is_string($ref) ? $ref : ''));
+                    exit;
+                }
+                if ($action !== 'pending-payment-decision') {
+                    $page = filter_var($_POST['page'] ?? '1', FILTER_VALIDATE_INT) ?: 1;
+                    $filter = $_POST['filter'] ?? null;
+                    $search = $_POST['search'] ?? '';
+                    $respond(ppCompanionPendingPayments($db, $db_prefix, $context, $page, $action === 'pending-payment-count',
+                        is_string($filter) ? $filter : 'pending', is_string($search) ? $search : '', $filter === null));
+                    exit;
+                }
+
+                if (!ppDeviceCanReviewPayments((string) ($context['device']['device_id'] ?? ''))) {
+                    $respond(['status' => 'false', 'message' => 'This device is not allowed to approve or reject pending payments.']);
+                    exit;
+                }
+
+                $bulkAction = $_POST['decision'] ?? null;
+                $ref = $_POST['ref'] ?? null;
+                if (!in_array($bulkAction, ['approved', 'canceled'], true)
+                    || !is_string($ref) || !preg_match('/\A[A-Za-z0-9_-]{1,30}\z/', $ref)) {
+                    $respond(['status' => 'false', 'message' => 'The payment reference or decision is invalid.']);
+                    exit;
+                }
+                $bulkUser = $context['user'];
+                $bulkBrand = $context['brand'];
+                $bulkPermissions = $context['permissions'];
+                $bulkAuthenticated = true;
+                $bulkSelected = [$ref];
+                $bulkReviewBrand = (string) $bulkBrand['brand_id'];
+                $bulkCsrf = '';
+                $ppAdminAuditWriteState = ['changed' => 0, 'failed' => false];
+                $bulkRespond = static function (array $result) use ($bulkUser, $bulkBrand, $bulkAction, $ref, $context, $respond): void {
+                    global $ppAdminAuditWriteState;
+                    if (!empty($ppAdminAuditWriteState['changed'])) {
+                        ppRecordAdminAudit($bulkUser, $bulkBrand, 'transaction-bulk-action',
+                            $result['status'] === 'true' ? 'completed' : 'partial',
+                            "$bulkAction $ref via device " . $context['device']['device_id']);
+                    }
+                    unset($result['csrf_token']);
+                    $respond($result);
+                };
+                require __DIR__ . '/pp-transaction-bulk-action.php';
+            } catch (Throwable $error) {
+                error_log('Companion payment review failed: ' . get_class($error));
+                $respond(['status' => 'false', 'message' => 'Could not confirm the request. Refresh payments to check the latest status.']);
+            }
+            exit;
+        }
+        if ($action !== 'login') {
+            $token = $_POST['token'] ?? '';
+            try {
+                $_POST['token'] = is_string($token) && preg_match('/\A[0-9]{10}\z/', $token)
+                    ? $token : ppDeviceTokenSelector(connectDatabase(), $db_prefix, $token);
+            } catch (Throwable $error) {
+                $_POST['token'] = '';
+                error_log('Companion token verification unavailable.');
+            }
+        }
 
         if($action == ""){
             echo json_encode(['status' => "false", 'title' => 'Oops! Something went wrong', 'message' => 'Your request could not be processed. Please try again.']);
@@ -10206,53 +10157,67 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 if (!empty($pp_demo_mode)) {
                     echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.']);
                 }else{
-                    $onetimepassword = escape_string($_POST['onetimepassword'] ?? '');
-                    $name = escape_string($_POST['name'] ?? '');
-                    $model = escape_string($_POST['model'] ?? '');
-                    $android_level = escape_string($_POST['android_level'] ?? '');
-                    $app_version = escape_string($_POST['app_version'] ?? '');
+                    header('Content-Type: application/json; charset=UTF-8');
+                    header('Cache-Control: no-store');
+                    $otp = $_POST['onetimepassword'] ?? null;
+                    if (!is_string($otp) || !preg_match('/\A[0-9]{10}\z/', $otp)) {
+                        echo json_encode(['status' => 'false', 'title' => 'Incomplete Information', 'message' => 'Enter a valid pairing code.']);
+                        exit;
+                    }
+                    try {
+                        if (!ppAuthThrottle('companion-pair-ip', (string) ($_SERVER['REMOTE_ADDR'] ?? ''), 100, 600)) {
+                            echo json_encode(['status' => 'false', 'message' => 'Too many pairing attempts. Try again shortly.']);
+                            exit;
+                        }
+                        $details = [];
+                        foreach (['name', 'model', 'android_level', 'app_version'] as $field) {
+                            $input = $_POST[$field] ?? '';
+                            $details[$field] = is_string($input) ? substr($input, 0, 150) : '';
+                        }
+                        [$token, $device] = ppRedeemCompanionPairing(connectDatabase(), $db_prefix, $otp, $details);
+                    } catch (Throwable $error) {
+                        echo json_encode(['status' => 'false', 'message' => 'Use a fresh pairing code and try again.']);
+                        exit;
+                    }
+                    try {
+                        ppSaveDeviceInfo(array_merge($device, $details), $_POST['device_info'] ?? null);
+                        if (function_exists('addNotification')) {
+                            addNotification('New Device Added', 'A companion device connected successfully.', 'success');
+                        }
+                    } catch (Throwable $error) {
+                        error_log('Companion device paired, but metadata or notification could not be saved.');
+                    }
+                    echo json_encode(['status' => 'true', 'token' => $token]);
+                }
+            }
 
-                    if($onetimepassword == ""){
-                        echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.']);
+            if($action == "heartbeat"){
+                if (!empty($pp_demo_mode)) {
+                    echo json_encode(['status' => false, 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.']);
+                }else{
+                    $token = escape_string($_POST['token'] ?? '');
+                    if($token == ""){
+                        echo json_encode(['status' => false, 'title' => 'Authentication Failed', 'code' => 'invalid_token', 'message' => 'Missing device token.']);
                     }else{
-                        $params = [ ':otp' => $onetimepassword ];
-
-                        $response = json_decode(getData($db_prefix.'device','WHERE otp = :otp', '* FROM', $params),true);
+                        $params = [ ':otp' => $token, ':status' => 'used' ];
+                        $response = json_decode(getData($db_prefix.'device','WHERE otp = :otp AND status = :status', 'id, device_id FROM', $params),true);
                         if($response['status'] == true){
-                            if (!empty($model)) {
-                                $d_id = $response['response'][0]['d_id'];
-                                $existingNameCheck = json_decode(getData($db_prefix . 'device', "WHERE model = '{$model}' AND d_id = '{$d_id}' AND status = 'used' ORDER BY id DESC LIMIT 1"), true);
-                                if ($existingNameCheck['status'] == true && !empty($existingNameCheck['response'])) {
-                                    if (!empty($existingNameCheck['response'][0]['name'])) {
-                                        $name = $existingNameCheck['response'][0]['name'];
-                                    }
-                                    
-                                    // Delete old ghost devices with the same model to prevent "extra device offline" issue
-                                    deleteData($db_prefix.'device', "model = '{$model}' AND d_id = '{$d_id}' AND status = 'used'");
+                            $hbCols = ['updated_date'];
+                            $hbVals = [getCurrentDatetime('Y-m-d H:i:s')];
+                            foreach (['model', 'android_level', 'app_version'] as $df) {
+                                if (isset($_POST[$df]) && is_string($_POST[$df]) && trim($_POST[$df]) !== '') {
+                                    $hbCols[] = $df;
+                                    $hbVals[] = substr(trim($_POST[$df]), 0, 150);
                                 }
                             }
-
-                            $otp_new = generateItemID();
-
-                            $columns = ['otp', 'name', 'model', 'android_level', 'app_version', 'status', 'updated_date'];
-                            $values = [$otp_new, $name, $model, $android_level, $app_version, 'used', getCurrentDatetime('Y-m-d H:i:s')];
-
-                            $condition = "id = '".$response['response'][0]['id']."'"; 
-                            
-                            updateData($db_prefix.'device', $columns, $values, $condition);
-                            
-                            if (function_exists('addNotification')) {
-                                addNotification("New Device Added", "Device '$name' ($model) has been successfully connected.", "success");
-                            }
-
-                            echo json_encode(['status' => "true", 'token' => $otp_new]);
+                            updateData($db_prefix.'device', $hbCols, $hbVals, "id = '" . $response['response'][0]['id'] . "'");
+                            echo json_encode(['status' => true, 'message' => 'Device heartbeat recorded.']);
                         }else{
-                            echo json_encode(['status' => "false", 'title' => 'Invalid Credentials', 'message' => 'Please enter the correct credentials or scan the QR code again.']);
+                            echo json_encode(['status' => false, 'title' => 'Authentication Failed', 'code' => 'invalid_token', 'message' => 'Invalid or revoked device token.']);
                         }
                     }
                 }
             }
-
             if($action == "account-information"){
                 if (!empty($pp_demo_mode)) {
                     echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.']);
@@ -10266,8 +10231,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $response = json_decode(getData($db_prefix.'device','WHERE otp = :otp AND status = :status', '* FROM', $params),true);
                         if($response['status'] == true){
-                            // Update device last sync (heartbeat)
-                            updateData($db_prefix.'device', ['updated_date'], [getCurrentDatetime('Y-m-d H:i:s')], "id = '" . $response['response'][0]['id'] . "'");
+                            $aiCols = ['updated_date'];
+                            $aiVals = [getCurrentDatetime('Y-m-d H:i:s')];
+                            foreach (['model', 'android_level', 'app_version'] as $df) {
+                                if (isset($_POST[$df]) && is_string($_POST[$df]) && trim($_POST[$df]) !== '') {
+                                    $aiCols[] = $df;
+                                    $aiVals[] = substr(trim($_POST[$df]), 0, 150);
+                                }
+                            }
+                            updateData($db_prefix.'device', $aiCols, $aiVals, "id = '" . $response['response'][0]['id'] . "'");
 
                             $params = [ ':cookie' => $response['response'][0]['d_id'] ];
 
@@ -10278,7 +10250,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 $responseAdmin = json_decode(getData($db_prefix.'admin','WHERE a_id = :a_id', '* FROM', $params),true);
                                 if($responseAdmin['status'] == true){
 
-
+                                    $pp_dev_brand_id = $response['response'][0]['b_id'] ?? ($responseLog['response'][0]['b_id'] ?? '');
                                     $response_result = json_decode(getData($db_prefix.'sms_data',' WHERE source = "app" AND device_id = "'.$response['response'][0]['device_id'].'" AND status NOT IN ("awaiting-review") ORDER BY 1 DESC'),true);
 
                                     if ($response_result['status'] == true) {
@@ -10295,6 +10267,21 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                             'error'    => []
                                         ];
 
+                                        $pp_app_tz = '';
+                                        if ($pp_dev_brand_id === '' || $pp_dev_brand_id === '--') {
+                                            $pp_dev_brand_id = $response_result['response'][0]['b_id'] ?? '';
+                                        }
+                                        if ($pp_dev_brand_id !== '' && $pp_dev_brand_id !== '--') {
+                                            $pp_brand_tz_res = json_decode(getData($db_prefix.'brand', 'WHERE brand_id = :bid', 'timezone FROM', [':bid' => $pp_dev_brand_id]), true);
+                                            if (!empty($pp_brand_tz_res['status']) && !empty($pp_brand_tz_res['response'][0]['timezone']) && $pp_brand_tz_res['response'][0]['timezone'] !== '--') {
+                                                $pp_app_tz = $pp_brand_tz_res['response'][0]['timezone'];
+                                            }
+                                        }
+                                        if ($pp_app_tz === '') {
+                                            $pp_sys_tz = get_env('geneal-application-settings-default_timezone');
+                                            $pp_app_tz = ($pp_sys_tz === '--' || $pp_sys_tz === '') ? 'Asia/Dhaka' : $pp_sys_tz;
+                                        }
+
                                         foreach ($response_result['response'] as $row) {
                                             $json_status = ($row['status'] === 'approved') ? 'stored' : $row['status'];
 
@@ -10304,7 +10291,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                 'message'   => $row['message'],
                                                 'reason'   => $row['reason'],
                                                 'simslot'   => $row['simslot'],
-                                                'timestamp' => convertUTCtoUserTZ($row['created_date'], (get_env('geneal-application-settings-default_timezone') === '--' || get_env('geneal-application-settings-default_timezone') === '') ? 'Asia/Dhaka' : get_env('geneal-application-settings-default_timezone'), "M d, Y h:i A"),
+                                                'timestamp' => convertUTCtoUserTZ($row['created_date'], $pp_app_tz, "M d, Y h:i A"),
                                                 'status'    => $json_status
                                             ];
 
@@ -10356,19 +10343,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
-            if($action == "heartbeat"){
-                $token = escape_string($_POST['token'] ?? '');
-                if($token != ""){
-                    $params = [ ':otp' => $token, ':status' => 'used' ];
-                    $response = json_decode(getData($db_prefix.'device','WHERE otp = :otp AND status = :status', '* FROM', $params),true);
-                    if($response['status'] == true){
-                        updateData($db_prefix.'device', ['updated_date', 'last_sync'], [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')], "id = '" . $response['response'][0]['id'] . "'");
-                        echo json_encode(['status' => "true"]);
-                    }
-                }
-                exit();
-            }
-
             if($action == "sms-transmit-bulk"){
                 if (!empty($pp_demo_mode)) {
                     echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.']);
@@ -10387,8 +10361,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             foreach ($sms_list as $sms) {
                                 $id = trim((string)escape_string($sms['id'] ?? ''));
-                                $sender = strtolower((string)trim(escape_string($sms['sender'] ?? '')));
-                                $message = trim((string)escape_string($sms['message'] ?? ''));
+                                $sender = trim((string)escape_string($sms['sender'] ?? ''));
+                                $message = trim(str_replace(["\r\n", "\r"], "\n", (string)($sms['message'] ?? '')));
                                 $simslot = trim((string)escape_string($sms['simSlot'] ?? ''));
                                 $timestamp = trim((string)escape_string($sms['timestamp'] ?? ''));
                                 
@@ -10414,13 +10388,13 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     $status = 'error';
                                     $reason = 'Invalid or unknown message. Code 101';
 
-                                    $columns = ['source', 'device_id', 'sender', 'simslot', 'status', 'message', 'reason', 'created_date', 'updated_date'];
-                                    $values = ['app', $device_id, $sender, $simslot, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                                    $columns = ['source', 'device_id', 'sender', 'sender_key', 'simslot', 'status', 'message', 'reason', 'created_date', 'updated_date'];
+                                    $values = ['app', $device_id, $sender, $sender_key, $simslot, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
                                     insertData($db_prefix.'sms_data', $columns, $values);
 
-                                    $columns = ['last_sync', 'updated_date'];
-                                    $values = [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                                    $columns = ['last_sync'];
+                                    $values = [getCurrentDatetime('Y-m-d H:i:s')];
 
                                     $condition = "id = '".$response['response'][0]['id']."'"; 
                                     
@@ -10435,17 +10409,23 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     $transaction_id = escape_string($result['trxid'] ?? '');
                                     $datetime = escape_string($result['datetime'] ?? '');
 
+                                    
+                                    if ($sender_key === 'rocket' && $type === 'Bank') {
+                                        $sender_key = 'dbbl_bank';
+                                        $balance_verify = 'false';
+                                    }
+
                                     if($type == "" || $amount == "" || $phone_number == "" || $transaction_id == ""){
                                         $status = 'error';
                                         $reason = 'Invalid or unknown message. Code 102';
 
-                                        $columns = ['source', 'device_id', 'sender', 'simslot', 'status', 'message', 'reason', 'created_date', 'updated_date'];
-                                        $values = ['app', $device_id, $sender, $simslot, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                                        $columns = ['source', 'device_id', 'sender', 'sender_key', 'simslot', 'status', 'message', 'reason', 'created_date', 'updated_date'];
+                                        $values = ['app', $device_id, $sender, $sender_key, $simslot, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
                                         insertData($db_prefix.'sms_data', $columns, $values);
 
-                                        $columns = ['last_sync', 'updated_date'];
-                                        $values = [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                                        $columns = ['last_sync'];
+                                        $values = [getCurrentDatetime('Y-m-d H:i:s')];
 
                                         $condition = "id = '".$response['response'][0]['id']."'"; 
                                         
@@ -10455,167 +10435,39 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         exit();
                                     }
 
-                                    $params = [ ':sender_key' => $sender_key, ':trx_id' => $transaction_id ];
-
-                                    $responseSmsData = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND trx_id = :trx_id', '* FROM', $params),true);
-                                    if($responseSmsData['status'] == false){
-                                        if($balance_verify == "false"){
-                                            $status = 'approved';
-                                            $reason = '--';
-
-                                            $columns = ['source', 'device_id', 'sender', 'sender_key', 'simslot', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'status', 'message', 'reason', 'created_date', 'updated_date'];
-                                            $values = ['app', $device_id, $sender, $sender_key, $simslot, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                            insertData($db_prefix.'sms_data', $columns, $values);
-
-                                            $columns = ['last_sync', 'updated_date'];
-                                            $values = [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                            $condition = "id = '".$response['response'][0]['id']."'"; 
-                                            
-                                            updateData($db_prefix.'device', $columns, $values, $condition);
-
-                                            echo json_encode(['status' => 'true', 'title' => 'SMS Data Created', 'message' => 'The sms data has been created successfully.']);
-                                        }else{
-                                            $params = [ ':device_id' => $device_id, ':sender_key' => $sender_key, ':type' => $type ];
-
-                                            $response_balance_verification = json_decode(getData($db_prefix.'balance_verification','WHERE device_id = :device_id AND sender_key = :sender_key AND type = :type', '* FROM', $params),true);
-                                            if($response_balance_verification['status'] == true){
-                                                if($response_balance_verification['response'][0]['status'] == "active"){
-                                                    if($simslot == 1){
-                                                        $bsimslot = 'Sim1';
-                                                    }else{
-                                                        $bsimslot = 'Sim2';
-                                                    }
-
-                                                    $expected_balance = money_add($response_balance_verification['response'][0]['current_balance'], $amount);
-
-                                                    if($expected_balance == $balance){
-                                                        if($response_balance_verification['response'][0]['simslot'] !== "Any"){
-                                                            if($response_balance_verification['response'][0]['simslot'] == $bsimslot){
-                                                                $status = 'approved';
-                                                                $reason = '--';
-
-                                                                $columns = ['current_balance', 'updated_date'];
-                                                                $values = [money_sanitize($expected_balance), getCurrentDatetime('Y-m-d H:i:s')];
-                                                                $condition = "id = '".$response_balance_verification['response'][0]['id']."'"; 
-                                                                
-                                                                updateData($db_prefix.'balance_verification', $columns, $values, $condition);
-                                                            }else{
-                                                                $status = 'awaiting-review';
-                                                                $reason = 'SIM slot and expected slot do not match. Recorded: '.$bsimslot.'; Expected: '.$response_balance_verification['response'][0]['simslot'];
-                                                            }
-                                                        }else{
-                                                            $status = 'approved';
-                                                            $reason = '--';
-
-                                                            $columns = ['current_balance', 'updated_date'];
-                                                            $values = [money_sanitize($expected_balance), getCurrentDatetime('Y-m-d H:i:s')];
-                                                            $condition = "id = '".$response_balance_verification['response'][0]['id']."'"; 
-                                                            
-                                                            updateData($db_prefix.'balance_verification', $columns, $values, $condition);
-                                                        }
-
-                                                        $columns = ['source', 'device_id', 'sender', 'sender_key', 'simslot', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'status', 'message', 'reason', 'created_date', 'updated_date'];
-                                                        $values = ['app', $device_id, $sender, $sender_key, $simslot, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                                        insertData($db_prefix.'sms_data', $columns, $values);
-
-                                                        $columns = ['last_sync', 'updated_date'];
-                                                        $values = [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                                        $condition = "id = '".$response['response'][0]['id']."'"; 
-                                                        
-                                                        updateData($db_prefix.'device', $columns, $values, $condition);
-
-                                                        echo json_encode(['status' => 'true', 'title' => 'SMS Data Created', 'message' => 'The sms data has been created successfully.']);
-                                                    }else{
-                                                        $reasons = [];
-
-                                                        $status = 'awaiting-review';
-                                                        $reasons[] = 'SMS balance and expected balance do not match. Recorded SMS balance: '.money_round($balance).'; Expected balance: '.money_round($expected_balance);
-
-                                                        if($response_balance_verification['response'][0]['simslot'] !== "Any"){
-                                                            if($response_balance_verification['response'][0]['simslot'] == $bsimslot){
-
-                                                            }else{
-                                                                $status = 'awaiting-review';
-                                                                $reasons[] = 'SIM slot and expected slot do not match. Recorded: '.$bsimslot.'; Expected: '.$response_balance_verification['response'][0]['simslot'];
-                                                            }
-                                                        }
-
-                                                        $reason = implode(' | ', $reasons);
-
-                                                        $columns = ['source', 'device_id', 'sender', 'sender_key', 'simslot', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'status', 'message', 'reason', 'created_date', 'updated_date'];
-                                                        $values = ['app', $device_id, $sender, $sender_key, $simslot, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                                        insertData($db_prefix.'sms_data', $columns, $values);
-
-                                                        $columns = ['last_sync', 'updated_date'];
-                                                        $values = [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                                        $condition = "id = '".$response['response'][0]['id']."'"; 
-                                                        
-                                                        updateData($db_prefix.'device', $columns, $values, $condition);
-
-                                                        reconcileByLongestChain($device_id, $sender_key, $type);
-
-                                                        echo json_encode(['status' => 'true', 'title' => 'SMS Data Created', 'message' => 'The sms data has been created successfully.']);
-                                                    }
-                                                }else{
-                                                    $status = 'approved';
-                                                    $reason = '--';
-
-                                                    $columns = ['source', 'device_id', 'sender', 'sender_key', 'simslot', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'status', 'message', 'reason', 'created_date', 'updated_date'];
-                                                    $values = ['app', $device_id, $sender, $sender_key, $simslot, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                                    insertData($db_prefix.'sms_data', $columns, $values);
-
-                                                    $columns = ['last_sync', 'updated_date'];
-                                                    $values = [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                                    $condition = "id = '".$response['response'][0]['id']."'"; 
-                                                    
-                                                    updateData($db_prefix.'device', $columns, $values, $condition);
-
-                                                    echo json_encode(['status' => 'true', 'title' => 'SMS Data Created', 'message' => 'The sms data has been created successfully.']);
-                                                }
-                                            }else{
-                                                $status = 'approved';
-                                                $reason = '--';
-
-                                                $columns = ['source', 'device_id', 'sender', 'sender_key', 'simslot', 'number', 'amount', 'currency', 'trx_id', 'balance', 'type', 'status', 'message', 'reason', 'created_date', 'updated_date'];
-                                                $values = ['app', $device_id, $sender, $sender_key, $simslot, $phone_number, money_sanitize($amount), $currency, $transaction_id, money_sanitize($balance), $type, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                                insertData($db_prefix.'sms_data', $columns, $values);
-
-                                                $columns = ['last_sync', 'updated_date'];
-                                                $values = [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                                $condition = "id = '".$response['response'][0]['id']."'"; 
-                                                
-                                                updateData($db_prefix.'device', $columns, $values, $condition);
-
-                                                echo json_encode(['status' => 'true', 'title' => 'SMS Data Created', 'message' => 'The sms data has been created successfully.']);
-                                            }
-                                        }
-                                    }else{
-                                        $status = 'error';
-                                        $reason = 'Duplicate message. Code 103';
-
-                                        $columns = ['source', 'device_id', 'sender', 'simslot', 'status', 'message', 'reason', 'created_date', 'updated_date'];
-                                        $values = ['app', $device_id, $sender, $simslot, $status, $message, $reason, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                        insertData($db_prefix.'sms_data', $columns, $values);
-
-                                        $columns = ['last_sync', 'updated_date'];
-                                        $values = [getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                                        $condition = "id = '".$response['response'][0]['id']."'"; 
-                                        
-                                        updateData($db_prefix.'device', $columns, $values, $condition);
-
-                                        echo json_encode(['status' => 'false', 'title' => 'Duplicate Transaction', 'message' => 'The provided Transaction ID already exists in our system.']); 
+                                    require_once __DIR__ . '/pp-companion-sms.php';
+                                    $now = getCurrentDatetime('Y-m-d H:i:s');
+                                    $reviewReason = $result['review_reason'] ?? null;
+                                    try {
+                                        $saved = ppStoreCompanionReceipt(connectDatabase(), $db_prefix, [
+                                            'source' => 'app',
+                                            'device_id' => $device_id,
+                                            'sender' => $sender,
+                                            'sender_key' => $sender_key,
+                                            'simslot' => $simslot,
+                                            'number' => $phone_number,
+                                            'amount' => money_sanitize($amount),
+                                            'currency' => $currency,
+                                            'trx_id' => $transaction_id,
+                                            'balance' => money_sanitize($balance),
+                                            'type' => $type,
+                                            'status' => $reviewReason ? 'awaiting-review' : 'approved',
+                                            'message' => $message,
+                                            'reason' => $reviewReason ?? '--',
+                                            'created_date' => $now,
+                                            'updated_date' => $now
+                                        ], $balance_verify !== 'false' && !$reviewReason);
+                                    } catch (Throwable $error) {
+                                        error_log('Companion receipt storage failed.');
+                                        http_response_code(503);
+                                        echo json_encode(['status' => 'false', 'title' => 'SMS Save Failed', 'message' => 'Could not store SMS record. Please retry.']);
+                                        exit;
+                                    }
+                                    updateData($db_prefix.'device', ['last_sync'], [$now], 'id = '.(int) $response['response'][0]['id']);
+                                    if ($saved) {
+                                        echo json_encode(['status' => 'true', 'title' => 'SMS Data Created', 'message' => 'The sms data has been created successfully.']);
+                                    } else {
+                                        echo json_encode(['status' => 'false', 'title' => 'Duplicate Transaction', 'message' => 'The provided Transaction ID already exists in our system.']);
                                     }
                                 }
                             }
@@ -10624,8 +10476,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         }
                     }
                 }
+                if (!empty($ppIsIosShortcutRequest)) {
+                    exit;
+                }
             }
-
 
             if($action == "sms-transmit-sender"){
                 if (!empty($pp_demo_mode)) {
@@ -10698,12 +10552,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
         }
         exit();
-        } // end else (non-check-status actions)
+        } 
 
     if (isset($_POST['root'])) {
         if($global_user_login == true){
             $root = escape_string(trim($_POST['root'] ?? ''));
-            $root = preg_replace('/[^a-zA-Z0-9\-\/_]/', '', $root); // sanitize
+            $root = preg_replace('/[^a-zA-Z0-9\-\/_]/', '', $root); 
 
             if ($root == "") {
                 echo json_encode(['status' => "false", 'message' => 'Something went wrong!']);
@@ -10720,14 +10574,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 ?> 
             <script>
                 function initPendingTrs(){
+                    var txBadge = document.querySelector(".nav-item-transaction .pp-tx-badge, .nav-item-transaction .bg-danger");
+                    if (!txBadge) return;
                     <?php
                         if($initPendingTrscount == 0){
                     ?>
-                           document.querySelector(".nav-item-transaction .bg-danger").style.display = 'none';
+                           txBadge.classList.add('d-none');
+                           txBadge.style.display = 'none';
                     <?php
                         }else{
                     ?>
-                           document.querySelector(".nav-item-transaction .bg-danger").innerHTML = '<?= $initPendingTrscount ?>';
+                           txBadge.classList.remove('d-none');
+                           txBadge.style.display = '';
+                           txBadge.textContent = '<?= number_format($initPendingTrscount, 0) ?>';
                     <?php
                         }
                     ?>
@@ -10752,8 +10611,4 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
         }
         exit;
     }
-
-
-
-
 

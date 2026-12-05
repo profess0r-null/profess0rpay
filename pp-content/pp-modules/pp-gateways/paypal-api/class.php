@@ -30,11 +30,13 @@
                     'name'  => 'client_id',
                     'label' => 'PayPal Client ID',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'client_secret',
                     'label' => 'PayPal Client Secret',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'mode',
@@ -246,7 +248,7 @@
                 $moreinfo
             );
 
-            echo "<script>location.reload();</script>";
+            echo '<script>location.href='.json_encode(pp_checkout_address($data['transaction']['ref']), JSON_HEX_TAG).';</script>';
         }
 
         private function base_url($data = [])
@@ -272,6 +274,10 @@
 
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_POST => true,
                 CURLOPT_USERPWD => $client_id.':'.$client_secret,
                 CURLOPT_POSTFIELDS => 'grant_type=client_credentials',
@@ -335,6 +341,10 @@
 
             $ch = curl_init($url);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 20);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
             curl_setopt($ch, CURLOPT_CUSTOMREQUEST, strtoupper((string) $method));
             curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
@@ -446,13 +456,13 @@
                 return false;
             }
 
-            $amount_currency = strtoupper((string) ($purchase_unit['amount']['currency_code'] ?? ''));
-            $amount_value = (string) ($purchase_unit['amount']['value'] ?? '');
+            $capture_amount = $purchase_unit['payments']['captures'][0]['amount'] ?? [];
+            $amount_currency = strtoupper((string) ($capture_amount['currency_code'] ?? ''));
+            $amount_value = (string) ($capture_amount['value'] ?? '');
 
             if($amount_currency === '' || $amount_value === ''){
-                $capture_amount = $purchase_unit['payments']['captures'][0]['amount'] ?? [];
-                $amount_currency = strtoupper((string) ($capture_amount['currency_code'] ?? ''));
-                $amount_value = (string) ($capture_amount['value'] ?? '');
+                $amount_currency = strtoupper((string) ($purchase_unit['amount']['currency_code'] ?? ''));
+                $amount_value = (string) ($purchase_unit['amount']['value'] ?? '');
             }
 
             if($amount_currency !== $expected_currency){

@@ -27,8 +27,8 @@ CREATE TABLE `pp_addon` (
   `slug` varchar(40) NOT NULL DEFAULT '--',
   `name` text DEFAULT NULL,
   `status` enum('active','inactive') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `addon_id` (`addon_id`,`status`,`created_date`,`updated_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -53,8 +53,8 @@ CREATE TABLE `pp_addon_parameter` (
   `addon_id` varchar(15) NOT NULL,
   `option_name` varchar(50) NOT NULL,
   `value` text NOT NULL,
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `addon_id` (`addon_id`,`option_name`,`created_date`,`updated_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -87,8 +87,8 @@ CREATE TABLE `pp_admin` (
   `role` enum('admin','staff') NOT NULL DEFAULT 'admin',
   `2fa_status` enum('enable','disable') NOT NULL DEFAULT 'disable',
   `2fa_secret` varchar(20) NOT NULL DEFAULT '--',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `a_id` (`a_id`,`email`),
   KEY `username` (`username`),
@@ -101,7 +101,6 @@ CREATE TABLE `pp_admin` (
 
 LOCK TABLES `pp_admin` WRITE;
 ;
-INSERT INTO `pp_admin` VALUES (1,'0242809184','sakib','sakib','sakibulhasantalukder2006@gmail.com','$2y$10$pfR7stYIXVqSUYVJ72OcD.CLXJnWmtt.uUmEbFVwmC0hviV2VShQ2','$2y$10$41EkUqh9yKRs89LxcoTh4eTveGJMAtWMGKTMVlvibpa7BC7A3Kf6G','3','active','admin','disable','SBDNQG4MGPEPNJMA','2026-06-23 14:26:36','2026-06-28 05:18:28');
 ;
 UNLOCK TABLES;
 
@@ -119,8 +118,8 @@ CREATE TABLE `pp_api` (
   `expired_date` text DEFAULT NULL,
   `api_scopes` text NOT NULL,
   `status` enum('active','inactive') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `brand_id` (`brand_id`,`api_key`,`created_date`,`updated_date`)
 ) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -131,7 +130,6 @@ CREATE TABLE `pp_api` (
 
 LOCK TABLES `pp_api` WRITE;
 ;
-INSERT INTO `pp_api` VALUES (1,'9675068878','topup','f4efbef4260036c20081e31529dbf266679982aa0b8d9bfa41','--','[\"create_payment\",\"verify_payment\",\"refund_payment\"]','active','2026-07-01 12:29:41','2026-07-01 12:29:41');
 ;
 UNLOCK TABLES;
 
@@ -145,12 +143,12 @@ CREATE TABLE `pp_balance_verification` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `device_id` varchar(15) NOT NULL,
   `sender_key` varchar(15) NOT NULL,
-  `type` enum('Personal','Agent','Merchant') NOT NULL DEFAULT 'Personal',
+  `type` enum('Personal','Agent','Merchant','Bank') NOT NULL DEFAULT 'Personal',
   `current_balance` decimal(20,8) NOT NULL,
   `simslot` varchar(6) NOT NULL,
   `status` enum('active','inactive') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `device_id` (`device_id`,`sender_key`,`type`,`created_date`,`updated_date`),
   KEY `simslot` (`simslot`),
@@ -199,6 +197,7 @@ CREATE TABLE `pp_brands` (
   `created_date` varchar(20) NOT NULL DEFAULT '--',
   `updated_date` varchar(20) NOT NULL DEFAULT '--',
   `redirect_url` text DEFAULT NULL,
+  `email_receipt` enum('disabled','enabled') NOT NULL DEFAULT 'enabled',
   PRIMARY KEY (`id`),
   KEY `brand_id` (`brand_id`),
   KEY `created_date` (`created_date`,`updated_date`),
@@ -212,13 +211,14 @@ CREATE TABLE `pp_brands` (
 
 LOCK TABLES `pp_brands` WRITE;
 ;
-INSERT INTO `pp_brands` VALUES (1,'9675068878','http://localhost/piprapay/pp-media/storage/KliRmfmpC7F5sp5raNuuT8afmilzSM.png','http://localhost/piprapay/pp-media/storage/m7rHcOBT0mrrcihOokxdOE5TBcrYW2.png','Default','Profess0r Shop','sakibulhasantalukder2006@gmail.com','--','https://profess0r-null.xyz','97431394274','profess0r_null','--','--','twenty-six','--','--','--','--','Asia/Dhaka','en','BDT','disabled','0','2026-06-23 14:26:36','2026-07-01 19:05:35','https://youtube.com');
+INSERT INTO `pp_brands` (`id`, `brand_id`, `favicon`, `logo`, `identify_name`, `name`, `support_email_address`, `support_phone_number`, `support_website`, `whatsapp_number`, `telegram`, `facebook_messenger`, `facebook_page`, `theme`, `street_address`, `city_town`, `postal_code`, `country`, `timezone`, `language`, `currency_code`, `autoExchange`, `payment_tolerance`, `created_date`, `updated_date`, `redirect_url`) VALUES (1,'9675068878','--','--','Default','Profess0rPay','--','--','--','--','--','--','--','twenty-six','--','--','--','--','Asia/Dhaka','en','BDT','disabled','0','2026-06-23 14:26:36','2026-07-01 19:05:35','');
 ;
 UNLOCK TABLES;
 
 
 
 
+DROP TABLE IF EXISTS `pp_login_session_meta`;
 DROP TABLE IF EXISTS `pp_browser_log`;
 ;
 ;
@@ -230,8 +230,8 @@ CREATE TABLE `pp_browser_log` (
   `device` varchar(10) NOT NULL,
   `ip` varchar(15) NOT NULL,
   `status` enum('active','expired') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `a_id` (`a_id`,`cookie`,`created_date`,`updated_date`),
   KEY `created_date` (`created_date`),
@@ -241,6 +241,17 @@ CREATE TABLE `pp_browser_log` (
 
 
 
+
+CREATE TABLE IF NOT EXISTS pp_login_session_meta (
+  session_id INT NOT NULL PRIMARY KEY,
+  pending TINYINT NOT NULL DEFAULT 0,
+  last_seen_at DATETIME NULL,
+  device_hash CHAR(64) NULL,
+  os VARCHAR(20) NOT NULL DEFAULT '',
+  ip_address VARCHAR(45) NOT NULL DEFAULT '',
+  KEY known_browser (device_hash, pending),
+  FOREIGN KEY (session_id) REFERENCES pp_browser_log(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 LOCK TABLES `pp_browser_log` WRITE;
 ;
@@ -259,8 +270,8 @@ CREATE TABLE `pp_currency` (
   `code` varchar(6) NOT NULL,
   `symbol` varchar(5) NOT NULL,
   `rate` decimal(20,8) NOT NULL DEFAULT 0.00000000,
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `brand_id` (`brand_id`,`code`,`symbol`)
 ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -291,8 +302,8 @@ CREATE TABLE `pp_customer` (
   `status` enum('active','suspend') NOT NULL DEFAULT 'active',
   `suspend_reason` text DEFAULT NULL,
   `inserted_via` enum('manual','checkout') NOT NULL DEFAULT 'manual',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `ref` (`ref`,`brand_id`,`email`,`mobile`),
   KEY `created_date` (`created_date`,`updated_date`),
@@ -305,7 +316,6 @@ CREATE TABLE `pp_customer` (
 
 LOCK TABLES `pp_customer` WRITE;
 ;
-INSERT INTO `pp_customer` VALUES (1,'6743910805','9675068878','Sakibul Haasan','sakibulhasantalukder2006@gmail.com','01603067785','active','','manual','2026-06-27 07:18:54','2026-06-27 07:18:54'),(2,'0486219671','9675068878','Test','test@test.com','01700','active','--','manual','2026-07-01 12:45:12','2026-07-01 12:45:12');
 ;
 UNLOCK TABLES;
 
@@ -317,6 +327,7 @@ DROP TABLE IF EXISTS `pp_device`;
 ;
 CREATE TABLE `pp_device` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
+  `brand_id` varchar(20) NOT NULL DEFAULT '--',
   `d_id` varchar(40) NOT NULL,
   `device_id` varchar(15) NOT NULL,
   `otp` varchar(15) NOT NULL,
@@ -325,10 +336,11 @@ CREATE TABLE `pp_device` (
   `android_level` text DEFAULT NULL,
   `app_version` text DEFAULT NULL,
   `status` enum('processing','used') NOT NULL DEFAULT 'processing',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   `last_sync` varchar(20) NOT NULL DEFAULT '--',
   PRIMARY KEY (`id`),
+  KEY `brand_id` (`brand_id`),
   KEY `device_id` (`device_id`),
   KEY `created_date` (`created_date`,`updated_date`),
   KEY `a_id` (`d_id`),
@@ -342,7 +354,6 @@ CREATE TABLE `pp_device` (
 
 LOCK TABLES `pp_device` WRITE;
 ;
-INSERT INTO `pp_device` VALUES (1,'0a5c59a1fb52b6f140fac981b4e5bc91','0473042201','1566915994','--','--','--','--','processing','2026-06-23 15:01:57','2026-06-24 11:57:19','--');
 ;
 UNLOCK TABLES;
 
@@ -356,8 +367,8 @@ CREATE TABLE `pp_domain` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `domain` varchar(50) NOT NULL,
   `status` enum('active','inactive') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `domain` (`domain`),
   KEY `created_date` (`created_date`,`updated_date`),
@@ -370,7 +381,6 @@ CREATE TABLE `pp_domain` (
 
 LOCK TABLES `pp_domain` WRITE;
 ;
-INSERT INTO `pp_domain` VALUES (3,'localhost','active','2026-07-01 15:00:40','2026-07-01 15:00:40');
 ;
 UNLOCK TABLES;
 
@@ -385,8 +395,8 @@ CREATE TABLE `pp_env` (
   `brand_id` varchar(15) NOT NULL DEFAULT 'both',
   `option_name` varchar(50) NOT NULL,
   `value` text NOT NULL,
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `option_name` (`option_name`),
   KEY `brand_id` (`brand_id`),
@@ -399,7 +409,7 @@ CREATE TABLE `pp_env` (
 
 LOCK TABLES `pp_env` WRITE;
 ;
-INSERT INTO `pp_env` VALUES (1,'both','geneal-application-settings-paymentPath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(2,'both','geneal-application-settings-invoicePath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(3,'both','geneal-application-settings-paymentLinkPath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(4,'both','geneal-application-settings-adminPath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(5,'both','geneal-application-settings-cronPath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(6,'both','geneal-application-settings-homepageRedirect','--','2026-06-23 14:26:39','2026-06-23 14:26:39'),(7,'both','last-cron-invocation','--','2026-06-23 14:29:21','2026-06-23 14:29:21'),(8,'9675068878','payment-link-default-currency','BDT','2026-06-23 14:30:14','2026-07-02 05:31:38'),(9,'9675068878','twenty-six-enable_bg_image','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(10,'9675068878','twenty-six-background_image','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(11,'9675068878','twenty-six-watermark_text','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(12,'9675068878','twenty-six-seo_title','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(13,'9675068878','twenty-six-seo_description','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(14,'9675068878','twenty-six-seo_keywords','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(15,'9675068878','twenty-six-analytics_code','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(16,'9675068878','twenty-six-primary_color','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(17,'9675068878','twenty-six-text_color','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(18,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 12:56:54','2026-06-25 12:56:54'),(19,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 12:57:29','2026-06-25 12:57:29'),(20,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 12:57:32','2026-06-25 12:57:32'),(21,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 12:57:35','2026-06-25 12:57:35'),(22,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 12:57:38','2026-06-25 12:57:38'),(23,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:02:44','2026-06-25 13:02:44'),(24,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:02:52','2026-06-25 13:02:52'),(25,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:03:39','2026-06-25 13:03:39'),(26,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:03:42','2026-06-25 13:03:42'),(27,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:03:48','2026-06-25 13:03:48'),(28,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:03:54','2026-06-25 13:03:54'),(29,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:03:57','2026-06-25 13:03:57'),(30,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:09:26','2026-06-25 13:09:26'),(31,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:09:31','2026-06-25 13:09:31'),(32,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:09:34','2026-06-25 13:09:34'),(33,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:09:36','2026-06-25 13:09:36'),(34,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:09:36','2026-06-25 13:09:36'),(35,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:09:37','2026-06-25 13:09:37'),(36,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:09:44','2026-06-25 13:09:44'),(37,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:09:50','2026-06-25 13:09:50'),(38,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:10:11','2026-06-25 13:10:11'),(39,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:10:15','2026-06-25 13:10:15'),(40,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:10:43','2026-06-25 13:10:43'),(41,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:10:46','2026-06-25 13:10:46'),(42,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:12:14','2026-06-25 13:12:14'),(43,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:14:51','2026-06-25 13:14:51'),(44,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:15:01','2026-06-25 13:15:01'),(45,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:15:04','2026-06-25 13:15:04'),(46,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:15:06','2026-06-25 13:15:06'),(47,'both','binance-personal-pp_amount452006586917461507765172','0.77','2026-06-25 13:21:09','2026-06-25 13:21:09'),(48,'both','binance-personal-pp_amount452006586917461507765172','--','2026-06-25 13:21:16','2026-06-25 13:21:16'),(49,'both','binance-personal-pp_amount942665562609718207250295','0.77','2026-06-25 13:29:32','2026-06-25 13:29:32'),(50,'both','binance-personal-pp_amount942665562609718207250295','--','2026-06-25 13:29:35','2026-06-25 13:29:35'),(51,'both','binance-personal-pp_amount299053952784694967750179','0.77','2026-06-25 13:36:21','2026-06-25 13:36:21'),(52,'both','binance-personal-pp_amount299053952784694967750179','--','2026-06-25 13:36:28','2026-06-25 13:36:28'),(53,'both','binance-personal-pp_amount299053952784694967750179','0.77','2026-06-25 13:46:37','2026-06-25 13:46:37'),(54,'both','binance-personal-pp_amount299053952784694967750179','--','2026-06-25 13:46:40','2026-06-25 13:46:40'),(55,'both','binance-personal-pp_amount948155904792587142776219','0.08','2026-06-25 13:49:53','2026-06-25 13:49:53'),(56,'both','binance-personal-pp_amount948155904792587142776219','--','2026-06-25 13:49:58','2026-06-25 13:49:58'),(57,'both','binance-personal-pp_amount948155904792587142776219','--','2026-06-25 13:50:02','2026-06-25 13:50:02'),(58,'both','geneal-application-settings-default_timezone','--','2026-06-27 17:21:10','2026-06-27 17:21:10'),(59,'both','geneal-application-settings-webhook_attempts_limit','--','2026-06-27 17:21:10','2026-06-27 17:21:10'),(60,'both','system-settings-update_channel','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(61,'both','last-update-version-name','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(62,'both','last-update-version','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(63,'both','last-auto-update-check','2026-06-27 17:23:11','2026-06-27 17:23:06','2026-06-27 17:23:11'),(64,'both','system-settings-automatic_update','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(65,'both','system-settings-create_backup','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(66,'both','payment-link-default-logo','--','2026-06-28 04:31:46','2026-06-28 04:31:46'),(67,'9675068878','payment-link-default-logo','http://localhost/piprapay/pp-media/storage/c2R8GjRf9cwN5j1mhLya2gsJ5hPiK7.jpg','2026-06-28 04:32:10','2026-06-29 12:46:59'),(68,'both','payment-link-default-logo','--','2026-06-28 04:32:34','2026-06-28 04:32:34'),(69,'both','payment-link-default-logo','--','2026-06-28 04:32:35','2026-06-28 04:32:35'),(70,'both','payment-link-default-logo','--','2026-06-28 04:32:37','2026-06-28 04:32:37'),(71,'both','payment-link-default-logo','--','2026-06-28 04:32:57','2026-06-28 04:32:57'),(72,'both','payment-link-default-logo','--','2026-06-28 04:32:57','2026-06-28 04:32:57');
+INSERT INTO `pp_env` VALUES (1,'both','geneal-application-settings-paymentPath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(2,'both','geneal-application-settings-invoicePath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(3,'both','geneal-application-settings-paymentLinkPath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(4,'both','geneal-application-settings-adminPath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(5,'both','geneal-application-settings-cronPath','--','2026-06-23 14:26:38','2026-06-23 14:26:38'),(6,'both','geneal-application-settings-homepageRedirect','--','2026-06-23 14:26:39','2026-06-23 14:26:39'),(7,'both','last-cron-invocation','--','2026-06-23 14:29:21','2026-06-23 14:29:21'),(8,'9675068878','payment-link-default-currency','BDT','2026-06-23 14:30:14','2026-07-02 05:31:38'),(9,'9675068878','twenty-six-enable_bg_image','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(10,'9675068878','twenty-six-background_image','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(11,'9675068878','twenty-six-watermark_text','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(12,'9675068878','twenty-six-seo_title','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(13,'9675068878','twenty-six-seo_description','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(14,'9675068878','twenty-six-seo_keywords','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(15,'9675068878','twenty-six-analytics_code','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(16,'9675068878','twenty-six-primary_color','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(17,'9675068878','twenty-six-text_color','--','2026-06-23 14:30:25','2026-06-23 14:30:25'),(18,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 12:56:54','2026-06-25 12:56:54'),(19,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 12:57:29','2026-06-25 12:57:29'),(20,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 12:57:32','2026-06-25 12:57:32'),(21,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 12:57:35','2026-06-25 12:57:35'),(22,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 12:57:38','2026-06-25 12:57:38'),(23,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:02:44','2026-06-25 13:02:44'),(24,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:02:52','2026-06-25 13:02:52'),(25,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:03:39','2026-06-25 13:03:39'),(26,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:03:42','2026-06-25 13:03:42'),(27,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:03:48','2026-06-25 13:03:48'),(28,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:03:54','2026-06-25 13:03:54'),(29,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:03:57','2026-06-25 13:03:57'),(30,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:09:26','2026-06-25 13:09:26'),(31,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:09:31','2026-06-25 13:09:31'),(32,'both','binance-personal-pp_amount821057890218797514891909','--','2026-06-25 13:09:34','2026-06-25 13:09:34'),(33,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:09:36','2026-06-25 13:09:36'),(34,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:09:36','2026-06-25 13:09:36'),(35,'both','binance-personal-pp_amount821057890218797514891909','0.08','2026-06-25 13:09:37','2026-06-25 13:09:37'),(36,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:09:44','2026-06-25 13:09:44'),(37,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:09:50','2026-06-25 13:09:50'),(38,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:10:11','2026-06-25 13:10:11'),(39,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:10:15','2026-06-25 13:10:15'),(40,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:10:43','2026-06-25 13:10:43'),(41,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:10:46','2026-06-25 13:10:46'),(42,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:12:14','2026-06-25 13:12:14'),(43,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:14:51','2026-06-25 13:14:51'),(44,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:15:01','2026-06-25 13:15:01'),(45,'both','binance-personal-pp_amount883754898893744340600845','0.77','2026-06-25 13:15:04','2026-06-25 13:15:04'),(46,'both','binance-personal-pp_amount883754898893744340600845','--','2026-06-25 13:15:06','2026-06-25 13:15:06'),(47,'both','binance-personal-pp_amount452006586917461507765172','0.77','2026-06-25 13:21:09','2026-06-25 13:21:09'),(48,'both','binance-personal-pp_amount452006586917461507765172','--','2026-06-25 13:21:16','2026-06-25 13:21:16'),(49,'both','binance-personal-pp_amount942665562609718207250295','0.77','2026-06-25 13:29:32','2026-06-25 13:29:32'),(50,'both','binance-personal-pp_amount942665562609718207250295','--','2026-06-25 13:29:35','2026-06-25 13:29:35'),(51,'both','binance-personal-pp_amount299053952784694967750179','0.77','2026-06-25 13:36:21','2026-06-25 13:36:21'),(52,'both','binance-personal-pp_amount299053952784694967750179','--','2026-06-25 13:36:28','2026-06-25 13:36:28'),(53,'both','binance-personal-pp_amount299053952784694967750179','0.77','2026-06-25 13:46:37','2026-06-25 13:46:37'),(54,'both','binance-personal-pp_amount299053952784694967750179','--','2026-06-25 13:46:40','2026-06-25 13:46:40'),(55,'both','binance-personal-pp_amount948155904792587142776219','0.08','2026-06-25 13:49:53','2026-06-25 13:49:53'),(56,'both','binance-personal-pp_amount948155904792587142776219','--','2026-06-25 13:49:58','2026-06-25 13:49:58'),(57,'both','binance-personal-pp_amount948155904792587142776219','--','2026-06-25 13:50:02','2026-06-25 13:50:02'),(58,'both','geneal-application-settings-default_timezone','Asia/Dhaka','2026-06-27 17:21:10','2026-06-27 17:21:10'),(59,'both','geneal-application-settings-webhook_attempts_limit','--','2026-06-27 17:21:10','2026-06-27 17:21:10'),(60,'both','system-settings-update_channel','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(61,'both','last-update-version-name','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(62,'both','last-update-version','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(63,'both','last-auto-update-check','2026-06-27 17:23:11','2026-06-27 17:23:06','2026-06-27 17:23:11'),(64,'both','system-settings-automatic_update','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(65,'both','system-settings-create_backup','--','2026-06-27 17:23:06','2026-06-27 17:23:06'),(66,'both','payment-link-default-logo','--','2026-06-28 04:31:46','2026-06-28 04:31:46'),(67,'9675068878','payment-link-default-logo','http://localhost/piprapay/pp-media/storage/c2R8GjRf9cwN5j1mhLya2gsJ5hPiK7.jpg','2026-06-28 04:32:10','2026-06-29 12:46:59'),(68,'both','payment-link-default-logo','--','2026-06-28 04:32:34','2026-06-28 04:32:34'),(69,'both','payment-link-default-logo','--','2026-06-28 04:32:35','2026-06-28 04:32:35'),(70,'both','payment-link-default-logo','--','2026-06-28 04:32:37','2026-06-28 04:32:37'),(71,'both','payment-link-default-logo','--','2026-06-28 04:32:57','2026-06-28 04:32:57'),(72,'both','payment-link-default-logo','--','2026-06-28 04:32:57','2026-06-28 04:32:57');
 ;
 UNLOCK TABLES;
 
@@ -415,8 +425,8 @@ CREATE TABLE `pp_faq` (
   `title` text NOT NULL,
   `description` text NOT NULL,
   `status` enum('active','inactive') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `brand_id` (`brand_id`,`created_date`,`updated_date`),
   KEY `status` (`status`)
@@ -459,8 +469,8 @@ CREATE TABLE `pp_gateways` (
   `btn_text_color` text DEFAULT NULL,
   `tab` enum('mfs','bank','global') NOT NULL,
   `status` enum('active','inactive') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `brand_id` (`brand_id`,`slug`),
   KEY `g_id` (`gateway_id`),
@@ -475,7 +485,6 @@ CREATE TABLE `pp_gateways` (
 
 LOCK TABLES `pp_gateways` WRITE;
 ;
-INSERT INTO `pp_gateways` VALUES (1,'6020478430','9675068878','bkash-personal','Bkash Personal','Bkash Personal','http://localhost/profess0r-shop/pp-content/pp-modules/pp-gateways/bkash-personal/assets/logo.jpg','BDT',1.00000000,1000000.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#d12053','#ffffff','#d12053','#ffffff','mfs','active','2026-06-23 14:59:12','2026-06-27 11:22:07'),(3,'1903454180','9675068878','nagad-personal','Nagad Personal','Nagad Personal','http://localhost/profess0r-shop/pp-content/pp-modules/pp-gateways/nagad-personal/assets/logo.jpg','BDT',0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#ed1c24','#ffffff','#ed1c24','#ffffff','mfs','active','2026-06-23 16:40:28','2026-06-29 20:21:06'),(4,'4434196823','9675068878','rocket-personal','Rocket Personal','Rocket Personal','http://localhost/profess0r-shop/pp-content/pp-modules/pp-gateways/rocket-personal/assets/logo.jpg','BDT',0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#8b3392','#ffffff','#8b3392','#ffffff','mfs','active','2026-06-23 19:18:41','2026-06-25 11:28:04'),(5,'9414935650','9675068878','binance-personal','Binance Personal','Binance Personal','http://localhost/profess0r-shop/pp-content/pp-modules/pp-gateways/binance-personal/assets/logo.jpg','USDT',0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#f0b90b','#000000','#f0b90b','#000000','global','active','2026-06-25 12:55:53','2026-07-01 20:15:30'),(8,'1351760010','9675068878','--','City Bank','City Bank PLC','http://localhost/piprapay/pp-media/storage/5YOPXTVZtFRxmysPEurjVDj0cdJEtm.jpg','BDT',0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#000000','#000000','#000000','#000000','bank','active','2026-06-25 13:28:42','2026-06-28 03:59:59'),(9,'7107235275','9675068878','bkash-personal','Bkash Personal','Bkash Personal','http://localhost/piprapay/pp-content/pp-modules/pp-gateways/bkash-personal/assets/images/bkash.png','BDT',0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#d12053','#ffffff','#d12053','#ffffff','mfs','active','2026-06-27 08:15:35','2026-06-27 10:40:59'),(10,'6745315581','9675068878','pathaopay-personal','PathaoPay Personal','PathaoPay Personal','http://localhost/piprapay/pp-content/pp-modules/pp-gateways/pathaopay-personal/assets/logo.jpg','BDT',0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#3b82de','#ffffff','#3b82de','#ffffff','mfs','inactive','2026-06-27 11:11:32','2026-06-28 04:37:04'),(11,'1043698564','9675068878','cellfin-personal','Cellfin Personal','Cellfin Personal','http://localhost/piprapay/pp-content/pp-modules/pp-gateways/cellfin-personal/assets/logo.jpg','BDT',0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#00803d','#ffffff','#00803d','#ffffff','mfs','active','2026-06-29 13:28:46','2026-06-29 13:29:14'),(13,'3458563186','9675068878','upay-personal','Upay Personal','Upay Personal','http://localhost/piprapay/pp-content/pp-modules/pp-gateways/upay-personal/assets/logo.jpg','BDT',0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000,'#0d56a3','#ffffff','#0d56a3','#ffffff','mfs','active','2026-06-29 13:29:59','2026-06-30 05:19:21');
 ;
 UNLOCK TABLES;
 
@@ -491,8 +500,8 @@ CREATE TABLE `pp_gateways_parameter` (
   `gateway_id` varchar(15) NOT NULL,
   `option_name` varchar(50) NOT NULL,
   `value` text NOT NULL,
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `slug` (`gateway_id`,`option_name`),
   KEY `brand_id` (`brand_id`),
@@ -527,8 +536,8 @@ CREATE TABLE `pp_invoice` (
   `status` enum('paid','unpaid','refunded','canceled') NOT NULL,
   `note` text DEFAULT NULL,
   `private_note` text DEFAULT NULL,
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `ref` (`ref`,`brand_id`),
   KEY `created_date` (`created_date`,`updated_date`),
@@ -559,8 +568,8 @@ CREATE TABLE `pp_invoice_items` (
   `quantity` int(11) NOT NULL DEFAULT 0,
   `discount` decimal(20,8) NOT NULL DEFAULT 0.00000000,
   `vat` decimal(20,8) NOT NULL DEFAULT 0.00000000,
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `invoice_id` (`invoice_id`),
   KEY `brand_id` (`brand_id`),
@@ -592,8 +601,8 @@ CREATE TABLE `pp_payment_link` (
   `currency` text NOT NULL,
   `expired_date` text NOT NULL,
   `status` enum('active','inactive') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   `return_url` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `ref` (`ref`,`brand_id`,`created_date`,`updated_date`),
@@ -622,8 +631,8 @@ CREATE TABLE `pp_payment_link_field` (
   `fieldName` text NOT NULL,
   `value` text NOT NULL,
   `required` enum('true','false') NOT NULL DEFAULT 'true',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `paymentLinkID` (`paymentLinkID`)
 ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -649,8 +658,8 @@ CREATE TABLE `pp_permission` (
   `a_id` varchar(15) NOT NULL,
   `permission` text NOT NULL,
   `status` enum('active','suspend') NOT NULL DEFAULT 'active',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `brand_id` (`brand_id`,`a_id`,`created_date`,`updated_date`)
 ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -673,6 +682,7 @@ DROP TABLE IF EXISTS `pp_sms_data`;
 ;
 CREATE TABLE `pp_sms_data` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
+  `brand_id` varchar(20) NOT NULL DEFAULT '--',
   `source` enum('app','web') NOT NULL DEFAULT 'web',
   `device_id` varchar(15) NOT NULL,
   `sender` varchar(15) NOT NULL DEFAULT '--',
@@ -685,12 +695,12 @@ CREATE TABLE `pp_sms_data` (
   `balance` varchar(70) NOT NULL DEFAULT '--',
   `message` text DEFAULT NULL,
   `reason` text DEFAULT NULL,
-  `type` enum('Personal','Agent','Merchant') NOT NULL DEFAULT 'Personal',
+  `type` enum('Personal','Agent','Merchant','Bank') NOT NULL DEFAULT 'Personal',
   `entry_type` enum('manual','automatic') NOT NULL DEFAULT 'automatic',
   `edit_status` enum('done','pending') NOT NULL DEFAULT 'pending',
-  `status` enum('approved','awaiting-review','used','error') NOT NULL DEFAULT 'approved',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `status` enum('approved','awaiting-review','used','error','deleted') NOT NULL DEFAULT 'approved',
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `device_id` (`sender_key`,`amount`,`trx_id`),
   KEY `created_date` (`created_date`,`updated_date`),
@@ -708,7 +718,6 @@ CREATE TABLE `pp_sms_data` (
 
 LOCK TABLES `pp_sms_data` WRITE;
 ;
-INSERT INTO `pp_sms_data` VALUES (1,'web','--','--','bkash','--','01712345678',25.00000000,'BDT','ABC123XYZ5','1025.00','You have received Tk 25.00 from 01712345678. Ref . Fee Tk 0.00. Balance Tk 1025.00. TrxID ABC123XYZ5 at 25/06/2026 12:54','--','Personal','automatic','pending','approved','2026-06-25 06:54:03','2026-06-25 06:54:03'),(3,'web','--','--','bkash','--','01712345675',25.00000000,'BDT','BBC123XYZ5','1025.00','You have received Tk 25.00 from 01712345675. Ref . Fee Tk 0.00. Balance Tk 1025.00. TrxID BBC123XYZ5 at 25/06/2026 12:54','--','Personal','automatic','pending','awaiting-review','2026-06-25 11:04:05','2026-06-25 11:04:05');
 ;
 UNLOCK TABLES;
 
@@ -741,8 +750,8 @@ CREATE TABLE `pp_transaction` (
   `status` enum('completed','pending','refunded','initiated','canceled') NOT NULL DEFAULT 'initiated',
   `return_url` text DEFAULT NULL,
   `webhook_url` text DEFAULT NULL,
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `brand_id` (`brand_id`,`ref`,`trx_id`),
   KEY `payment_method_id` (`gateway_id`,`sender_key`),
@@ -770,7 +779,7 @@ DROP TABLE IF EXISTS `pp_webhook_log`;
 ;
 CREATE TABLE `pp_webhook_log` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
-  `ref` varchar(15) NOT NULL,
+  `ref` varchar(64) NOT NULL,
   `brand_id` varchar(15) NOT NULL,
   `payload` text NOT NULL,
   `url` text NOT NULL,
@@ -778,8 +787,8 @@ CREATE TABLE `pp_webhook_log` (
   `response_body` text DEFAULT NULL,
   `http_code` text DEFAULT NULL,
   `status` enum('completed','pending','canceled') NOT NULL DEFAULT 'pending',
-  `created_date` varchar(20) NOT NULL,
-  `updated_date` varchar(20) NOT NULL,
+  `created_date` varchar(20) DEFAULT NULL,
+  `updated_date` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `ref` (`ref`),
   KEY `brand_id` (`brand_id`)
@@ -804,6 +813,7 @@ UNLOCK TABLES;
 ;
 
 
+DROP TABLE IF EXISTS `pp_update_logs`;
 CREATE TABLE IF NOT EXISTS `pp_update_logs` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `version` VARCHAR(50) NOT NULL,
@@ -812,13 +822,14 @@ CREATE TABLE IF NOT EXISTS `pp_update_logs` (
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+DROP TABLE IF EXISTS `pp_migrations`;
 CREATE TABLE IF NOT EXISTS `pp_migrations` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `migration` VARCHAR(255) NOT NULL,
     `executed_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO `pp_env` (`brand_id`, `option_name`, `value`, `created_date`) VALUES ('both', 'pp_version', '1.3.2', NOW());
+INSERT INTO `pp_env` (`brand_id`, `option_name`, `value`, `created_date`, `updated_date`) VALUES ('both', 'pp_version', '2.0.0', NOW(), NOW());
 
 
 
@@ -836,6 +847,7 @@ CREATE TABLE `pp_notifications` (
 
 
 
+DROP TABLE IF EXISTS `pp_system_logs`;
 CREATE TABLE `pp_system_logs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `error_level` varchar(50) DEFAULT NULL,
@@ -847,3 +859,22 @@ CREATE TABLE `pp_system_logs` (
   `created_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `pp_admin_audit`;
+CREATE TABLE IF NOT EXISTS pp_admin_audit (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  actor_id VARCHAR(40) NOT NULL,
+  actor_name VARCHAR(120) NOT NULL,
+  actor_role VARCHAR(25) NOT NULL,
+  brand_id VARCHAR(40) NOT NULL DEFAULT '',
+  brand_name VARCHAR(120) NOT NULL DEFAULT '',
+  category VARCHAR(30) NOT NULL,
+  action_name VARCHAR(64) NOT NULL,
+  outcome VARCHAR(12) NOT NULL,
+  target VARCHAR(255) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL,
+  KEY actor_activity (actor_id, id),
+  KEY category_activity (category, id),
+  KEY activity_time (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+

@@ -25,11 +25,11 @@
         public function fields()
         {
             return [
-                ['name' => 'binance_uid',    'label' => 'Binance UID',  'type' => 'text'],
-                ['name' => 'api_key',        'label' => 'Api Key',      'type' => 'text'],
-                ['name' => 'secret_key',     'label' => 'Secret Key',   'type' => 'text'],
-                ['name' => 'qr_code',        'label' => 'QR Code',      'type' => 'image'],
-                ['name' => 'conversion_rate','label' => 'Conversion Rate — কত টাকায় ১ USDT? (e.g. 130 = 130 BDT per 1 USDT)', 'type' => 'text'],
+                ['name' => 'binance_uid',    'label' => 'Binance UID',                                    'type' => 'text',  'required' => true,  'placeholder' => 'Enter your Binance UID'],
+                ['name' => 'api_key',        'label' => 'API Key',                                        'type' => 'text',  'required' => true,  'placeholder' => 'Enter Binance API Key'],
+                ['name' => 'secret_key',     'label' => 'Secret Key',                                     'type' => 'text',  'required' => true,  'placeholder' => 'Enter Binance Secret Key'],
+                ['name' => 'qr_code',        'label' => 'QR Code',                                        'type' => 'image', 'required' => false],
+                ['name' => 'conversion_rate','label' => 'Conversion Rate (e.g. 130 = 130 BDT per 1 USDT)','type' => 'text',  'required' => true,  'placeholder' => '130'],
             ];
         }
 
@@ -74,7 +74,7 @@
                 ],
                 [
                     'icon'  => '', 'text' => '5', 'copy' => true,
-                    'value' => '', // filled below in process_payment display
+                    'value' => '', 
                     'vars'  => ['{amount}' => '', '{currency}' => 'USDT'],
                 ],
                 ['icon' => '', 'text' => '6', 'copy' => false],
@@ -82,19 +82,27 @@
             ];
         }
 
-        // ── Helper: compute USDT amount (2 decimals) ───────────────────────────
         private function calc_usdt($data)
         {
-            $local_amount    = floatval($data['transaction']['local_net_amount'] ?? 0);
-            $conversion_rate = floatval($data['options']['conversion_rate']      ?? 0);
-            $txnCurrency     = $data['transaction']['currency'] ?? '';
+            $local_amount   = floatval($data['transaction']['local_net_amount'] ?? 0);
+            $local_currency = strtoupper(trim((string)($data['transaction']['local_currency'] ?? '')));
+            if ($local_amount > 0 && ($local_currency === 'USDT' || $local_currency === 'USD')) {
+                return round($local_amount, 2);
+            }
+            if ($local_amount <= 0) {
+                $baseAmt  = floatval($data['transaction']['amount'] ?? 0);
+                $fee      = floatval($data['transaction']['processing_fee'] ?? 0);
+                $discount = floatval($data['transaction']['discount_amount'] ?? 0);
+                $local_amount = max(0, $baseAmt + $fee - $discount);
+            }
+            $conversion_rate = floatval($data['options']['conversion_rate'] ?? 0);
+            $txnCurrency     = strtoupper(trim((string)($data['transaction']['currency'] ?? '')));
 
             if ($txnCurrency === 'USDT' || $txnCurrency === 'USD') {
                 return round($local_amount, 2);
             }
 
             if ($conversion_rate > 0) {
-                // local currency → USDT
                 $usdt = $local_amount / $conversion_rate;
             } else {
                 $usdt = $local_amount;
@@ -107,19 +115,22 @@
         {
             global $db_prefix;
 
-            // ── Generate standard 2-decimal amount ─────────────────────────────
             $binance_amount = $this->calc_usdt($data);
 
-            // Store expected amount in DB so ipn() can verify exact match
-            $ref        = $data['transaction']['ref'];
-            $existingRow = json_decode(getData($db_prefix.'transaction', "WHERE ref='".$ref."'", '* FROM', []), true);
+            $ref = (string) ($data['transaction']['ref'] ?? '');
+            $existingRow = json_decode(getData($db_prefix.'transaction', 'WHERE ref = :ref', '* FROM', [':ref' => $ref]), true);
             if (!empty($existingRow['response'][0])) {
                 $storedSender = $existingRow['response'][0]['sender'] ?? '';
-                if (strpos($storedSender, 'bnc_expect:') === false) {
-                    updateData($db_prefix.'transaction', ['sender'], ['bnc_expect:'.$binance_amount], "ref='".$ref."'");
-                } else {
-                    // Already stored — use stored value for UI consistency
-                    $binance_amount = floatval(str_replace('bnc_expect:', '', $storedSender));
+                $storedVal = (strpos($storedSender, 'bnc_expect:') === 0)
+                    ? floatval(str_replace('bnc_expect:', '', $storedSender))
+                    : 0;
+                if ($storedVal > 0) {
+                    $binance_amount = $storedVal;
+                } elseif ($binance_amount > 0) {
+                    $safeRef = preg_replace('/[^A-Za-z0-9_-]/', '', $ref);
+                    if ($safeRef !== '') {
+                        updateData($db_prefix.'transaction', ['sender'], ['bnc_expect:'.$binance_amount], "ref='".$safeRef."'");
+                    }
                 }
             }
 
@@ -128,9 +139,9 @@
 ?>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700&display=swap');
-/* Hide the default gateway logo since we have our own in the yellow header */
+
 .company-logo { display: none !important; }
-/* Parent card has 20px padding. -20px aligns it perfectly to the edges. */
+
 .zini-gateway-card { border-radius: 12px !important; overflow: hidden !important; padding-top: 20px !important; }
 .zini-bnc-wrap { font-family: 'Anek Bangla', sans-serif; color: #1f2937; margin: 5px -20px 0px -20px; }
 .zini-bnc-header { background: #fcd535; padding: 20px 24px 24px 24px; text-align: center; border-radius: 0; }
@@ -234,12 +245,12 @@
                 <form class="payment-form-submit" method="POST" enctype="multipart/form-data">
                     <input type="hidden" name="bpid" value="<?php echo $data['transaction']['ref'] ?>">
                     <input type="hidden" name="binance_amount_usdt" value="<?php echo $binance_amount ?>">
-                    
+
                     <div class="zini-bnc-form-group">
                         <label>Binance Order ID</label>
                         <input type="text" name="order_id" class="zini-bnc-input" placeholder="e.g. 1928374650" required autocomplete="off">
                     </div>
-                    
+
                     <button class="zini-bnc-btn payment-form-btn" type="submit">Verify Payment</button>
                 </form>
             </div>
@@ -291,37 +302,18 @@ document.addEventListener("DOMContentLoaded",function(){
             if (ob_get_length()) { ob_clean(); }
             header('Content-Type: application/json');
 
-            $bpid     = trim($_POST['bpid']     ?? '');
-            $order_id = trim($_POST['order_id'] ?? '');
-
-            // 1. Basic validation
-            if ($order_id === '') {
-                echo json_encode(['status'=>'false','title'=>'Missing Order ID','message'=>'Please enter the Binance Order ID.']);
+            $bpid = is_string($_POST['bpid'] ?? null) ? trim($_POST['bpid']) : '';
+            $order_id = is_string($_POST['order_id'] ?? null) ? trim($_POST['order_id']) : '';
+            if (!preg_match('/^[A-Za-z0-9_.:-]{1,70}$/D', $order_id)) {
+                echo json_encode(['status'=>'false','title'=>'Invalid Order ID','message'=>'Enter a valid Binance Order ID.']);
+                return;
+            }
+            $tx = ppGatewayPayment($bpid, $data);
+            if (!$tx || $tx['status'] !== 'initiated') {
+                echo json_encode(['status'=>'false','title'=>'Invalid Request','message'=>'This payment is unavailable for verification.']);
                 return;
             }
 
-            // 2. Duplicate check
-            if (pp_check_transaction_id($order_id)) {
-                echo json_encode(['status'=>'false','title'=>'Already Used','message'=>'This Order ID has already been used.']);
-                return;
-            }
-
-            // 3. Valid invoice
-            if (!pp_check_transaction($bpid)) {
-                echo json_encode(['status'=>'false','title'=>'Invalid Request','message'=>'Payment reference not found.']);
-                return;
-            }
-
-            // 4. Fetch transaction row
-            global $db_prefix;
-            $txRow = json_decode(getData($db_prefix.'transaction', "WHERE ref='".addslashes($bpid)."'", '* FROM', []), true);
-            if (empty($txRow['response'][0])) {
-                echo json_encode(['status'=>'false','title'=>'Error','message'=>'Transaction not found.']);
-                return;
-            }
-            $tx = $txRow['response'][0];
-
-            // 5. Gateway options
             $gateway_options = $data['gateway']['options'] ?? [];
             if (!is_array($gateway_options)) {
                 $gateway_options = json_decode($gateway_options, true) ?? [];
@@ -329,25 +321,22 @@ document.addEventListener("DOMContentLoaded",function(){
             $api_key    = trim($gateway_options['api_key']    ?? '');
             $secret_key = trim($gateway_options['secret_key'] ?? '');
 
-            // 6. Recover expected USDT amount from DB
             $stored_sender  = $tx['sender'] ?? '';
             $expected_usdt  = null;
             if (strpos($stored_sender, 'bnc_expect:') === 0) {
                 $expected_usdt = floatval(str_replace('bnc_expect:', '', $stored_sender));
             }
-            
+
             if ($expected_usdt === null) {
                 echo json_encode(['status'=>'false','title'=>'Error','message'=>'System could not find the expected offset amount for this invoice.']);
                 return;
             }
 
-            // 7. No API keys -> return error
             if (empty($api_key) || $api_key === '--' || empty($secret_key) || $secret_key === '--') {
                 echo json_encode(['status'=>'false','title'=>'Configuration Error','message'=>'API Key or Secret Key is missing in admin panel.']);
                 return;
             }
 
-            // 8. Call Binance /sapi/v1/pay/transactions directly with Retry Logic
             $max_retries = 3;
             $attempt = 0;
             $response = false;
@@ -358,7 +347,7 @@ document.addEventListener("DOMContentLoaded",function(){
                 $ts     = round(microtime(true) * 1000);
                 $params = http_build_query(['limit' => 100, 'timestamp' => $ts]);
                 $sig    = hash_hmac('sha256', $params, $secret_key);
-                $url    = 'https://binance-proxy-mauve.vercel.app/api/proxy/sapi/v1/pay/transactions?' . $params . '&signature=' . $sig;
+                $url    = 'https://api.binance.com/sapi/v1/pay/transactions?' . $params . '&signature=' . $sig;
 
                 $ch = curl_init();
                 curl_setopt_array($ch, [
@@ -366,36 +355,36 @@ document.addEventListener("DOMContentLoaded",function(){
                     CURLOPT_HTTPGET        => true,
                     CURLOPT_RETURNTRANSFER => true,
                     CURLOPT_TIMEOUT        => 15,
-                    CURLOPT_SSL_VERIFYPEER => false, // Sometimes local XAMPP misses CA certs causing reset
-                    CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4, // Force IPv4 to prevent IPv6 routing issues
+                    CURLOPT_SSL_VERIFYPEER => true,
+                    CURLOPT_SSL_VERIFYHOST => 2,
+                    CURLOPT_FOLLOWLOCATION => false,
+                    CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4, 
                     CURLOPT_HTTPHEADER     => [
                         'X-MBX-APIKEY: ' . $api_key,
                         'Connection: keep-alive'
                     ],
                 ]);
-                
+
                 $response  = curl_exec($ch);
                 $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                
+
                 if ($response === false || $response === '' || $http_code === 0) {
                     $curl_error = curl_error($ch);
                     curl_close($ch);
                     $attempt++;
-                    sleep(1); // wait 1 second before retry
+                    sleep(1); 
                     continue;
                 }
-                
+
                 curl_close($ch);
-                break; // success
+                break; 
             }
 
-            // 9. cURL network error (Timeout/No response after retries)
             if ($response === false || $response === '' || $http_code === 0) {
                 echo json_encode(['status'=>'false','title'=>'Network Error','message'=>'cURL Error after ' . $max_retries . ' attempts: ' . ($curl_error ? $curl_error : 'Unknown Network Timeout')]);
                 return;
             }
 
-            // 10. Parse API response
             $res      = json_decode($response, true);
             $res_code = (string)($res['code'] ?? 'NO_CODE');
             $err_msg  = $res['msg'] ?? ($res['message'] ?? 'Unknown API Error');
@@ -405,7 +394,6 @@ document.addEventListener("DOMContentLoaded",function(){
                 return;
             }
 
-            // 11. Search for matching transaction
             $matched         = null;
             $received_amount = 0.0;
             $received_curr   = '';
@@ -415,16 +403,12 @@ document.addEventListener("DOMContentLoaded",function(){
                 $entry_txn_id   = trim((string)($entry['transactionId'] ?? ''));
                 $entry_amount   = floatval($entry['amount']             ?? 0);
                 $entry_currency = strtoupper(trim($entry['currency']    ?? ''));
-                
-                // Binance Pay direction: we only care about incoming money
+
                 if ($entry_amount <= 0) continue;
 
-                // Match by orderId or transactionId
                 if ($entry_order_id !== $order_id && $entry_txn_id !== $order_id) continue;
 
-                // Amount check (±0.05 USDT tolerance)
-                $diff = abs($entry_amount - $expected_usdt);
-                if ($diff > 0.05) {
+                if ($entry_txn_id === '' || bccomp(number_format($entry_amount, 2, '.', ''), number_format($expected_usdt, 2, '.', ''), 2) !== 0) {
                     echo json_encode([
                         'status'  => 'false',
                         'title'   => 'Amount Mismatch',
@@ -436,8 +420,7 @@ document.addEventListener("DOMContentLoaded",function(){
                     return;
                 }
 
-                // Currency check
-                if ($entry_currency !== 'USDT' && $entry_currency !== '') {
+                if ($entry_currency !== 'USDT') {
                     echo json_encode(['status'=>'false','title'=>'Wrong Currency','message'=>'Payment must be in USDT. Received: '.$entry_currency]);
                     return;
                 }
@@ -448,7 +431,6 @@ document.addEventListener("DOMContentLoaded",function(){
                 break;
             }
 
-            // Not found in ledger
             if ($matched === null) {
                 echo json_encode(['status'=>'false','title'=>'Transaction Not Found',
                     'message'=>'Order ID "'.htmlspecialchars($order_id).'" not found in Binance Pay history. Check carefully and try again.'
@@ -456,21 +438,17 @@ document.addEventListener("DOMContentLoaded",function(){
                 return;
             }
 
-            // 12. Mark completed
             $source_info = [
                 ['label' => 'Binance Order ID',   'value' => $order_id],
                 ['label' => 'Amount Paid (USDT)', 'value' => number_format($received_amount, 2)],
                 ['label' => 'Expected (USDT)',    'value' => number_format($expected_usdt, 2)],
             ];
 
-            $set_result = pp_set_transaction_status($bpid, 'completed', $data['gateway']['gateway_id'], $order_id, $source_info);
-
-            if (!$set_result) {
-                updateData($db_prefix.'transaction',
-                    ['status','trx_id','gateway_id','updated_date'],
-                    ['completed', $order_id, $data['gateway']['gateway_id'], getCurrentDatetime('Y-m-d H:i:s')],
-                    "ref='".addslashes($bpid)."'"
-                );
+            $transferId = (string) $matched['transactionId'];
+            $aliases = array_values(array_filter([(string) ($matched['orderId'] ?? '')]));
+            if (!pp_set_transaction_status($bpid, 'completed', $data['gateway']['gateway_id'], $transferId, $source_info, $aliases, $tx)) {
+                echo json_encode(['status' => 'false', 'title' => 'Payment could not be applied', 'message' => 'Refresh the payment status or contact support.']);
+                return;
             }
 
             echo json_encode([

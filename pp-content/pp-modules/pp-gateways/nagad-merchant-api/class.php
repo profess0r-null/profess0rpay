@@ -34,21 +34,25 @@
                     'name'  => 'app_account',
                     'label' => 'App Account',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'merchant_id',
                     'label' => 'Merchant ID',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'private_key',
                     'label' => 'Private Key',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'public_key',
                     'label' => 'Public Key',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'mode',
@@ -65,6 +69,19 @@
             ];
         }
 
+        private function nagad_config($data = [])
+        {
+            return [
+                'NAGAD_APP_ENV' => ($data['options']['mode'] ?? 'sandbox') === 'sandbox' ? 'development' : 'production',
+                'NAGAD_APP_LOG' => '1',
+                'NAGAD_APP_ACCOUNT' => $data['options']['app_account'] ?? '',
+                'NAGAD_APP_MERCHANTID' => $data['options']['merchant_id'] ?? '',
+                'NAGAD_APP_MERCHANT_PRIVATE_KEY' => $data['options']['private_key'] ?? '',
+                'NAGAD_APP_MERCHANT_PG_PUBLIC_KEY' => $data['options']['public_key'] ?? '',
+                'NAGAD_APP_TIMEZONE' => 'Asia/Dhaka',
+            ];
+        }
+
         function process_payment($data = []){
             if(file_exists(__DIR__ . '/vendor/autoload.php')){
                require_once __DIR__ . '/vendor/autoload.php';
@@ -73,97 +90,97 @@
                 exit();
             }
 
+            $url = pp_site_url();
+            $parts = explode('?', $url, 2);
+            $queryString = str_replace('/?', '&', $parts[1] ?? '');
+            parse_str($queryString, $params);
+            if (!empty($params['merchant']) && !empty($params['order_id']) && !empty($params['status'])) {
+                $this->callback($data);
+                return;
+            }
+
             echo '<center><div class="spinner-border text-primary m-3 loading-123412341234" role="status"><span class="visually-hidden">Loading...</span></div></center>';
 
-            $config = [
-                'NAGAD_APP_ENV' => ($data['options']['mode'] ?? 'sandbox') === 'sandbox' ? 'development' : 'production',
-                'NAGAD_APP_LOG' => '1',
-                'NAGAD_APP_ACCOUNT' => $data['options']['app_account'] ?? '', //demo
-                'NAGAD_APP_MERCHANTID' => $data['options']['merchant_id'] ?? '', //demo
-                'NAGAD_APP_MERCHANT_PRIVATE_KEY' => $data['options']['private_key'] ?? '',
-                'NAGAD_APP_MERCHANT_PG_PUBLIC_KEY' => $data['options']['public_key'] ?? '',
-                'NAGAD_APP_TIMEZONE' => 'Asia/Dhaka',
-            ];
+            $config = $this->nagad_config($data);
 
+            try {
+                $sess = (string) (time() . mt_rand(1000, 9999));
 
-            $url = pp_site_url();
+                set_env('nagad-merchant-api-pp_'.$sess, $data['transaction']['ref']);
 
-            // First, get the query string after '?'
-            $parts = explode('?', $url, 2);
-            $queryString = isset($parts[1]) ? $parts[1] : '';
+                $nagad = new Base($config, [
+                    'amount' => (string) round((float) $data['transaction']['local_net_amount'], 2),
+                    'invoice' => $sess,
+                    'merchantCallback' => pp_callback_url(),
+                ]);
 
-            // Sometimes there is a '/?' in the middle, replace it with '&' to normalize
-            $queryString = str_replace('/?', '&', $queryString);
+                $nagad->payNow($nagad);
+            } catch (\Throwable $e) {
+                echo '<div class="alert alert-danger" role="alert">'.htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8').'</div><style>.loading-123412341234{display: none;}</style>';
+                return;
+            }
+        }
 
-            // Parse the query parameters
-            parse_str($queryString, $params);
-
-            // Now you can access the values
-            $merchant = $params['merchant'] ?? '';
-            $order_id = $params['order_id'] ?? '';
-            $status = $params['status'] ?? '';
-
-            if(!empty($merchant) && !empty($order_id) && !empty($status)){
-                $responseArray = Helper::successResponse(pp_site_url());
-
-                if($responseArray['status'] == 'Aborted'){
-                    echo '<div class="alert alert-danger" role="alert">Transaction Canceled</div><style>.loading-123412341234{display: none;}</style>';
-                }else{
-                    if (isset($responseArray['payment_ref_id'], $responseArray['status']) && $responseArray['status'] == "Success") {
-                        $helper = new Helper($config);
-                        try {
-                            $response = $helper->verifyPayment($responseArray['payment_ref_id']);
-
-                            $buffer = json_decode($response, true);
-                            
-                            if (isset($buffer['status']) && $buffer['status'] =='Success'){
-                                $transaction_id = (get_env('nagad-merchant-api-pp_'.$buffer['orderId']) == "") ? 0 : get_env('nagad-merchant-api-pp_'.$buffer['orderId']);
-
-                                if($transaction_id == $data['transaction']['ref']){
-                                    $moreinfo = [
-                                        [
-                                            'label' => 'Client Mobile Number',
-                                            'value' => $buffer['clientMobileNo']
-                                        ],
-                                        [
-                                            'label' => 'Service Type',
-                                            'value' => $buffer['serviceType']
-                                        ]
-                                    ];
-
-                                    pp_set_transaction_status($data['transaction']['ref'], 'completed', $data['gateway']['gateway_id'], $buffer['issuerPaymentRefNo'], $moreinfo);
-
-                                    echo "<script>location.reload();</script>";
-                                }else{
-                                    echo '<div class="alert alert-danger" role="alert">Invalid Transaction</div><style>.loading-123412341234{display: none;}</style>';
-                                }
-                            }else{
-                                echo '<div class="alert alert-danger" role="alert">Transaction '.$buffer['status'].'</div><style>.loading-123412341234{display: none;}</style>';
-                            }
-                        } catch (Exception $e) {
-                            echo '<div class="alert alert-danger" role="alert">'.$e->getMessage().'</div><style>.loading-123412341234{display: none;}</style>';
-                        }
-                    }else{
-                        echo '<div class="alert alert-danger" role="alert">Transaction '.$responseArray['status'].'</div><style>.loading-123412341234{display: none;}</style>';
-                    }
-                }
+        function callback($data = []){
+            if(file_exists(__DIR__ . '/vendor/autoload.php')){
+               require_once __DIR__ . '/vendor/autoload.php';
             }else{
-                try {
-                    $sess = rand();
+                echo '<div class="alert alert-danger" role="alert">Nagad SDK not found</div><style>.loading-123412341234{display: none;}</style>';
+                return;
+            }
 
-                    set_env('nagad-merchant-api-pp_'.$sess, $data['transaction']['ref']);
-                    
-                    $nagad = new Base($config, [
-                        'amount' => (string) round($data['transaction']['local_net_amount']),
-                        'invoice' => $sess,
-                        'merchantCallback' => pp_callback_url(),
-                    ]);
-            
-                    $status = $nagad->payNow($nagad);
-                } catch (\Xenon\NagadApi\Exception\ExceptionHandler $e) {
-                    echo '<div class="alert alert-danger" role="alert">'.$e->getMessage().'</div><style>.loading-123412341234{display: none;}</style>';
-                    exit();
+            echo '<center><div class="spinner-border text-primary m-3 loading-123412341234" role="status"><span class="visually-hidden">Loading...</span></div></center>';
+
+            $config = $this->nagad_config($data);
+            $responseArray = Helper::successResponse(pp_site_url());
+            $cbStatus = $responseArray['status'] ?? ($_GET['status'] ?? '');
+            $paymentRefId = $responseArray['payment_ref_id'] ?? ($_GET['payment_ref_id'] ?? '');
+
+            if ($cbStatus === 'Aborted') {
+                echo '<div class="alert alert-danger" role="alert">Transaction Canceled</div><style>.loading-123412341234{display: none;}</style>';
+                return;
+            }
+
+            if ($paymentRefId !== '' && $cbStatus === 'Success') {
+                $helper = new Helper($config);
+                try {
+                    $response = $helper->verifyPayment($paymentRefId);
+                    $buffer = json_decode((string) $response, true);
+
+                    if (isset($buffer['status']) && $buffer['status'] === 'Success') {
+                        $orderId = (string) ($buffer['orderId'] ?? '');
+                        $transaction_id = ($orderId !== '' && get_env('nagad-merchant-api-pp_'.$orderId) != '') ? get_env('nagad-merchant-api-pp_'.$orderId) : '';
+                        $expectedAmount = round((float) ($data['transaction']['local_net_amount'] ?? 0), 2);
+                        $paidAmount = (isset($buffer['amount']) && is_numeric($buffer['amount'])) ? round((float) $buffer['amount'], 2) : -1.0;
+
+                        if ($transaction_id !== '' && $transaction_id == $data['transaction']['ref'] && $paidAmount >= 0 && abs($paidAmount - $expectedAmount) <= 0.01) {
+                            $moreinfo = [
+                                [
+                                    'label' => 'Client Mobile Number',
+                                    'value' => $buffer['clientMobileNo'] ?? ''
+                                ],
+                                [
+                                    'label' => 'Service Type',
+                                    'value' => $buffer['serviceType'] ?? ''
+                                ]
+                            ];
+
+                            pp_set_transaction_status($data['transaction']['ref'], 'completed', $data['gateway']['gateway_id'], $buffer['issuerPaymentRefNo'] ?? $paymentRefId, $moreinfo);
+
+                            echo '<script>location.href='.json_encode(pp_checkout_address($data['transaction']['ref']), JSON_HEX_TAG).';</script>';
+                        } else {
+                            echo '<div class="alert alert-danger" role="alert">Invalid Transaction</div><style>.loading-123412341234{display: none;}</style>';
+                        }
+                    } else {
+                        $st = htmlspecialchars((string) ($buffer['status'] ?? 'Failed'), ENT_QUOTES, 'UTF-8');
+                        echo '<div class="alert alert-danger" role="alert">Transaction '.$st.'</div><style>.loading-123412341234{display: none;}</style>';
+                    }
+                } catch (\Throwable $e) {
+                    echo '<div class="alert alert-danger" role="alert">'.htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8').'</div><style>.loading-123412341234{display: none;}</style>';
                 }
+            } else {
+                $st = htmlspecialchars((string) ($cbStatus ?: 'Failed'), ENT_QUOTES, 'UTF-8');
+                echo '<div class="alert alert-danger" role="alert">Transaction '.$st.'</div><style>.loading-123412341234{display: none;}</style>';
             }
         }
     }

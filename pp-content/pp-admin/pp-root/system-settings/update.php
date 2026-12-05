@@ -4,12 +4,10 @@ if (!defined('Profess0rPay_INIT')) {
     exit('Direct access not allowed');
 }
 
-    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])) {
-        http_response_code(403);
-        exit('Access denied. You need permission to perform this action. Please contact the admin.');
-    }
+    $suPerm = json_decode($global_response_permission['response'][0]['permission'], true);
+    $suRole = $global_user_response['response'][0]['role'];
 
-    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', 'manage_update', $global_user_response['response'][0]['role'])) {
+    if (!canAccessPage($suPerm, 'system_settings', $suRole) || !hasPermission($suPerm, 'system_settings', 'manage_update', $suRole)) {
         http_response_code(403);
         exit('Access denied. You need permission to perform this action. Please contact the admin.');
     }
@@ -22,7 +20,7 @@ if (!defined('Profess0rPay_INIT')) {
     $pdo = connectDatabase();
     $stmt = $pdo->prepare("SELECT `value` FROM `{$db_prefix}env` WHERE `option_name` = 'pp_version'");
     $stmt->execute();
-    if($val = $stmt->fetchColumn()) {
+    if ($val = $stmt->fetchColumn()) {
         $currentVersion = $val;
     }
 
@@ -32,67 +30,50 @@ if (!defined('Profess0rPay_INIT')) {
     try {
         $latestRelease = $updater->getLatestRelease();
     } catch (Exception $e) {
-        // API Failed
+
     }
 
-    // Fetch Update Logs from Database
     $update_logs = [];
     try {
         $stmt_logs = $pdo->query("SELECT * FROM `{$db_prefix}update_logs` ORDER BY id DESC LIMIT 15");
         $update_logs = $stmt_logs->fetchAll(PDO::FETCH_ASSOC);
     } catch (Exception $e) {
-        // Table might not exist or empty
+
     }
 
-    // Helper: Render Markdown to HTML
     if (!function_exists('pp_render_markdown')) {
         function pp_render_markdown($text) {
             if (empty($text)) return '';
             $html = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-            
-            // Headings
-            $html = preg_replace('/^### (.+)$/m', '<h4 class="fw-bold mt-3 mb-2 text-primary d-flex align-items-center gap-1"><span class="badge bg-primary-lt p-1 rounded-pill me-1" style="font-size: 10px;">★</span> $1</h4>', $html);
-            $html = preg_replace('/^## (.+)$/m', '<h3 class="fw-bold mt-3 mb-2 border-bottom pb-1">$1</h3>', $html);
-            $html = preg_replace('/^# (.+)$/m', '<h2 class="fw-bold mt-3 mb-2">$1</h2>', $html);
-            
-            // Bold & Italic
+            $html = preg_replace('/^### (.+)$/m', '<h4 class="su-md-h4">$1</h4>', $html);
+            $html = preg_replace('/^## (.+)$/m', '<h3 class="su-md-h3">$1</h3>', $html);
+            $html = preg_replace('/^# (.+)$/m', '<h2 class="su-md-h2">$1</h2>', $html);
             $html = preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', $html);
             $html = preg_replace('/\*([^\*]+?)\*/s', '<em>$1</em>', $html);
-            
-            // Inline Code
-            $html = preg_replace('/`([^`]+)`/', '<code class="px-1.5 py-0.5 rounded bg-light border text-dark font-monospace" style="font-size: 88%;">$1</code>', $html);
-            
-            // Bullet Lists
-            $html = preg_replace('/^[-\*] (.+)$/m', '<li class="mb-1 text-secondary" style="line-height: 1.5;">$1</li>', $html);
-            $html = preg_replace('/((?:<li class="mb-1 text-secondary"[^>]*>.*<\/li>\s*)+)/s', '<ul class="mb-2 ps-3" style="list-style-type: disc;">$1</ul>', $html);
-            
-            // Paragraph breaks
+            $html = preg_replace('/`([^`]+)`/', '<code class="su-code">$1</code>', $html);
+            $html = preg_replace('/^[-\*] (.+)$/m', '<li class="su-md-li">$1</li>', $html);
+            $html = preg_replace('/((?:<li class="su-md-li"[^>]*>.*<\/li>\s*)+)/s', '<ul class="su-md-ul">$1</ul>', $html);
             $html = nl2br($html);
             $html = preg_replace('/<ul([^>]*)><br \/>/s', '<ul$1>', $html);
             $html = preg_replace('/<\/li><br \/>/s', '</li>', $html);
             $html = preg_replace('/<\/ul><br \/>/s', '</ul>', $html);
-            
             return $html;
         }
     }
 
-    // Helper: Parse CHANGELOG.md for Version History
     if (!function_exists('pp_parse_changelog_file')) {
         function pp_parse_changelog_file($filepath) {
-            if (!file_exists($filepath)) return [];
+            if (!$filepath || !file_exists($filepath)) return [];
             $content = file_get_contents($filepath);
             $releases = [];
-            
             $parts = preg_split('/^## \[/m', $content);
             foreach ($parts as $part) {
                 $part = trim($part);
                 if (empty($part) || strpos($part, '# Changelog') !== false) continue;
-                
                 if (preg_match('/^([0-9\.]+)\]\s*-\s*([0-9\-]+)/', $part, $m)) {
                     $ver = $m[1];
                     $date = $m[2];
                     $body = substr($part, strpos($part, "\n") + 1);
-                    
                     $sections = [];
                     $sec_parts = preg_split('/^### /m', $body);
                     foreach ($sec_parts as $sec) {
@@ -111,12 +92,7 @@ if (!defined('Profess0rPay_INIT')) {
                             $sections[$sec_title] = $items;
                         }
                     }
-                    
-                    $releases[] = [
-                        'version' => $ver,
-                        'date' => $date,
-                        'sections' => $sections
-                    ];
+                    $releases[] = ['version' => $ver, 'date' => $date, 'sections' => $sections];
                 }
             }
             return $releases;
@@ -125,462 +101,445 @@ if (!defined('Profess0rPay_INIT')) {
 
     $changelog_path = realpath(__DIR__ . '/../../../../CHANGELOG.md');
     $changelog_releases = pp_parse_changelog_file($changelog_path);
+    $hasRelease = ($latestRelease && isset($latestRelease['tag_name']));
+    $latestVer = $hasRelease ? str_replace('v', '', $latestRelease['tag_name']) : '';
+    $canInstall = ($hasRelease && empty($preflightErrors) && version_compare($currentVersion, $latestVer, '<='));
 ?>
 
-<div class="page-header d-print-none" aria-label="Page header">
-    <div class="container-xl">
-        <div class="row g-3 align-items-center">
-            <div class="col">
-                <div class="page-pretitle">
-                    <ol class="breadcrumb breadcrumb-arrow mb-0">
-                        <li class="breadcrumb-item"><a href="javascript:void(0)" onclick="load_content('System Settings','<?php echo $site_url.$path_admin ?>/system-settings','nav-item-system-settings')">System Settings</a></li>
-                        <li class="breadcrumb-item active"><a href="javascript:void(0)">System Update</a></li>
-                    </ol>
-                </div>
-                <h2 class="page-title d-flex align-items-center gap-2">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon text-primary"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" /><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" /></svg>
-                    System Update & History
-                </h2>
-            </div>
+<style>
+#su-workspace{width:100%;max-width:none;padding:0 12px 36px;font-family:inherit}
+#su-workspace>.container-xl{max-width:none;padding-inline:0}
+.su-head{padding:0 12px}
+.su-crumb{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--pp-dark-muted, #71717a);margin-bottom:6px}
+.su-crumb a{color:var(--pp-dark-muted, #71717a);text-decoration:none;cursor:pointer}
+.su-crumb a:hover{color:var(--pp-dark-blue, #2563eb)}
+.su-crumb svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.su-title{font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--pp-dark-ink, #09090b);margin:0}
+.su-head-actions{display:flex;align-items:center;gap:8px}
+.su-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--pp-dark-line, #e4e4e7);background:var(--pp-dark-surface, #fff);color:var(--pp-dark-ink, #18181b);font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:none;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:background .15s,border-color .15s}
+.su-btn:hover{background:var(--pp-dark-soft, #f4f4f5);color:var(--pp-dark-ink, #09090b)}
+.su-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.su-btn.primary{background:#2563eb;border-color:#2563eb;color:#fff;box-shadow:0 1px 3px rgba(37,99,235,.28)}
+.su-btn.primary:hover{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 
+#su-workspace .su-hero-card{background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:12px;padding:20px 22px;height:100%;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+#su-workspace .su-hero-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+#su-workspace .su-hero-kicker{display:flex;align-items:center;gap:10px}
+#su-workspace .su-icon-tile{width:36px;height:36px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex:none;border:1px solid transparent}
+#su-workspace .su-icon-tile svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#su-workspace .su-icon-tile.cobalt{background:var(--pp-dark-blue-bg, #eff6ff);border-color:var(--pp-dark-blue-line, #bfdbfe);color:var(--pp-dark-blue, #2563eb)}
+#su-workspace .su-icon-tile.green{background:var(--pp-dark-green-bg, #ecfdf5);border-color:var(--pp-dark-green-line, #bbf7d0);color:var(--pp-dark-green, #059669)}
+#su-workspace .su-icon-tile.amber{background:var(--pp-dark-amber-bg, #fffbeb);border-color:var(--pp-dark-amber-line, #fde68a);color:var(--pp-dark-amber, #d97706)}
+#su-workspace .su-icon-tile.rose{background:var(--pp-dark-red-bg, #fff1f2);border-color:var(--pp-dark-red-line, #fecdd3);color:var(--pp-dark-red, #dc2626)}
+#su-workspace .su-hero-label{font-size:13.5px;font-weight:600;color:var(--pp-dark-muted, #52525b)}
+#su-workspace .su-ver-num{font-size:30px;font-weight:800;letter-spacing:-.025em;line-height:1.15;color:var(--pp-dark-ink, #09090b);margin:0}
+#su-workspace .su-ver-num.cobalt{color:var(--pp-dark-blue, #2563eb)}
+#su-workspace .su-ver-num.green{color:var(--pp-dark-green, #059669)}
+#su-workspace .su-ver-num.muted{color:var(--pp-dark-muted, #71717a);font-size:24px}
+#su-workspace .su-hero-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+
+#su-workspace .su-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:9999px;font-size:12px;font-weight:600;border:1px solid transparent;line-height:1.4}
+#su-workspace .su-pill.dot::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#su-workspace .su-pill.cobalt{background:var(--pp-dark-blue-bg, #eff6ff);border-color:var(--pp-dark-blue-line, #bfdbfe);color:var(--pp-dark-blue, #2563eb)}
+#su-workspace .su-pill.green{background:var(--pp-dark-green-bg, #ecfdf5);border-color:var(--pp-dark-green-line, #bbf7d0);color:var(--pp-dark-green, #059669)}
+#su-workspace .su-pill.amber{background:var(--pp-dark-amber-bg, #fffbeb);border-color:var(--pp-dark-amber-line, #fde68a);color:var(--pp-dark-amber, #b45309)}
+#su-workspace .su-pill.rose{background:var(--pp-dark-red-bg, #fff1f2);border-color:var(--pp-dark-red-line, #fecdd3);color:var(--pp-dark-red, #dc2626)}
+#su-workspace .su-pill.zinc{background:var(--pp-dark-soft, #f4f4f5);border-color:var(--pp-dark-line, #e4e4e7);color:var(--pp-dark-muted, #52525b)}
+
+#su-workspace .su-card{background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);margin-bottom:18px;overflow:hidden}
+#su-workspace .su-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:15px 22px;border-bottom:1px solid var(--pp-dark-line, #f1f5f9)}
+#su-workspace .su-card-title{font-size:15.5px;font-weight:600;color:var(--pp-dark-ink, #09090b);margin:0;display:flex;align-items:center;gap:9px}
+#su-workspace .su-card-body{padding:20px 22px}
+#su-workspace .su-alert{background:var(--pp-dark-red-bg, #fff1f2);border:1px solid var(--pp-dark-red-line, #fecdd3);border-radius:12px;padding:16px 20px;margin-bottom:18px;color:var(--pp-dark-red, #9f1239)}
+#su-workspace .su-alert-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--pp-dark-red, #dc2626);margin:0 0 6px}
+#su-workspace .su-release-box{background:var(--pp-dark-soft, #fafafa);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;padding:18px 20px;max-height:280px;overflow-y:auto;margin-bottom:18px;font-size:14px;color:var(--pp-dark-ink, #27272a)}
+#su-workspace .su-code{padding:1px 6px;border-radius:5px;background:var(--pp-dark-soft, #f4f4f5);border:1px solid var(--pp-dark-line, #e4e4e7);font-size:12.5px;color:var(--pp-dark-ink, #18181b)}
+#su-workspace .su-md-h4{font-size:14px;font-weight:700;color:var(--pp-dark-blue, #2563eb);margin:12px 0 6px}
+#su-workspace .su-md-ul{margin:0 0 8px;padding-left:18px}
+#su-workspace .su-md-li{margin-bottom:4px;color:var(--pp-dark-muted, #52525b);line-height:1.55}
+
+#su-workspace .su-progress-wrap{background:var(--pp-dark-soft, #fafafa);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;padding:16px 18px}
+#su-workspace .su-progress-track{height:10px;border-radius:9999px;background:var(--pp-dark-raised, #e4e4e7);overflow:hidden;margin:10px 0 8px}
+#su-workspace .su-progress-bar{height:100%;width:0;background:#2563eb;border-radius:9999px;transition:width .35s ease}
+#su-workspace .su-progress-bar.is-ok{background:#059669}
+#su-workspace .su-progress-bar.is-err{background:#dc2626}
+
+#su-workspace .su-tabs{display:inline-flex;align-items:center;gap:4px;padding:4px;background:var(--pp-dark-soft, #f4f4f5);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px}
+#su-workspace .su-tab{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border:0;border-radius:7px;background:transparent;color:var(--pp-dark-muted, #52525b);font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+#su-workspace .su-tab:hover{color:var(--pp-dark-ink, #09090b)}
+#su-workspace .su-tab.active{background:var(--pp-dark-surface, #fff);color:var(--pp-dark-blue, #2563eb);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+#su-workspace .su-tab svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#su-workspace .su-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:9999px;background:var(--pp-dark-blue-bg, #eff6ff);color:var(--pp-dark-blue, #2563eb);font-size:11.5px;font-weight:700}
+
+#su-workspace .su-timeline{display:flex;flex-direction:column;gap:8px}
+#su-workspace .su-rel-item{border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;background:var(--pp-dark-surface, #fff);overflow:hidden;transition:border-color .15s}
+#su-workspace .su-rel-item:hover{border-color:var(--pp-dark-line-strong, #d4d4d8)}
+#su-workspace .su-rel-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border:0;background:transparent;cursor:pointer;text-align:left}
+#su-workspace .su-rel-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#su-workspace .su-rel-dot{width:9px;height:9px;border-radius:50%;background:#2563eb;flex:none;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+#su-workspace .su-rel-dot.current{background:#059669;box-shadow:0 0 0 3px rgba(5,150,105,.18)}
+#su-workspace .su-rel-ver{font-size:15px;font-weight:700;color:var(--pp-dark-ink, #09090b)}
+#su-workspace .su-rel-right{display:flex;align-items:center;gap:12px;color:var(--pp-dark-muted, #71717a);font-size:13px}
+#su-workspace .su-rel-date{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+#su-workspace .su-rel-date svg,#su-workspace .su-rel-chev{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+#su-workspace .su-rel-btn[aria-expanded="true"] .su-rel-chev{transform:rotate(180deg)}
+#su-workspace .su-rel-body{padding:14px 18px 16px;background:var(--pp-dark-soft, #fafafa);border-top:1px solid var(--pp-dark-line, #f1f5f9)}
+#su-workspace .su-sec-block{margin-bottom:12px}
+#su-workspace .su-sec-block:last-child{margin-bottom:0}
+#su-workspace .su-sec-list{margin:6px 0 0;padding-left:18px;font-size:13.5px;color:var(--pp-dark-muted, #52525b);line-height:1.6}
+#su-workspace .su-sec-list li{margin-bottom:3px}
+
+#su-workspace .su-table-wrap{border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;overflow:hidden}
+#su-workspace .su-table{width:100%;margin:0;border-collapse:collapse}
+#su-workspace .su-table thead th{background:var(--pp-dark-soft, #fafafa);color:var(--pp-dark-muted, #52525b);font-size:13px;font-weight:600;padding:11px 16px;border-bottom:1px solid var(--pp-dark-line, #e4e4e7);text-align:left;white-space:nowrap}
+#su-workspace .su-table tbody td{padding:13px 16px;font-size:14px;color:var(--pp-dark-ink, #18181b);border-bottom:1px solid var(--pp-dark-line, #f1f5f9);vertical-align:middle}
+#su-workspace .su-table tbody tr:last-child td{border-bottom:0}
+#su-workspace .su-table tbody tr:hover{background:var(--pp-dark-soft, #fafafa)}
+
+#modal-confirm-update .modal-dialog{max-width:440px}
+#modal-confirm-update .modal-content{border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:14px;box-shadow:0 24px 55px -14px rgba(9,9,11,.24);overflow:hidden}
+#modal-confirm-update .modal-header{padding:17px 22px;border-bottom:1px solid var(--pp-dark-line, #e4e4e7)}
+#modal-confirm-update .modal-title{font-size:15.5px;font-weight:600;color:var(--pp-dark-ink, #09090b)}
+#modal-confirm-update .modal-body{padding:18px 22px;font-size:13.5px;color:var(--pp-dark-muted, #52525b)}
+#modal-confirm-update .modal-footer{padding:14px 22px;background:var(--pp-dark-soft, #fafafa);border-top:1px solid var(--pp-dark-line, #e4e4e7);display:flex;justify-content:flex-end;gap:10px}
+
+[data-bs-theme="dark"] .su-title,[data-bs-theme="dark"] #su-workspace .su-card-title,[data-bs-theme="dark"] #su-workspace .su-ver-num,[data-bs-theme="dark"] #su-workspace .su-rel-ver{color:#f4f4f5}
+[data-bs-theme="dark"] #su-workspace .su-hero-card,[data-bs-theme="dark"] #su-workspace .su-card,[data-bs-theme="dark"] #su-workspace .su-rel-item{background:#18181b;border-color:#27272a}
+[data-bs-theme="dark"] #su-workspace .su-rel-body,[data-bs-theme="dark"] #su-workspace .su-table thead th,[data-bs-theme="dark"] #su-workspace .su-release-box{background:#111114;border-color:#27272a}
+[data-bs-theme="dark"] #su-workspace .su-tab.active{background:#27272a;color:#60a5fa}
+</style>
+
+<div class="page-header d-print-none" aria-label="Page header">
+    <div class="container-xl su-head" style="max-width:none;">
+        <div class="row g-2 align-items-end">
+            <div class="col">
+                <div class="su-crumb">
+                    <a href="javascript:void(0)" onclick="load_content('System Settings','<?php echo $site_url.$path_admin ?>/system-settings','nav-item-system-settings')">System Settings</a>
+                    <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                    <span>System Update</span>
+                </div>
+                <h2 class="su-title">System Update &amp; History</h2>
+            </div>
             <div class="col-auto ms-auto d-print-none">
-                <a href="#section-history" class="btn btn-outline-primary btn-sm d-flex align-items-center justify-content-center gap-1" onclick="document.getElementById('section-history').scrollIntoView({behavior: 'smooth'})">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 8l0 4l2 2" /><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" /></svg>
-                    View Update History
-                </a>
+                <div class="su-head-actions">
+                    <button type="button" class="su-btn" onclick="load_content('System Settings','<?php echo $site_url.$path_admin ?>/system-settings','nav-item-system-settings')">Back</button>
+                    <button type="button" class="su-btn primary" onclick="load_content('System Update','<?php echo $site_url.$path_admin ?>/system-settings/update','nav-item-system-settings')">
+                        <svg viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg>
+                        Check for Updates
+                    </button>
+                </div>
             </div>
         </div>
     </div>
 </div>
 
-<div class="page-body">
-    <style>
-        /* Mobile responsive cards for the Installation Logs table */
-        @media (max-width: 767px) {
-            #tab-install-logs .table-responsive {
-                border: 0;
-            }
-            #tab-install-logs table {
-                border: 0;
-            }
-            #tab-install-logs table thead {
-                display: none;
-            }
-            #tab-install-logs table tr {
-                display: block;
-                border: 1px solid #e6e8eb;
-                border-radius: 8px;
-                margin-bottom: 15px;
-                padding: 10px;
-                background-color: #fff;
-                box-shadow: 0 1px 3px rgba(0,0,0,0.05);
-            }
-            #tab-install-logs table td {
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                border-bottom: 1px solid #f1f3f5;
-                padding: 10px 5px !important;
-                text-align: left;
-            }
-            #tab-install-logs table td:last-child {
-                border-bottom: 0;
-            }
-            #tab-install-logs table td::before {
-                content: attr(data-label);
-                font-size: 11px;
-                text-transform: uppercase;
-                font-weight: 600;
-                color: #6c7a91;
-                margin-bottom: 4px;
-            }
-            /* Timeline responsiveness */
-            .timeline-event {
-                margin-bottom: 1rem !important;
-            }
-            .timeline-event-content {
-                padding: 1rem !important;
-            }
-        }
-    </style>
+<div class="page-body" id="su-workspace">
     <div class="container-xl">
-        
-        <!-- Version Status Cards -->
-        <div class="row row-cards mb-4">
+
+        <div class="row g-3 mb-4">
             <div class="col-md-6">
-                <div class="card p-3 h-100 shadow-sm border-0" style="background: linear-gradient(135deg, rgba(67, 97, 238, 0.05) 0%, rgba(255, 255, 255, 1) 100%);">
-                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
-                        <span class="text-muted fw-semibold">Current Installed Version</span>
-                        <span class="badge bg-blue-lt">Active System</span>
+                <div class="su-hero-card">
+                    <div class="su-hero-top">
+                        <div class="su-hero-kicker">
+                            <span class="su-icon-tile cobalt" aria-hidden="true">
+                                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M9 16v4M15 16v4"/></svg>
+                            </span>
+                            <span class="su-hero-label">Current Installed Version</span>
+                        </div>
+                        <span class="su-pill cobalt dot">Active System</span>
                     </div>
-                    <div class="d-flex align-items-baseline gap-2 mt-1">
-                        <h1 class="mb-0 fw-bolder text-primary display-6">v<?= htmlspecialchars($currentVersion) ?></h1>
+                    <div>
+                        <p class="su-ver-num cobalt">v<?= htmlspecialchars($currentVersion) ?></p>
+                        <div class="su-hero-foot">
+                            <span class="su-pill zinc">PHP <?= htmlspecialchars(phpversion()) ?></span>
+                        </div>
                     </div>
-                    <p class="text-muted small mt-2 mb-0">Running on PHP <?= phpversion() ?></p>
                 </div>
             </div>
+
             <div class="col-md-6">
-                <div class="card p-3 h-100 shadow-sm border-0" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(255, 255, 255, 1) 100%);">
-                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
-                        <span class="text-muted fw-semibold">Latest Available Version</span>
-                        <span class="badge bg-green-lt">GitHub Release</span>
-                    </div>
-                    <?php if ($latestRelease && isset($latestRelease['tag_name'])): ?>
-                        <?php $latestVer = str_replace('v', '', $latestRelease['tag_name']); ?>
-                        <div class="d-flex align-items-baseline gap-2">
-                            <h1 class="mb-0 fw-bolder <?= version_compare($currentVersion, $latestVer, '<') ? 'text-success' : 'text-primary' ?> display-6" id="latest-ver-tag">v<?= htmlspecialchars($latestVer) ?></h1>
-                        </div>
-                        <?php if (version_compare($currentVersion, $latestVer, '<')): ?>
-                            <span class="badge bg-warning text-white mt-2 d-inline-block shadow-sm" style="width: fit-content; font-size: 12px; padding: 4px 10px;">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler me-1"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4" /><path d="M12 16v.01" /><path d="M12 3a9 9 0 1 0 9 9a9 9 0 0 0 -9 -9" /></svg>
-                                New Update Available!
+                <div class="su-hero-card">
+                    <div class="su-hero-top">
+                        <div class="su-hero-kicker">
+                            <span class="su-icon-tile <?= $hasRelease ? (version_compare($currentVersion, $latestVer, '<') ? 'amber' : 'green') : 'rose' ?>" aria-hidden="true">
+                                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                             </span>
-                        <?php elseif (version_compare($currentVersion, $latestVer, '==')): ?>
-                            <span class="badge bg-primary text-white mt-2 d-inline-block" style="width: fit-content;">Up to Date (Re-install Available)</span>
+                            <span class="su-hero-label">Latest Available Version</span>
+                        </div>
+                        <span class="su-pill green">GitHub Release</span>
+                    </div>
+                    <div>
+                        <?php if ($hasRelease): ?>
+                            <p class="su-ver-num <?= version_compare($currentVersion, $latestVer, '<') ? 'green' : 'cobalt' ?>" id="latest-ver-tag">v<?= htmlspecialchars($latestVer) ?></p>
+                            <div class="su-hero-foot">
+                                <?php if (version_compare($currentVersion, $latestVer, '<')): ?>
+                                    <span class="su-pill amber dot">New Update Available</span>
+                                <?php elseif (version_compare($currentVersion, $latestVer, '==')): ?>
+                                    <span class="su-pill cobalt dot">Up to Date · Re-install Available</span>
+                                <?php else: ?>
+                                    <span class="su-pill green dot">You are on the latest version</span>
+                                <?php endif; ?>
+                            </div>
                         <?php else: ?>
-                            <span class="badge bg-success mt-2 d-inline-block" style="width: fit-content;">You are on the latest version!</span>
+                            <p class="su-ver-num muted">Unavailable</p>
+                            <div class="su-hero-foot">
+                                <span class="su-pill rose dot">Could not fetch release</span>
+                            </div>
                         <?php endif; ?>
-                    <?php else: ?>
-                        <h2 class="mb-0 fw-bold text-muted">Unknown</h2>
-                        <span class="badge bg-danger mt-2 d-inline-block" style="width: fit-content;">Could not fetch release</span>
-                    <?php endif; ?>
+                    </div>
                 </div>
             </div>
         </div>
 
         <?php if (!empty($preflightErrors)): ?>
-            <div class="alert alert-danger mb-4 shadow-sm">
-                <div class="d-flex align-items-center gap-2 mb-2">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon text-danger"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4" /><path d="M12 16v.01" /><path d="M12 3c7.2 0 9 1.8 9 9s-1.8 9 -9 9s-9 -1.8 -9 -9s1.8 -9 9 -9z" /></svg>
-                    <strong class="h4 mb-0">Pre-flight Checks Failed!</strong>
-                </div>
-                Please fix the following issues on your server before proceeding with the update:
-                <ul class="mb-0 mt-2 ps-3">
-                    <?php foreach($preflightErrors as $err) echo "<li>$err</li>"; ?>
+            <div class="su-alert">
+                <h4 class="su-alert-title">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+                    Pre-flight Checks Failed
+                </h4>
+                <p class="mb-2" style="font-size:13.5px;">Please fix the following server issues before installing updates:</p>
+                <ul class="mb-0 ps-3" style="font-size:13.5px;">
+                    <?php foreach ($preflightErrors as $err) echo '<li>' . $err . '</li>'; ?>
                 </ul>
             </div>
-        <?php elseif ($latestRelease && version_compare($currentVersion, str_replace('v', '', $latestRelease['tag_name']), '<=')): ?>
-            
-            <!-- Update Action Card -->
-            <div class="card mb-4 shadow-sm border-0">
-                <div class="card-header bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <h3 class="card-title fw-bold text-dark d-flex align-items-center gap-2 m-0">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon text-primary"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 12h6" /><path d="M12 9v6" /><path d="M12 3a9 9 0 1 0 9 9a9 9 0 0 0 -9 -9" /></svg>
+        <?php elseif ($canInstall): ?>
+            <div class="su-card">
+                <div class="su-card-head">
+                    <h3 class="su-card-title">
+                        <span class="su-icon-tile cobalt" style="width:30px;height:30px;border-radius:8px;"><svg viewBox="0 0 24 24" style="width:15px;height:15px;"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>
                         Release Notes (<?= htmlspecialchars($latestRelease['tag_name']) ?>)
                     </h3>
-                    <span class="badge bg-indigo-lt">Published: <?= date('d M Y', strtotime($latestRelease['published_at'] ?? 'now')) ?></span>
+                    <span class="su-pill cobalt">Published <?= date('d M Y', strtotime($latestRelease['published_at'] ?? 'now')) ?></span>
                 </div>
-                <div class="card-body">
-                    <div style="background: var(--tblr-bg-surface-secondary, #f8fafc); border: 1px solid var(--tblr-border-color, #e2e8f0); padding: 20px; border-radius: 8px; max-height: 280px; overflow-y: auto;" class="mb-4">
+                <div class="su-card-body">
+                    <div class="su-release-box">
                         <?= pp_render_markdown($latestRelease['body'] ?? 'No release notes provided.') ?>
                     </div>
-                    
+
                     <div id="update-action-container">
-                        <button class="btn btn-primary btn-lg shadow-sm" id="btnRunUpdate" data-bs-toggle="modal" data-bs-target="#modal-confirm-update">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon me-1"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" /><path d="M7 11l5 5l5 -5" /><path d="M12 4l0 12" /></svg>
-                            <?php echo version_compare($currentVersion, str_replace('v', '', $latestRelease['tag_name']), '==') ? 'Re-install Update (Force)' : 'Download & Install Update'; ?>
+                        <button type="button" class="su-btn primary" style="height:40px;padding:0 18px;" id="btnRunUpdate" data-bs-toggle="modal" data-bs-target="#modal-confirm-update">
+                            <svg viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/></svg>
+                            <?= version_compare($currentVersion, $latestVer, '==') ? 'Re-install Update (Force)' : 'Download & Install Update' ?>
                         </button>
                     </div>
 
-                    <!-- Update Confirmation Modal -->
-                    <div class="modal modal-blur fade" id="modal-confirm-update" tabindex="-1" role="dialog" aria-hidden="true">
-                      <div class="modal-dialog modal-sm modal-dialog-centered" role="document">
-                        <div class="modal-content">
-                          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                          <div class="modal-status bg-warning"></div>
-                          <div class="modal-body text-center py-4">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="icon mb-2 text-warning icon-lg" width="32" height="32" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v2m0 4v.01" /><path d="M5 19h14a2 2 0 0 0 1.84 -2.75l-7.1 -12.25a2 2 0 0 0 -3.5 0l-7.1 12.25a2 2 0 0 0 1.75 2.75" /></svg>
-                            <h3>Are you sure?</h3>
-                            <div class="text-muted small text-start mt-2">
-                                <p class="mb-2">Do you want to proceed with updating to <strong><?= htmlspecialchars($latestRelease['tag_name']) ?></strong>?</p>
-                                <ul class="mb-0 ps-3">
-                                    <li>Core system files will be replaced safely.</li>
-                                    <li>Custom settings and database will be preserved.</li>
-                                    <li>Takes less than 15 seconds to finish.</li>
-                                </ul>
-                            </div>
-                          </div>
-                          <div class="modal-footer">
-                            <div class="w-100">
-                              <div class="row">
-                                <div class="col"><button class="btn w-100" data-bs-dismiss="modal">Cancel</button></div>
-                                <div class="col"><button class="btn btn-warning w-100" data-bs-dismiss="modal" onclick="startUpdateSequence()">Confirm</button></div>
-                              </div>
-                            </div>
-                          </div>
+                    <div id="update-progress-container" class="su-progress-wrap" style="display:none;">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <strong id="update-status-text" style="color:var(--pp-dark-blue, #2563eb);font-size:14.5px;">Initializing...</strong>
+                            <span id="update-percent" style="font-size:13px;font-weight:700;color:var(--pp-dark-muted, #52525b);">0%</span>
                         </div>
-                      </div>
-                    </div>
-
-                    <!-- Progress Bar Sequence -->
-                    <div id="update-progress-container" style="display: none;">
-                        <div class="d-flex justify-content-between mb-2">
-                            <h3 id="update-status-text" class="mb-0 text-primary fw-bold">Initializing...</h3>
-                            <span id="update-percent" class="text-muted fw-bold">0%</span>
+                        <div class="su-progress-track">
+                            <div id="update-progress-bar" class="su-progress-bar"></div>
                         </div>
-                        <div class="progress progress-lg mb-3" style="height: 12px; border-radius: 6px;">
-                            <div id="update-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" style="width: 0%"></div>
-                        </div>
-                        <p class="text-muted small" id="update-subtext">Please do not close this window.</p>
+                        <p class="m-0" style="font-size:12.5px;color:var(--pp-dark-muted, #71717a);" id="update-subtext">Please do not close this window.</p>
                     </div>
                 </div>
             </div>
 
-            <script>
-                function startUpdateSequence() {
-                    let targetVersion = document.getElementById('latest-ver-tag').innerText.replace('v', '').trim();
-                    let csrf = document.querySelector('input[name="csrf_token_default"]') ? document.querySelector('input[name="csrf_token_default"]').value : '';
-                    
-                    document.getElementById('update-action-container').style.display = 'none';
-                    document.getElementById('update-progress-container').style.display = 'block';
-
-                    const steps = [
-                        { id: 1, text: "Downloading Update...", sub: "Fetching the latest release from GitHub", pct: 25 },
-                        { id: 2, text: "Extracting Files...", sub: "Unpacking update files on server", pct: 50 },
-                        { id: 3, text: "Installing Update...", sub: "Copying new files and updating database", pct: 80 },
-                        { id: 4, text: "Cleaning Up...", sub: "Finalizing and removing temporary files", pct: 100 }
-                    ];
-
-                    let currentStep = 0;
-
-                    function executeNextStep() {
-                        if (currentStep >= steps.length) {
-                            // Done!
-                            document.getElementById('update-status-text').innerText = "Update Successful!";
-                            document.getElementById('update-status-text').className = "mb-0 text-success fw-bold";
-                            document.getElementById('update-subtext').innerText = "System is up to date.";
-                            document.getElementById('update-progress-bar').className = "progress-bar bg-success";
-                            
-                            createToast({
-                                title: 'Update Successful!',
-                                description: 'System has been successfully updated to v' + targetVersion,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-
-                            setTimeout(() => {
-                                load_content('System Update','<?php echo $site_url.$path_admin ?>/system-settings/update','nav-item-system-settings');
-                            }, 2000);
-                            return;
-                        }
-
-                        let step = steps[currentStep];
-                        document.getElementById('update-status-text').innerText = step.text;
-                        document.getElementById('update-subtext').innerText = step.sub;
-                        
-                        $.ajax({
-                            type: 'POST',
-                            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                            data: { 
-                                action: 'process-system-update', 
-                                step: step.id,
-                                target_version: targetVersion,
-                                csrf_token: csrf 
-                            },
-                            success: function(text) {
-                                try {
-                                    let res = typeof text === 'object' ? text : JSON.parse(text.match(/(\{"status":.+\})/s)[1]);
-                                    if (res.status === 'success') {
-                                        document.getElementById('update-progress-bar').style.width = step.pct + "%";
-                                        document.getElementById('update-percent').innerText = step.pct + "%";
-                                        currentStep++;
-                                        executeNextStep();
-                                    } else {
-                                        showError(res.message);
-                                    }
-                                } catch(e) {
-                                    console.error("Parse Error:", e, text);
-                                    showError("Unexpected response from server on Step " + step.id);
-                                }
-                            },
-                            error: function(xhr, status, error) {
-                                console.error("Network Error:", error);
-                                showError("Network connection lost during Step " + step.id);
-                            }
-                        });
-                    }
-
-                    function showError(msg) {
-                        document.getElementById('update-status-text').innerText = "Update Failed!";
-                        document.getElementById('update-status-text').className = "mb-0 text-danger fw-bold";
-                        document.getElementById('update-subtext').innerText = msg;
-                        document.getElementById('update-progress-bar').className = "progress-bar bg-danger";
-                        
-                        createToast({
-                            title: 'Update Failed',
-                            description: msg,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-
-                        setTimeout(() => {
-                            document.getElementById('update-progress-container').style.display = 'none';
-                            document.getElementById('update-action-container').style.display = 'block';
-                            // Reset bar for retry
-                            document.getElementById('update-progress-bar').style.width = "0%";
-                            document.getElementById('update-percent').innerText = "0%";
-                            document.getElementById('update-status-text').className = "mb-0 text-primary fw-bold";
-                            document.getElementById('update-progress-bar').className = "progress-bar progress-bar-striped progress-bar-animated bg-primary";
-                        }, 5000);
-                    }
-
-                    // Start the chain
-                    executeNextStep();
-                }
-            </script>
+            <div class="modal modal-blur fade" id="modal-confirm-update" tabindex="-1" role="dialog" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title">Install Update <?= htmlspecialchars($latestRelease['tag_name']) ?>?</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="mb-2">Proceeding will update Profess0rPay to <strong><?= htmlspecialchars($latestRelease['tag_name']) ?></strong>:</p>
+                            <ul class="mb-0 ps-3">
+                                <li>Core system files will be replaced safely.</li>
+                                <li>Custom settings and database will be preserved.</li>
+                                <li>Typically finishes in under 15 seconds.</li>
+                            </ul>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="su-btn" data-bs-dismiss="modal">Cancel</button>
+                            <button type="button" class="su-btn primary" data-bs-dismiss="modal" onclick="startUpdateSequence()">Confirm &amp; Install</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         <?php endif; ?>
 
-        <!-- SECTION: Update History & Version Changelog -->
-        <div id="section-history" class="mt-4">
-            <div class="card shadow-sm border-0">
-                <div class="card-header bg-transparent">
-                    <ul class="nav nav-tabs card-header-tabs flex-nowrap" data-bs-toggle="tabs" role="tablist" style="overflow-x: auto; overflow-y: hidden; white-space: nowrap; padding-bottom: 1px; -webkit-overflow-scrolling: touch; scrollbar-width: none;">
-                        <style>
-                            .card-header-tabs.flex-nowrap::-webkit-scrollbar {
-                                display: none;
-                            }
-                        </style>
-                        <li class="nav-item" role="presentation">
-                            <a href="#tab-changelog" class="nav-link active fw-bold d-flex align-items-center gap-2" data-bs-toggle="tab" aria-selected="true" role="tab">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon text-primary"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" /><path d="M9 4v16" /><path d="M14 10l2 2l4 -4" /></svg>
-                                Version Changelog History
-                            </a>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <a href="#tab-install-logs" class="nav-link fw-bold d-flex align-items-center gap-2" data-bs-toggle="tab" aria-selected="false" tabindex="-1" role="tab">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon text-success"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2" /><path d="M9 3m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z" /><path d="M9 14l2 2l4 -4" /></svg>
-                                Installation Logs
-                                <?php if (!empty($update_logs)): ?>
-                                    <span class="badge bg-primary-lt ms-1"><?= count($update_logs) ?></span>
-                                <?php endif; ?>
-                            </a>
-                        </li>
-                    </ul>
+        <div id="section-history" class="su-card">
+            <div class="su-card-head">
+                <div class="su-tabs" role="tablist">
+                    <button type="button" class="su-tab active" data-su-tab="changelog" role="tab" aria-selected="true">
+                        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                        Version Changelog
+                    </button>
+                    <button type="button" class="su-tab" data-su-tab="logs" role="tab" aria-selected="false">
+                        <svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="2"/><path d="m9 14 2 2 4-4"/></svg>
+                        Installation Logs
+                        <?php if (!empty($update_logs)): ?>
+                            <span class="su-tab-count"><?= count($update_logs) ?></span>
+                        <?php endif; ?>
+                    </button>
+                </div>
+            </div>
+
+            <div class="su-card-body">
+
+                <div id="su-pane-changelog">
+                    <?php if (empty($changelog_releases)): ?>
+                        <div class="text-center text-muted py-4">No changelog entries found.</div>
+                    <?php else: ?>
+                        <div class="su-timeline">
+                            <?php foreach ($changelog_releases as $idx => $rel):
+                                $isCurr = ($rel['version'] === $currentVersion);
+                                $cid = 'changelog-' . str_replace('.', '-', $rel['version']);
+                                $itemCount = 0;
+                                foreach ($rel['sections'] as $secItems) { $itemCount += count($secItems); }
+                            ?>
+                            <div class="su-rel-item">
+                                <button type="button" class="su-rel-btn" data-bs-toggle="collapse" data-bs-target="#<?= htmlspecialchars($cid) ?>" aria-expanded="false" aria-controls="<?= htmlspecialchars($cid) ?>">
+                                    <span class="su-rel-left">
+                                        <span class="su-rel-dot <?= $isCurr ? 'current' : '' ?>"></span>
+                                        <span class="su-rel-ver">v<?= htmlspecialchars($rel['version']) ?></span>
+                                        <?php if ($isCurr): ?>
+                                            <span class="su-pill green">Current</span>
+                                        <?php endif; ?>
+                                        <span class="su-pill zinc"><?= $itemCount ?> <?= $itemCount === 1 ? 'change' : 'changes' ?></span>
+                                    </span>
+                                    <span class="su-rel-right">
+                                        <span class="su-rel-date">
+                                            <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/></svg>
+                                            <?= date('d M Y', strtotime($rel['date'])) ?>
+                                        </span>
+                                        <svg class="su-rel-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                                    </span>
+                                </button>
+                                <div class="collapse" id="<?= htmlspecialchars($cid) ?>">
+                                    <div class="su-rel-body">
+                                        <?php foreach ($rel['sections'] as $sec_title => $items):
+                                            $low = strtolower($sec_title);
+                                            $tone = ($low === 'added') ? 'green' : (($low === 'fixed') ? 'cobalt' : (($low === 'changed') ? 'amber' : 'zinc'));
+                                        ?>
+                                        <div class="su-sec-block">
+                                            <span class="su-pill <?= $tone ?>"><?= htmlspecialchars(strtoupper($sec_title)) ?></span>
+                                            <ul class="su-sec-list">
+                                                <?php foreach ($items as $item): ?>
+                                                    <li><?= pp_render_markdown($item) ?></li>
+                                                <?php endforeach; ?>
+                                            </ul>
+                                        </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
                 </div>
 
-                <div class="card-body">
-                    <div class="tab-content">
-                        
-                        <!-- TAB 1: Version Changelog Timeline -->
-                        <div class="tab-pane active show" id="tab-changelog" role="tabpanel">
-                            <?php if (empty($changelog_releases)): ?>
-                                <div class="text-center text-muted py-4">No changelog entries found.</div>
-                            <?php else: ?>
-                                <div class="timeline" style="border-left: 2px solid #e2e8f0; padding-left: 24px; position: relative;">
-                                    <?php foreach ($changelog_releases as $rel): ?>
-                                        <div class="mb-4 position-relative">
-                                            <!-- Timeline Dot -->
-                                            <div style="position: absolute; left: -31px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: <?= ($rel['version'] === $currentVersion) ? '#10b981' : '#4361ee' ?>; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(67, 97, 238, 0.2);"></div>
-                                            
-                                            <div class="d-flex align-items-center gap-2 mb-2">
-                                                <h3 class="mb-0 fw-bold text-dark">v<?= htmlspecialchars($rel['version']) ?></h3>
-                                                <a href="javascript:void(0)" class="changelog-info-btn text-primary d-inline-flex align-items-center justify-content-center" data-bs-toggle="collapse" data-bs-target="#changelog-<?= str_replace('.', '-', $rel['version']) ?>" aria-expanded="false" title="View Details" style="width: 24px; height: 24px; border-radius: 50%; background: #eef2ff; transition: all 0.2s; text-decoration: none; outline: none;">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9h.01" /><path d="M11 12h1v4h1" /></svg>
-                                                </a>
-                                                <?php if ($rel['version'] === $currentVersion): ?>
-                                                    <span class="badge bg-success-lt fw-bold">Current Version</span>
-                                                <?php endif; ?>
-                                                <span class="text-muted small ms-auto d-flex align-items-center gap-1">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 5m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" /><path d="M16 3l0 4" /><path d="M8 3l0 4" /><path d="M4 11l16 0" /></svg>
-                                                    <?= date('d M Y', strtotime($rel['date'])) ?>
-                                                </span>
-                                            </div>
-
-                                            <div class="collapse" id="changelog-<?= str_replace('.', '-', $rel['version']) ?>">
-                                                <div class="card p-3 bg-light border-0 shadow-none rounded-3 mt-1 mb-3">
-                                                    <?php foreach ($rel['sections'] as $sec_title => $items): ?>
-                                                        <div class="mb-2">
-                                                            <div class="d-flex align-items-center gap-1 mb-1">
-                                                                <?php if (strtolower($sec_title) === 'added'): ?>
-                                                                    <span class="badge bg-green-lt fw-bold" style="font-size: 11px;">+ ADDED</span>
-                                                                <?php elseif (strtolower($sec_title) === 'fixed'): ?>
-                                                                    <span class="badge bg-blue-lt fw-bold" style="font-size: 11px;">✔ FIXED</span>
-                                                                <?php elseif (strtolower($sec_title) === 'changed'): ?>
-                                                                    <span class="badge bg-orange-lt fw-bold" style="font-size: 11px;">⚡ CHANGED</span>
-                                                                <?php else: ?>
-                                                                    <span class="badge bg-secondary-lt fw-bold" style="font-size: 11px;"><?= strtoupper(htmlspecialchars($sec_title)) ?></span>
-                                                                <?php endif; ?>
-                                                            </div>
-                                                            <ul class="mb-0 ps-3 text-secondary" style="font-size: 13.5px; line-height: 1.6;">
-                                                                <?php foreach ($items as $item): ?>
-                                                                    <li><?= pp_render_markdown($item) ?></li>
-                                                                <?php endforeach; ?>
-                                                            </ul>
-                                                        </div>
-                                                    <?php endforeach; ?>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            <?php endif; ?>
-                        </div>
-
-                        <!-- TAB 2: Database Installation Logs -->
-                        <div class="tab-pane" id="tab-install-logs" role="tabpanel">
-                            <div class="table-responsive">
-                                <table class="table table-vcenter card-table table-hover">
-                                    <thead>
+                <div id="su-pane-logs" style="display:none;">
+                    <div class="su-table-wrap">
+                        <div class="table-responsive">
+                            <table class="su-table">
+                                <thead>
+                                    <tr>
+                                        <th>Timestamp</th>
+                                        <th>Target Version</th>
+                                        <th>Status</th>
+                                        <th>Log Details</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($update_logs)): ?>
+                                        <tr><td colspan="4" class="text-center text-muted py-4">No update installation logs found.</td></tr>
+                                    <?php else: foreach ($update_logs as $log):
+                                        $created = $log['created_at'] ?? 'now';
+                                        try {
+                                            $dt = new DateTime($created, new DateTimeZone('UTC'));
+                                            $dt->setTimezone(new DateTimeZone($global_response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka'));
+                                            $ts = $dt->format('d M Y, h:i A');
+                                        } catch (Exception $e) {
+                                            $ts = date('d M Y, h:i A', strtotime($created));
+                                        }
+                                        $isOk = (strtolower($log['status'] ?? '') === 'success');
+                                    ?>
                                         <tr>
-                                            <th>Timestamp</th>
-                                            <th>Target Version</th>
-                                            <th>Status</th>
-                                            <th>Log Details</th>
+                                            <td style="white-space:nowrap;color:var(--pp-dark-muted, #52525b);"><?= htmlspecialchars($ts) ?></td>
+                                            <td><span class="su-pill cobalt">v<?= htmlspecialchars($log['version'] ?? '') ?></span></td>
+                                            <td><span class="su-pill dot <?= $isOk ? 'green' : 'rose' ?>"><?= $isOk ? 'Success' : 'Failed' ?></span></td>
+                                            <td style="color:var(--pp-dark-muted, #52525b);font-size:13.5px;"><?= htmlspecialchars($log['log'] ?? 'N/A') ?></td>
                                         </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php if (empty($update_logs)): ?>
-                                            <tr>
-                                                <td colspan="4" class="text-center text-muted py-4">No update installation logs found in the database.</td>
-                                            </tr>
-                                        <?php else: ?>
-                                            <?php foreach ($update_logs as $log): ?>
-                                                <tr>
-                                                    <td data-label="Timestamp" class="text-nowrap">
-                                                        <?php
-                                                            $created = $log['created_at'] ?? 'now';
-                                                            try {
-                                                                $dt = new DateTime($created, new DateTimeZone('UTC'));
-                                                                $dt->setTimezone(new DateTimeZone($global_response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka'));
-                                                                echo $dt->format('d M Y, h:i A');
-                                                            } catch (Exception $e) {
-                                                                echo date('d M Y, h:i A', strtotime($created));
-                                                            }
-                                                        ?>
-                                                    </td>
-                                                    <td data-label="Target Version">
-                                                        <span class="badge bg-primary-lt fw-bold">v<?= htmlspecialchars($log['version']) ?></span>
-                                                    </td>
-                                                    <td data-label="Status">
-                                                        <?php if (strtolower($log['status']) === 'success'): ?>
-                                                            <span class="badge bg-success-lt fw-bold d-inline-flex align-items-center gap-1">
-                                                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>
-                                                                Success
-                                                            </span>
-                                                        <?php else: ?>
-                                                            <span class="badge bg-danger-lt fw-bold d-inline-flex align-items-center gap-1">
-                                                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>
-                                                                Failed
-                                                            </span>
-                                                        <?php endif; ?>
-                                                    </td>
-                                                    <td data-label="Log Details" class="text-muted small">
-                                                        <?= htmlspecialchars($log['log'] ?? 'N/A') ?>
-                                                    </td>
-                                                </tr>
-                                            <?php endforeach; ?>
-                                        <?php endif; ?>
-                                    </tbody>
-                                </table>
-                            </div>
+                                    <?php endforeach; endif; ?>
+                                </tbody>
+                            </table>
                         </div>
-
                     </div>
                 </div>
             </div>
         </div>
-
     </div>
 </div>
+
+<script data-cfasync="false">
+(function ($) {
+    var ENDPOINT   = <?= json_encode($site_url . $path_admin . '/dashboard', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var UPDATE_URL = <?= json_encode($site_url . $path_admin . '/system-settings/update', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+
+    $(document).off('.suPage');
+
+    $(document).on('click.suPage', '#su-workspace .su-tab', function () {
+        var tab = this.getAttribute('data-su-tab');
+        $('#su-workspace .su-tab').removeClass('active').attr('aria-selected', 'false');
+        $(this).addClass('active').attr('aria-selected', 'true');
+        $('#su-pane-changelog').toggle(tab === 'changelog');
+        $('#su-pane-logs').toggle(tab === 'logs');
+    });
+
+    function startUpdateSequence() {
+        var tagEl = document.getElementById('latest-ver-tag');
+        if (!tagEl) return;
+        var targetVersion = tagEl.innerText.replace('v', '').trim();
+        var csrfEl = document.querySelector('input[name="csrf_token_default"]');
+        var csrf = csrfEl ? csrfEl.value : '';
+
+        document.getElementById('update-action-container').style.display = 'none';
+        document.getElementById('update-progress-container').style.display = 'block';
+
+        function showToast(ok, title, desc) {
+            if (typeof createToast !== 'function') return;
+            var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + (ok ? '#2563eb' : '#dc2626') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/>' + (ok ? '<path d="M9 12l2 2l4 -4"/>' : '<path d="M12 9v4"/><path d="M12 16v.01"/>') + '</svg>';
+            createToast({ title: title, description: desc, svg: svg, timeout: 6000, top: 70 });
+        }
+
+        function showError(msg) {
+            var st = document.getElementById('update-status-text');
+            var bar = document.getElementById('update-progress-bar');
+            st.innerText = 'Update Failed!';
+            st.style.color = 'var(--pp-dark-red, #dc2626)';
+            document.getElementById('update-subtext').innerText = msg;
+            bar.className = 'su-progress-bar is-err';
+            showToast(false, 'Update Failed', msg);
+            setTimeout(function () {
+                document.getElementById('update-progress-container').style.display = 'none';
+                document.getElementById('update-action-container').style.display = 'block';
+                bar.style.width = '0%';
+                bar.className = 'su-progress-bar';
+                document.getElementById('update-percent').innerText = '0%';
+                st.style.color = 'var(--pp-dark-blue, #2563eb)';
+            }, 5000);
+        }
+
+        document.getElementById('update-status-text').innerText = 'Installing signed update';
+        document.getElementById('update-subtext').innerText = 'Downloading and verifying the release before installation.';
+        $.ajax({
+            type: 'POST', url: ENDPOINT, dataType: 'json', timeout: 310000,
+            data: { action: 'process-system-update', step: 4, csrf_token: csrf },
+            success: function (result) {
+                if (result.status !== 'success') { showError(result.message); return; }
+                document.getElementById('update-progress-bar').style.width = '100%';
+                document.getElementById('update-percent').innerText = '100%';
+                document.getElementById('update-status-text').innerText = 'Update installed';
+                showToast(true, 'Update installed', 'System updated to v' + result.version);
+                setTimeout(function () { load_content('System Update', UPDATE_URL, 'nav-item-system-settings'); }, 1500);
+            },
+            error: function () { showError('Could not confirm the update. Reload the update page before retrying.'); }
+        });
+    }
+
+    window.startUpdateSequence = startUpdateSequence;
+})(jQuery);
+</script>

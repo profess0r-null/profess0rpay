@@ -1,14 +1,36 @@
+Options -Indexes
+DirectoryIndex index.php
+
+# LiteSpeed and Apache both support these rules. Do not hide them behind a
+# module-name check: LiteSpeed does not load Apache modules in the same way.
 RewriteEngine On
 
-Options -Indexes
+# Block hidden dotfiles and directories (.git, .env, .agents, etc.)
+RewriteRule (^|/)\.(?!well-known/) - [F,L]
 
-RewriteCond %{THE_REQUEST} \s/+(.+?\.php)[\s?] [NC]
-RewriteCond %1 !^index\.php$
-RewriteRule ^ - [F,L]
+# Block direct web access to logs, keys, configs, SQL dumps, backups, archives, and internal docs
+RewriteRule \.(log|sql|bak|old|orig|env|ini|sh|md|zip|tar|gz|rar|jks|keystore|properties|p12|pem|key|gradle|bat)$ - [F,L,NC]
+RewriteRule ^(diff_.*\.txt|debug\.txt|adapter-stage\.txt|error_log|payment_debug\.log)$ - [F,L,NC]
 
+# Block internal temp / source / test directories if present in webroot
+RewriteRule ^(PipraPay_Temp|zip_temp|tests|docs|piprapayv2apk|profess0rpay-plugins)/ - [F,L,NC]
+
+# Only the front controller (index.php) is publicly executable.
+RewriteCond %{THE_REQUEST} \s/+[^\s?]*\.php[\s?] [NC]
+RewriteRule ^(?!(?:index)\.php$).*\.php$ - [F,L,NC]
+
+# Serve actual assets and directories without rewriting them.
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
 RewriteRule ^ - [L]
 
-
+# Pass the route explicitly: PHP script variables can differ on LiteSpeed.
 RewriteRule ^(.+)$ index.php?page=$1 [QSA,L]
+
+<IfModule php_module>
+    php_flag display_errors Off
+    php_flag display_startup_errors Off
+    php_flag session.use_strict_mode On
+    php_flag session.cookie_httponly On
+    php_value session.cookie_samesite Lax
+</IfModule>

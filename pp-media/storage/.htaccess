@@ -1,0 +1,12 @@
+Options -Indexes
+
+# Disable script execution inside uploaded media storage
+<FilesMatch "\.(php|php[0-9]|phtml|phar|cgi|pl|py|sh|exe|html|htm|xhtml|svg|svgz)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

@@ -8,6 +8,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <script src="<?= htmlspecialchars($site_url, ENT_QUOTES, 'UTF-8') ?>assets/js/pp-theme.js?v=1"></script>
     <meta charset="utf-8">
     <meta name="author" content="QubePlug Bangladesh">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
@@ -28,6 +29,7 @@
             --tblr-font-comic: Comic Sans MS, Comic Sans, Chalkboard SE, Comic Neue, sans-serif, cursive;
         }
     </style>
+    <link rel="stylesheet" href="<?= htmlspecialchars($site_url, ENT_QUOTES, 'UTF-8') ?>assets/css/pp-dark-mode.css?v=1">
 </head>
 <body>
     <div class="container p-2 p-sm-4">
@@ -42,7 +44,7 @@
         </div>
 
         <div class="col-lg-5 mx-auto all-pages">
-            <!-- Page 1: Requirements Check -->
+
             <div class="card active" id="page1">
                 <div class="card-header d-grid">
                     <h3 class="card-title mb-1">System Requirements Check</h3>
@@ -62,9 +64,8 @@
                                             $satisfied_btn = false;
                                         }
 
-                                        // Set status classes and icons
                                         $statusClass = $req['check'] ? 'text-success' : 'text-danger';
-                                        $statusIcon  = $req['check'] ? 'bi-check-circle-fill' : 'bi-x-circle-fill'; // using Bootstrap Icons
+                                        $statusIcon  = $req['check'] ? 'bi-check-circle-fill' : 'bi-x-circle-fill'; 
                                         $statusText  = $req['check'] ? 'Passed' : 'Failed';
 
                                     ?>
@@ -90,7 +91,6 @@
             </div>
         </div>
     </div>
-
 
     <script src="<?php echo $site_url ?>assets/js/tabler.min.js"></script>
     <script src="<?php echo $site_url ?>assets/js/jquery-3.6.4.min.js"></script>

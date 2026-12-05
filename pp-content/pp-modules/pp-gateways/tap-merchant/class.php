@@ -67,7 +67,6 @@
                     'bn' => 'অথবা কিউআর কোড স্ক্যান করুন',
                 ],
 
-
                 '5' => [
                     'en' => 'Enter the Amount: {amount} {currency}',
                     'bn' => 'পরিমাণ লিখুন: {amount} {currency}',
@@ -136,7 +135,6 @@
                     'text' => '7',
                     'copy' => false
                 ],
-
 
             ];
         }

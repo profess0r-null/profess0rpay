@@ -4,7 +4,7 @@
         public function info()
         {
             return [
-                'title'       => 'Bkash Api (Tokenized)',
+                'title'       => 'bKash API (Tokenized)',
                 'logo'        => 'assets/logo.jpg',
                 'currency'        => 'BDT',
                 'tab'        => 'mfs',
@@ -30,21 +30,25 @@
                     'name'  => 'username',
                     'label' => 'Username',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'password',
                     'label' => 'Password',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'app_key',
                     'label' => 'App Key',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'app_secret_key',
                     'label' => 'App Secret Key',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'mode',
@@ -78,34 +82,49 @@
 
             $base_url = (($data['options']['mode'] ?? 'sandbox') === 'live') ? 'https://tokenized.pay.bka.sh/v1.2.0-beta/tokenized' : 'https://tokenized.sandbox.bka.sh/v1.2.0-beta/tokenized';
 
+            $username = str_replace(["\r", "\n", " ", "\t"], "", $data['options']['username'] ?? '');
+            $password = str_replace(["\r", "\n", " ", "\t"], "", $data['options']['password'] ?? '');
+            $app_key = str_replace(["\r", "\n", " ", "\t"], "", $data['options']['app_key'] ?? '');
+            $app_secret = str_replace(["\r", "\n", " ", "\t"], "", $data['options']['app_secret_key'] ?? '');
+
             $request_data = array(
-                'app_key'=> ($data['options']['app_key'] ?? ''),
-                'app_secret'=> ($data['options']['app_secret_key'] ?? '')
-            );	
+                'app_key' => $app_key,
+                'app_secret' => $app_secret
+            );
 
             $url = curl_init($base_url.'/checkout/token/grant');
             $request_data_json=json_encode($request_data);
             $header = array(
-                'Content-Type:application/json',
-                'username:'.($data['options']['username'] ?? ''),				
-                'password:'.($data['options']['password'] ?? '')
-            );	
+                'Content-Type: application/json',
+                'username: ' . $username,
+                'password: ' . $password
+            );
 
             curl_setopt($url,CURLOPT_HTTPHEADER, $header);
             curl_setopt($url,CURLOPT_CUSTOMREQUEST, "POST");
             curl_setopt($url,CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($url,CURLOPT_CONNECTTIMEOUT, 5);
+            curl_setopt($url,CURLOPT_TIMEOUT, 20);
             curl_setopt($url,CURLOPT_POSTFIELDS, $request_data_json);
             curl_setopt($url,CURLOPT_FOLLOWLOCATION, 1);
             curl_setopt($url, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+            curl_setopt($url, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($url, CURLOPT_SSL_VERIFYHOST, 2);
 
-            $token_grand =  json_decode(curl_exec($url), true);
+            $token_grand_raw = curl_exec($url);
+            $token_grand_err = curl_error($url);
+            $token_grand =  json_decode((string) $token_grand_raw, true);
             curl_close($url);
 
-            $token_grand_bk = ($token_grand['id_token'] ?? '');
+            $token_grand_bk = trim((string) ($token_grand['id_token'] ?? ''));
 
-            if($token_grand_bk !== ""){
-                $_SESSION['bk-token'] = $token_grand_bk;
+            if($token_grand_bk === ""){
+                echo "<center>bKash Token Error</center> <style>.loading-123412341234{display: none;}</style>";
+                $errMsg = (string) ($token_grand['statusMessage'] ?? ($token_grand['msg'] ?? ($token_grand_err ?: 'Unable to authenticate with bKash.')));
+                echo "<div style='text-align:center; margin-top:10px; color:red; font-size:14px;'>Error: " . htmlspecialchars($errMsg, ENT_QUOTES, 'UTF-8') . "</div>";
+                return;
             }
+            $_SESSION['bk-token'] = $token_grand_bk;
 
             $requestbody = array(
                 'mode' => '0011',
@@ -118,27 +137,44 @@
             );
             $url = curl_init($base_url.'/checkout/create');                     
             $requestbodyJson = json_encode($requestbody);
-            
+
             $header = array(
                 'Content-Type:application/json',
                 "accept: application/json",
-                'Authorization:' . ($token_grand['id_token'] ?? ''),
-                'X-APP-Key:' . ($data['options']['app_key'] ?? '')
+                'Authorization:' . $token_grand_bk,
+                'X-APP-Key:' . $app_key
             );
 
             curl_setopt($url, CURLOPT_HTTPHEADER, $header);
             curl_setopt($url, CURLOPT_CUSTOMREQUEST, "POST");
             curl_setopt($url, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($url, CURLOPT_CONNECTTIMEOUT, 5);
+            curl_setopt($url, CURLOPT_TIMEOUT, 20);
             curl_setopt($url, CURLOPT_POSTFIELDS, $requestbodyJson);
             curl_setopt($url, CURLOPT_FOLLOWLOCATION, 1);
             curl_setopt($url, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
-            $resultdata = json_decode(curl_exec($url), true);
+            curl_setopt($url, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($url, CURLOPT_SSL_VERIFYHOST, 2);
+
+            $exec_res = curl_exec($url);
+            $resultdata = json_decode($exec_res, true);
             curl_close($url);
 
             if(isset($resultdata['bkashURL'])){
                 echo '<script>location.href="' . $resultdata['bkashURL'] . '";</script>';
             }else{
-                echo "<center>Bkash Initialize Error</center> <style>.loading-123412341234{display: none;}</style>";
+                echo "<center>bKash Initialize Error</center> <style>.loading-123412341234{display: none;}</style>";
+
+                $error_msg = "";
+                if (!empty($token_grand['statusMessage'])) {
+                    $error_msg = $token_grand['statusMessage'];
+                } elseif (!empty($resultdata['message'])) {
+                    $error_msg = $resultdata['message'];
+                }
+
+                if ($error_msg !== "") {
+                    echo "<div style='text-align:center; margin-top:10px; color:red; font-size:14px;'>Error: " . htmlspecialchars($error_msg) . "</div>";
+                }
             }
         }
 
@@ -150,8 +186,13 @@
             $status = $_GET['status'] ?? '';
 
             if($status == "success"){
-                $paymentID = $_GET['paymentID'] ?? '';
-                $auth = $_SESSION['bk-token'] ?? '';
+                $paymentID = trim((string) ($_GET['paymentID'] ?? ''));
+                $auth = trim((string) ($_SESSION['bk-token'] ?? ''));
+                if ($auth === '') {
+                    $tokenData = $this->grantToken($base_url, $data['options'] ?? []);
+                    $auth = trim((string) ($tokenData['token'] ?? ''));
+                }
+                $app_key = str_replace(["\r", "\n", " ", "\t"], "", $data['options']['app_key'] ?? '');
 
                 $post_token = array('paymentID' => $paymentID);
 
@@ -161,42 +202,44 @@
                 $header = array(
                     'Content-Type:application/json',
                     'Authorization:' . $auth,
-                    'X-APP-Key:'.($data['options']['app_key'] ?? '')
+                    'X-APP-Key:' . $app_key
                 );
                 curl_setopt($url, CURLOPT_HTTPHEADER, $header);
                 curl_setopt($url, CURLOPT_CUSTOMREQUEST, "POST");
                 curl_setopt($url, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($url, CURLOPT_CONNECTTIMEOUT, 5);
+                curl_setopt($url, CURLOPT_TIMEOUT, 20);
                 curl_setopt($url, CURLOPT_POSTFIELDS, $posttoken);
                 curl_setopt($url, CURLOPT_FOLLOWLOCATION, 1);
                 curl_setopt($url, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+                curl_setopt($url, CURLOPT_SSL_VERIFYPEER, true);
+                curl_setopt($url, CURLOPT_SSL_VERIFYHOST, 2);
                 $resultdata = curl_exec($url);
 
                 curl_close($url);
 
-                $obj = json_decode($resultdata, true);
+                $obj = json_decode((string) $resultdata, true);
 
-                if(isset($obj['statusMessage'])){
-                    if($obj['statusMessage'] == 'Successful'){
-                        $merchantInvoiceNumber = $obj['merchantInvoiceNumber'];
+                if(isset($obj['statusMessage']) && $obj['statusMessage'] == 'Successful'){
+                    $merchantInvoiceNumber = (string) ($obj['merchantInvoiceNumber'] ?? '');
 
-                        $parts = explode('-BP-', $merchantInvoiceNumber);
+                    $parts = explode('-BP-', $merchantInvoiceNumber, 2);
 
-                        $afterBP = $parts[1] ?? null;
+                    $afterBP = $parts[1] ?? null;
+                    $expectedAmount = round((float) ($data['transaction']['local_net_amount'] ?? 0), 2);
+                    $paidAmount = (isset($obj['amount']) && is_numeric($obj['amount'])) ? round((float) $obj['amount'], 2) : -1.0;
 
-                        if($afterBP == $data['transaction']['ref']){
-                            $moreinfo = [
-                                [
-                                    'label' => 'Payment ID',
-                                    'value' => $obj['paymentID']
-                                ]
-                            ];
+                    if($afterBP == $data['transaction']['ref'] && $paidAmount >= 0 && abs($paidAmount - $expectedAmount) <= 0.01){
+                        $moreinfo = [
+                            [
+                                'label' => 'Payment ID',
+                                'value' => $obj['paymentID'] ?? $paymentID
+                            ]
+                        ];
 
-                            pp_set_transaction_status($data['transaction']['ref'], 'completed', $data['gateway']['gateway_id'], $obj['trxID'], $moreinfo);
+                        pp_set_transaction_status($data['transaction']['ref'], 'completed', $data['gateway']['gateway_id'], $obj['trxID'] ?? $paymentID, $moreinfo);
 
-                            echo "<script>location.reload();</script>";
-                        }else{
-                            echo '<div class="alert alert-danger" role="alert">Transaction not valid or not found.</div><style>.loading-123412341234{display: none;}</style>';
-                        }
+                        echo '<script>location.href='.json_encode(pp_checkout_address($data['transaction']['ref']), JSON_HEX_TAG).';</script>';
                     }else{
                         echo '<div class="alert alert-danger" role="alert">Transaction not valid or not found.</div><style>.loading-123412341234{display: none;}</style>';
                     }

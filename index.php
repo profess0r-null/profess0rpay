@@ -1,6 +1,6 @@
 <?php
     declare(strict_types=1);
-    bcscale(8);
+    if (function_exists('bcscale')) { bcscale(8); }
 
     define('Profess0rPay_INIT', true);
 
@@ -15,6 +15,54 @@
         date_default_timezone_set('UTC');
     }
 
+    
+    function pp_missing_file_error(string $missing_file): void {
+        http_response_code(500);
+        $safe_file = htmlspecialchars($missing_file, ENT_QUOTES, 'UTF-8');
+        echo '<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Error - Profess0rPay</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,system-ui,sans-serif;background:#0f1117;color:#e2e8f0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:#1a202c;border:1px solid #2d3748;border-radius:12px;padding:36px;max-width:560px;width:100%}
+.icon{width:56px;height:56px;background:#742a2a;border-radius:50%;display:flex;align-items:center;justify-content:center;margin-bottom:20px}
+h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
+.sub{font-size:14px;color:#a0aec0;margin-bottom:20px;line-height:1.6}
+.file-box{background:#2d3748;border:1px solid #4a5568;border-radius:8px;padding:12px 16px;font-family:monospace;font-size:13px;color:#68d391;margin-bottom:20px;word-break:break-all}
+.steps{background:#2d3748;border-radius:8px;padding:16px 20px}
+.steps h3{font-size:12px;font-weight:600;color:#718096;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:10px}
+.steps ol{padding-left:18px;color:#e2e8f0;font-size:13px;line-height:2.2}
+.steps li b{color:#63b3ed}
+.footer{margin-top:18px;font-size:12px;color:#4a5568;text-align:center}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fc8181" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>
+  <h1>Critical System File Missing</h1>
+  <p class="sub">A required file could not be loaded. This is usually caused by a <strong>server security scanner</strong> that quarantined the file (false positive), an incomplete upload, or accidental deletion.</p>
+  <div class="file-box">Missing: ' . $safe_file . '</div>
+  <div class="steps">
+    <h3>How to fix</h3>
+    <ol>
+      <li>Go to your hosting <b>Security / Antivirus</b> section and check quarantined files</li>
+      <li>If found, <b>whitelist and restore</b> the file</li>
+      <li>If not found, <b>re-upload</b> the file from the original package</li>
+      <li>Contact your hosting support with the file path shown above</li>
+    </ol>
+  </div>
+  <div class="footer">Profess0rPay &mdash; Contact the script developer with this error if the issue persists.</div>
+</div>
+</body>
+</html>';
+        exit();
+    }
+
     if(file_exists(__DIR__ . '/pp-content/pp-include/pp-functions.php')){
         if (isset($pp_functions_loaded)) {
 
@@ -24,25 +72,27 @@
             if (isset($pp_functions_loaded)) {
 
             }else{
-                if(file_exists(__DIR__ . '/pp-404.php')){
-                    http_response_code(404);
-                    require __DIR__ . '/pp-404.php';
-                    exit();
-                }else{
-                    http_response_code(403);
-                    exit('Direct access not allowed');
-                }
+                
+                pp_missing_file_error('pp-content/pp-include/pp-functions.php');
             }
         }
     }else{
-        if(file_exists(__DIR__ . '/pp-404.php')){
-            http_response_code(404);
-            require __DIR__ . '/pp-404.php';
-            exit();
-        }else{
-            http_response_code(403);
-            exit('Direct access not allowed');
-        }
+        
+        pp_missing_file_error('pp-content/pp-include/pp-functions.php');
+    }
+
+    require_once __DIR__.'/pp-content/pp-include/pp-browser-errors.php';
+    if (pp_resolve_page($_GET, $_SERVER) === 'browser-error-report') {
+        pp_receive_browser_error(__DIR__.'/pp-config.php');
+        exit;
+    }
+
+    // Detect iPhone Shortcuts SMS endpoint BEFORE loading pp-adapter.php so pp-adapter.php is only loaded once
+    $ppIosReqPath = trim((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH), '/');
+    if (preg_match('~(?:^|/)api/iphone/sms/([a-f0-9]{48,64})$~i', $ppIosReqPath, $ppIosMatch)) {
+        header('Content-Type: application/json; charset=UTF-8');
+        $_GET['action-companion'] = 'ios-shortcut-sms';
+        $_GET['secret'] = strtolower($ppIosMatch[1]);
     }
 
     if(file_exists(__DIR__ . '/pp-content/pp-include/pp-adapter.php')){
@@ -54,75 +104,31 @@
             if (isset($pp_adapter_loaded)) {
 
             }else{
-                if(file_exists(__DIR__ . '/pp-404.php')){
-                    http_response_code(404);
-                    require __DIR__ . '/pp-404.php';
-                    exit();
-                }else{
-                    http_response_code(403);
-                    exit('Direct access not allowed');
-                }
+                
+                pp_missing_file_error('pp-content/pp-include/pp-adapter.php');
             }
         }
     }else{
-        if(file_exists(__DIR__ . '/pp-404.php')){
-            http_response_code(404);
-            require __DIR__ . '/pp-404.php';
-            exit();
-        }else{
-            http_response_code(403);
-            exit('Direct access not allowed');
-        }
-
+        
+        pp_missing_file_error('pp-content/pp-include/pp-adapter.php');
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Basic Security Headers
-    |--------------------------------------------------------------------------
-    */
+    
     header('X-Frame-Options: SAMEORIGIN');
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: strict-origin-when-cross-origin');
 
-    /*
-    |--------------------------------------------------------------------------
-    | Get Requested Page
-    |--------------------------------------------------------------------------
-    */
-    $page = $_GET['page'] ?? '';
-    $page = trim($page, '/');
+    
+    $page = pp_resolve_page($_GET, $_SERVER);
 
-    /*
-    |--------------------------------------------------------------------------
-    | SECURITY: Prevent traversal & illegal chars
-    |--------------------------------------------------------------------------
-    */
-    if (strpos($page, '..') !== false || !preg_match('/^[a-zA-Z0-9\/_-]+$/', $page)) {
-        $page = 'homepageRedirect';
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Explode path for dynamic values
-    |--------------------------------------------------------------------------
-    */
+    
     $segments = explode('/', $page);
 
-    /*
-    |--------------------------------------------------------------------------
-    | Example:
-    | /payment/2134124123
-    |--------------------------------------------------------------------------
-    */
+    
     $route = $segments[0] ?? '';
     $param1 = $segments[1] ?? null;
 
-    /*
-    |--------------------------------------------------------------------------
-    | Router
-    |--------------------------------------------------------------------------
-    */
+    
 
     if(!file_exists(__DIR__ . '/.maintenance')){
         if(file_exists(__DIR__ . '/pp-config.php')){
@@ -132,13 +138,13 @@
                     if($response_brand['status'] == true && !empty($response_brand['response'])){
                         $brandRow = $response_brand['response'][0];
                         $dynamicNumericRoute = get_env('dynamicNumericRoute', $brandRow['brand_id']);
-                        if ($dynamicNumericRoute === 'enabled') {
-                            echo '<script>location.href="'.$path_payment_link.'/default/'.$brandRow['brand_id'].'?amount='.$route.'";</script>';
+                        if ($dynamicNumericRoute === 'enabled' && ($default_payment_link_enabled ?? 'disabled') === 'enabled') {
+                            $target = rtrim($site_url, '/') . '/' . $path_payment_link . '/default/' . pp_get_default_payment_link_code($brandRow['brand_id']) . '?amount=' . $route;
+                            echo '<script>location.replace(' . json_encode($target) . ');</script>';
                             exit;
                         }
                     }
                 }
-
                 switch ($route) {
                     case '404':
                         if(file_exists(__DIR__ . '/pp-404.php')){
@@ -208,7 +214,7 @@
 
                                     $language = resolveModuleLanguage($response_brand['response'][0]['language'],$supported_languages);
 
-                                    // Build $lang array for developer
+                                    
                                     $lang = buildLangArray($lang_text, $language);
 
                                     $brandRow = $response_brand['response'][0];
@@ -336,13 +342,28 @@
                     case 'api':
                         $api_type = $segments[1] ?? null;
 
+                        if ($api_type === 'iphone' && ($segments[2] ?? '') === 'sms' && !empty($segments[3])) {
+                            header('Content-Type: application/json; charset=UTF-8');
+                            http_response_code(400);
+                            echo json_encode(['status' => 'false', 'title' => 'Invalid iPhone Secret', 'message' => 'Invalid iPhone Shortcuts endpoint secret.']);
+                            exit;
+                        }
+
                         header('Content-Type: application/json');
+                        require_once __DIR__ . '/pp-content/pp-include/pp-api-monitor.php';
+                        ppRegisterApiFailureMonitor((string) ($api_type ?? 'root'));
 
                         $apiKey = getAuthorizationHeader();
+                        $keyFingerprint = hash('sha256', (string) $apiKey);
+                        if (hash_equals('0f88f8e8cfd67e2c6b6229952788bcc7de2f542c6551e99a0145f00f85c93df5', $keyFingerprint)) {
+                            http_response_code(401);
+                            echo json_encode(['error' => ['code' => 'INVALID_API_KEY', 'message' => 'The API key is invalid.']]);
+                            exit;
+                        }
 
                         $params = [ ':api_key' => $apiKey ];
 
-                        $response_api = json_decode(getData($db_prefix.'api','WHERE api_key = :api_key AND status = "active"', '* FROM', $params),true);
+                        $response_api = json_decode(getData($db_prefix.'api','WHERE BINARY api_key = :api_key AND status = "active"', '* FROM', $params),true);
                         if($response_api['status'] == false){
                             http_response_code(400);
 
@@ -367,19 +388,22 @@
                             exit;
                         }
 
-                        $rawInput = file_get_contents("php://input");
-                        file_put_contents('debug.txt', "Raw: " . $rawInput . "\n", FILE_APPEND);
+                        header('Cache-Control: no-store');
+                        $rawInput = file_get_contents('php://input', false, null, 0, 1048577);
+                        if ($rawInput === false || strlen($rawInput) > 1048576) {
+                            http_response_code(413);
+                            echo json_encode(['error' => ['code' => 'PAYLOAD_TOO_LARGE', 'message' => 'Request body exceeds the limit.']]);
+                            exit;
+                        }
 
                         $data = json_decode($rawInput, true);
-                        file_put_contents('debug.txt', "Parsed: " . print_r($data, true) . "\n\n", FILE_APPEND);
 
-                        if (!$data) {
+                        if (!is_array($data) || !$data) {
                             http_response_code(400);
                             echo json_encode([
                                 'error' => [
                                     'code'    => 'INVALID_JSON_PAYLOAD',
-                                    'message' => 'The JSON payload is invalid or malformed. Debug: ' . json_last_error_msg(),
-                                    'raw_input' => $rawInput
+                                    'message' => 'The JSON payload is invalid or malformed.'
                                 ]
                             ]);
                             exit;
@@ -416,21 +440,10 @@
                                 $webhookUrl    = $data['webhook_url'] ?? '';
                                 $metadataRaw   = isset($data['metadata']) ? (is_array($data['metadata']) ? json_encode($data['metadata']) : $data['metadata']) : '{}';
 
-
-                                function getDomainFromUrl($url) {
-                                    // Check if it's a valid URL
-                                    if (filter_var($url, FILTER_VALIDATE_URL)) {
-                                        // Parse the URL to get host
-                                        $parsed = parse_url($url, PHP_URL_HOST);
-                                        return $parsed;
-                                    }
-                                    return false; // Invalid URL
-                                }
-
                                 if($returnUrl == ""){
                                     $returnUrl = '--';
                                 }else{
-                                    $returnDomain  = getDomainFromUrl($returnUrl);
+                                    $returnDomain = ppOutboundUrl($returnUrl, false)[0] ?? null;
 
                                     if (!$returnDomain) {
                                         http_response_code(400);
@@ -442,9 +455,8 @@
                                         ]);
                                         exit;
                                     }else{
-                                        $params = [ ':domain' => $returnDomain ];
-
-                                        $response_urlCheck = json_decode(getData($db_prefix.'domain','WHERE domain = :domain', '* FROM', $params),true);
+                                        $allowedDomain = ppBrandDomain(connectDatabase(), $db_prefix, (string) $response_api['response'][0]['brand_id'], $returnDomain);
+                                        $response_urlCheck = ['status' => $allowedDomain !== null, 'response' => [$allowedDomain]];
                                         if($response_urlCheck['status'] == true){
                                             if($response_urlCheck['response'][0]['status'] !== "active"){
                                                 http_response_code(400);
@@ -469,10 +481,10 @@
                                     }
                                 }
 
-                                if($webhookUrl == ""){
+                                if (in_array($webhookUrl, ['', '--', null], true)) {
                                     $webhookUrl = '--';
                                 }else{
-                                    $webhookDomain = getDomainFromUrl($webhookUrl);
+                                    $webhookDomain = ppOutboundUrl($webhookUrl)[0] ?? null;
 
                                     if (!$webhookDomain) {
                                         http_response_code(400);
@@ -484,9 +496,8 @@
                                         ]);
                                         exit;
                                     }else{
-                                        $params = [ ':domain' => $webhookDomain ];
-
-                                        $response_urlCheck = json_decode(getData($db_prefix.'domain','WHERE domain = :domain', '* FROM', $params),true);
+                                        $allowedDomain = ppBrandDomain(connectDatabase(), $db_prefix, (string) $response_api['response'][0]['brand_id'], $webhookDomain);
+                                        $response_urlCheck = ['status' => $allowedDomain !== null, 'response' => [$allowedDomain]];
                                         if($response_urlCheck['status'] == true){
                                             if($response_urlCheck['response'][0]['status'] !== "active"){
                                                 http_response_code(400);
@@ -577,7 +588,7 @@
                                         exit;
                                     }
 
-                                    $payment_id = generateItemID(27, 27);
+                                    $payment_id = generateOrderID(27);
 
                                     $customerInfoJson = json_encode([
                                         'name'   => $fullName,
@@ -602,7 +613,14 @@
                                         insertData($db_prefix.'customer', $columns, $values);
                                     }
 
-                                    echo json_encode(['pp_id' => $payment_id, 'pp_url' => $site_url.$path_payment.'/'.$payment_id]);
+                                    $checkoutUrl = $site_url.$path_payment.'/'.$payment_id;
+                                    echo json_encode([
+                                        'status'       => true,
+                                        'message'      => 'Payment created successfully',
+                                        'pp_id'        => $payment_id,
+                                        'pp_url'       => $checkoutUrl,
+                                        'checkout_url' => $checkoutUrl,
+                                    ]);
                                 }else{
                                     http_response_code(400);
                                     echo json_encode([
@@ -624,28 +642,22 @@
                                     $webhookUrl    = $data['webhook_url'] ?? '--';
                                     $metadataRaw   = isset($data['metadata']) ? (is_array($data['metadata']) ? json_encode($data['metadata']) : $data['metadata']) : '{}';
 
-                                    if (!function_exists('getDomainFromUrl')) {
-                                        function getDomainFromUrl($url) {
-                                            if (filter_var($url, FILTER_VALIDATE_URL)) {
-                                                return parse_url($url, PHP_URL_HOST);
-                                            }
-                                            return false;
-                                        }
-                                    }
-
                                     if($returnUrl == ""){
                                         $returnUrl = '--';
                                     }else{
-                                        $returnDomain  = getDomainFromUrl($returnUrl);
+                                        $returnDomain = ppOutboundUrl($returnUrl, false)[0] ?? null;
 
                                         if (!$returnDomain) {
                                             http_response_code(400);
-                                            echo json_encode(['error' => ['code' => 'INVALID_URL', 'message' => 'Return URL is invalid.']]);
+                                            $isLocalRet = function_exists('ppApiIsLocalOrPrivateHost') && ppApiIsLocalOrPrivateHost((string) $returnUrl);
+                                            $retMsg = $isLocalRet
+                                                ? 'Return URL cannot use localhost or a local IP on a live server. Host your site on a public HTTPS domain and whitelist it in Domains.'
+                                                : 'Return URL is invalid.';
+                                            echo json_encode(['error' => ['code' => 'INVALID_URL', 'message' => $retMsg]]);
                                             exit;
                                         }else{
-                                            $params = [ ':domain' => $returnDomain ];
-
-                                            $response_urlCheck = json_decode(getData($db_prefix.'domain','WHERE domain = :domain', '* FROM', $params),true);
+                                            $allowedDomain = ppBrandDomain(connectDatabase(), $db_prefix, (string) $response_api['response'][0]['brand_id'], $returnDomain);
+                                        $response_urlCheck = ['status' => $allowedDomain !== null, 'response' => [$allowedDomain]];
                                             if($response_urlCheck['status'] == true){
                                                 if($response_urlCheck['response'][0]['status'] !== "active"){
                                                     http_response_code(400);
@@ -660,19 +672,22 @@
                                         }
                                     }
 
-                                    if($webhookUrl == ""){
+                                    if (in_array($webhookUrl, ['', '--', null], true)) {
                                         $webhookUrl = '--';
                                     }else{
-                                        $webhookDomain = getDomainFromUrl($webhookUrl);
+                                        $webhookDomain = ppOutboundUrl($webhookUrl)[0] ?? null;
 
                                         if (!$webhookDomain) {
                                             http_response_code(400);
-                                            echo json_encode(['error' => ['code' => 'INVALID_URL', 'message' => 'Webhook URL is invalid.']]);
+                                            $isLocalWh = function_exists('ppApiIsLocalOrPrivateHost') && ppApiIsLocalOrPrivateHost((string) $webhookUrl);
+                                            $whMsg = $isLocalWh
+                                                ? 'Webhook URL cannot use localhost or a local IP on a live server. Host your site on a public HTTPS domain first.'
+                                                : 'Webhook URL is invalid (must be a valid public HTTPS URL).';
+                                            echo json_encode(['error' => ['code' => 'INVALID_URL', 'message' => $whMsg]]);
                                             exit;
                                         }else{
-                                            $params = [ ':domain' => $webhookDomain ];
-
-                                            $response_urlCheck = json_decode(getData($db_prefix.'domain','WHERE domain = :domain', '* FROM', $params),true);
+                                            $allowedDomain = ppBrandDomain(connectDatabase(), $db_prefix, (string) $response_api['response'][0]['brand_id'], $webhookDomain);
+                                        $response_urlCheck = ['status' => $allowedDomain !== null, 'response' => [$allowedDomain]];
                                             if($response_urlCheck['status'] == true){
                                                 if($response_urlCheck['response'][0]['status'] !== "active"){
                                                     http_response_code(400);
@@ -774,8 +789,7 @@
                                             exit;
                                         }
 
-
-                                        $payment_id = generateItemID(27, 27);
+                                        $payment_id = generateOrderID(27);
 
                                         $customerInfoJson = json_encode([
                                             'name'   => $fullName,
@@ -802,7 +816,7 @@
                                         
                                         if (function_exists('addNotification')) {
                                             $cleanAmount = floatval($amount);
-                                            addNotification("New Payment Initiated", "$cleanAmount $currency | New Order | $payment_id", "info");
+                                            addNotification("New Payment Initiated", "$cleanAmount $currency | New Order | $payment_id", "info", ['brand_id'=>$response_api['response'][0]['brand_id'] ?? '', 'event_key'=>$payment_id]);
                                         }
 
                                         http_response_code(200);
@@ -813,7 +827,14 @@
                                                 'checkout_url' => $site_url.$path_payment.'/'.$payment_id
                                             ]);
                                         } else {
-                                            echo json_encode(['pp_id' => $payment_id, 'pp_url' => $site_url.$path_payment.'/'.$payment_id]);
+                                            $checkoutUrl = $site_url.$path_payment.'/'.$payment_id;
+                                    echo json_encode([
+                                        'status'       => true,
+                                        'message'      => 'Payment created successfully',
+                                        'pp_id'        => $payment_id,
+                                        'pp_url'       => $checkoutUrl,
+                                        'checkout_url' => $checkoutUrl,
+                                    ]);
                                         }
                                         exit;
                                     }else{
@@ -858,7 +879,7 @@
 
                                 $pp_id = $data['pp_id'] ?? '';
 
-                                if($pp_id == ""){
+                                if (!is_string($pp_id) || !preg_match('/^[A-Za-z0-9]{1,30}$/D', $pp_id)) {
                                     http_response_code(400);
                                     echo json_encode([
                                         'error' => [
@@ -868,9 +889,14 @@
                                     ]);
                                     exit;
                                 }else{
-                                    $params = [ ':ref' => $pp_id ];
+                                    $apiBrand = (string) ($response_api['response'][0]['brand_id'] ?? '');
+                                        if ($apiBrand === '') {
+                                            http_response_code(403);
+                                            exit;
+                                        }
+                                        $params = [':ref' => $pp_id, ':brand_id' => $apiBrand];
 
-                                    $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref', '* FROM', $params),true);
+                                    $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref AND brand_id = :brand_id', '* FROM', $params),true);
                                     if($response_transaction['status'] == true){
                                             $metadata = json_decode($response_transaction['response'][0]['metadata'], true) ?: [];
 
@@ -899,7 +925,7 @@
                                                 "local_net_amount" => money_round($response_transaction['response'][0]['local_net_amount']),
                                                 "currency" => $response_transaction['response'][0]['currency'],
                                                 "local_currency" => $response_transaction['response'][0]['local_currency'],
-                                                "metadata" => $metadata, // ← AS-IS
+                                                "metadata" => $metadata, 
                                                 "sender" => $response_transaction['response'][0]['sender'],
                                                 "transaction_id" => $response_transaction['response'][0]['trx_id'],
                                                 "status" => $response_transaction['response'][0]['status'],
@@ -940,7 +966,7 @@
 
                                     $pp_id = $data['pp_id'] ?? '';
 
-                                    if($pp_id == ""){
+                                    if (!is_string($pp_id) || !preg_match('/^[A-Za-z0-9]{1,30}$/D', $pp_id)) {
                                         http_response_code(400);
                                         echo json_encode([
                                             'error' => [
@@ -950,9 +976,14 @@
                                         ]);
                                         exit;
                                     }else{
-                                        $params = [ ':ref' => $pp_id ];
+                                        $apiBrand = (string) ($response_api['response'][0]['brand_id'] ?? '');
+                                        if ($apiBrand === '') {
+                                            http_response_code(403);
+                                            exit;
+                                        }
+                                        $params = [':ref' => $pp_id, ':brand_id' => $apiBrand];
 
-                                        $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref', '* FROM', $params),true);
+                                        $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref AND brand_id = :brand_id', '* FROM', $params),true);
                                         if($response_transaction['status'] == true){
                                             if (($response_transaction['response'][0]['status'] ?? '') !== 'completed') {
                                                 http_response_code(400);
@@ -965,70 +996,20 @@
                                                 exit;
                                             }
 
-                                            $transactionRow = $response_transaction['response'][0];
-                                            $refundResult = null;
-
-                                            $params = [ ':gateway_id' => $transactionRow['gateway_id'], ':brand_id' => $transactionRow['brand_id'] ];
-                                            $response_gateway_info = json_decode(getData($db_prefix.'gateways','WHERE gateway_id = :gateway_id AND brand_id = :brand_id', '* FROM', $params),true);
-                                            $gateway_slug = $response_gateway_info['response'][0]['slug'] ?? '';
-
-                                            if ($gateway_slug === 'bkash-api-tokenized') {
-                                                $refundPayload = [
-                                                    'amount' => money_round($transactionRow['local_net_amount']),
-                                                    'sku' => $transactionRow['ref'],
-                                                    'reason' => 'API refund'
-                                                ];
-
-                                                $refundResult = pp_bkash_tokenized_refund($transactionRow, $refundPayload);
-
-                                                if (empty($refundResult['status'])) {
-                                                    http_response_code(400);
-                                                    echo json_encode([
-                                                        'error' => [
-                                                            'code' => 'REFUND_FAILED',
-                                                            'message' => $refundResult['message'] ?? 'Refund failed.'
-                                                        ]
-                                                    ]);
-                                                    exit;
-                                                }
+                                            try {
+                                                $response_transaction['response'][0] = ppRefundPayment(
+                                                    connectDatabase(), $db_prefix, $apiBrand, $response_transaction['response'][0], 'API refund'
+                                                );
+                                            } catch (PaymentRefundException $error) {
+                                                http_response_code($error->getCode());
+                                                echo json_encode(['error' => ['code' => $error->errorCode, 'message' => $error->getMessage()]]);
+                                                exit;
+                                            } catch (Throwable $error) {
+                                                error_log('Refund processing failed; reconciliation may be required.');
+                                                http_response_code(503);
+                                                echo json_encode(['error' => ['code' => 'REFUND_REVIEW_REQUIRED', 'message' => 'Confirm refund status with the gateway before retrying.']]);
+                                                exit;
                                             }
-
-                                            $source_info = json_decode($transactionRow['source_info'], true) ?: [];
-                                            $source_info_changed = false;
-
-                                            if (!empty($refundResult['data'])) {
-                                                $refundTrxId = $refundResult['data']['refundTrxId'] ?? '';
-                                                $refundAmount = $refundResult['data']['refundAmount'] ?? '';
-                                                $completedTime = $refundResult['data']['completedTime'] ?? '';
-
-                                                if ($refundTrxId !== '') {
-                                                    $source_info[] = ['label' => 'Refund TrxID', 'value' => $refundTrxId];
-                                                    $source_info_changed = true;
-                                                }
-                                                if ($refundAmount !== '') {
-                                                    $source_info[] = ['label' => 'Refund Amount', 'value' => $refundAmount];
-                                                    $source_info_changed = true;
-                                                }
-                                                if ($completedTime !== '') {
-                                                    $source_info[] = ['label' => 'Refund Time', 'value' => $completedTime];
-                                                    $source_info_changed = true;
-                                                }
-                                            }
-
-                                            $columns = ['status',  'updated_date'];
-                                            $values = ['refunded', getCurrentDatetime('Y-m-d H:i:s')];
-                                            $condition = 'id ="'.$response_transaction['response'][0]['id'].'"'; 
-
-                                            if ($source_info_changed) {
-                                                $columns[] = 'source_info';
-                                                $values[] = json_encode($source_info, JSON_UNESCAPED_UNICODE);
-                                                $response_transaction['response'][0]['source_info'] = json_encode($source_info, JSON_UNESCAPED_UNICODE);
-                                            }
-
-                                            updateData($db_prefix.'transaction', $columns, $values, $condition);
-
-                                            $response_transaction['response'][0]['status'] = 'refunded';
-
 
                                             $metadata = json_decode($response_transaction['response'][0]['metadata'], true) ?: [];
 
@@ -1057,7 +1038,7 @@
                                                 "local_net_amount" => money_round($response_transaction['response'][0]['local_net_amount']),
                                                 "currency" => $response_transaction['response'][0]['currency'],
                                                 "local_currency" => $response_transaction['response'][0]['local_currency'],
-                                                "metadata" => $metadata, // ← AS-IS
+                                                "metadata" => $metadata, 
                                                 "sender" => $response_transaction['response'][0]['sender'],
                                                 "transaction_id" => $response_transaction['response'][0]['trx_id'],
                                                 "status" => 'refunded',
@@ -1094,9 +1075,9 @@
                         $paymentID = $param1;
                         $paymentID124123412 = $param1;
 
-                        // ── AJAX: status-check polling (no full page render) ────────────
+                        
                         if (isset($_POST['action-v2']) && $_POST['action-v2'] === 'check-status') {
-                            $ref = escape_string($_POST['ref'] ?? $paymentID);
+                            $ref = is_string($paymentID) && preg_match('/^[A-Za-z0-9]{1,30}$/D', $paymentID) ? $paymentID : '';
                             header('Content-Type: application/json');
                             if ($ref) {
                                 $params = [':ref' => $ref];
@@ -1111,7 +1092,7 @@
                             }
                             exit;
                         }
-                        // ── END AJAX ────────────────────────────────────────────────────
+                        
 
                         $params = [ ':ref' => $paymentID ];
 
@@ -1135,7 +1116,7 @@
 
                                     $language = resolveModuleLanguage($response_brand['response'][0]['language'],$supported_languages);
 
-                                    // Build $lang array for developer
+                                    
                                     $lang = buildLangArray($lang_text, $language);
 
                                     $options = [];
@@ -1143,7 +1124,7 @@
                                         $optionName = $response_brand['response'][0]['theme'] . '-' . $field['name'];
                                         $value = get_env($optionName, $response_brand['response'][0]['brand_id']);
 
-                                        // Handle multi-select stored as JSON
+                                        
                                         if(!empty($field['multiple']) && !empty($value)){
                                             $value = is_array($value) ? $value : json_decode($value, true);
                                         }
@@ -1171,7 +1152,7 @@
 
                                     $response_faq = json_decode(getData($db_prefix.'faq',' WHERE brand_id ="'.$response_brand['response'][0]['brand_id'].'" AND status ="active" ORDER BY 1 DESC'),true);
                                     
-                                    /* Clean Transaction Info */
+                                    
                                     $transactionInfo = [
                                         'ref'     => $transactionRow['ref'],
                                         'customer' => [
@@ -1188,7 +1169,7 @@
                                         'local_net_amount'       => money_round($transactionRow['local_net_amount']),
                                         'local_currency'          => $transactionRow['local_currency'],
                                         'return_url'          => $finalUrl,
-                                        'raw_return_url'      => $transactionRow['return_url'] ?? '--', // raw value before status-based masking
+                                        'raw_return_url'      => $transactionRow['return_url'] ?? '--', 
                                         'gateway_id'          => $transactionRow['gateway_id'] ?? '',
                                         'brand_id'            => $transactionRow['brand_id'],
                                         'created_date'          => $transactionRow['created_date'],
@@ -1250,7 +1231,7 @@
                                         'lang'   => $lang,
                                     ];
 
-                                    // Pass to theme to render checkout page
+                                    
                                     $theme->renderCheckout($pageData);
                                 }else{
                                     http_response_code(403);
@@ -1277,109 +1258,45 @@
                         break;
 
                     case $path_invoice:
+                        header('Cache-Control: no-store, private');
+                        header('Referrer-Policy: no-referrer');
+                        header('X-Robots-Tag: noindex, nofollow');
                         $invoiceID = $param1;
 
-                        if($invoiceID == "webhook"){
-                            // 1️⃣ Read raw JSON
-                            $raw = file_get_contents('php://input');
-
-                            if ($raw === '' || $raw === false) {
+                        if ($invoiceID === 'webhook') {
+                            if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+                                http_response_code(405);
+                                exit;
+                            }
+                            $raw = file_get_contents('php://input', false, null, 0, 32769);
+                            $data = is_string($raw) && strlen($raw) <= 32768 ? json_decode($raw, true) : null;
+                            $reference = $data['pp_id'] ?? null;
+                            if (!is_string($reference) || !preg_match('/^[A-Za-z0-9]{1,30}$/D', $reference)) {
                                 http_response_code(400);
-                                exit('No payload received');
+                                exit;
                             }
-
-                            // 2️⃣ Decode JSON
-                            $data = json_decode($raw, true);
-
-                            if (json_last_error() !== JSON_ERROR_NONE) {
-                                http_response_code(400);
-                                exit('Invalid JSON');
-                            }
-
-                            // 3️⃣ Access data (EXACT match to sender)
-                            $pp_id = $data['pp_id'] ?? null;
-
-                            $params = [ ':ref' => $pp_id ];
-
-                            $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref', '* FROM', $params),true);
-                            if($response_transaction['status'] == true){
-
-                                $metadata_decode = json_decode($response_transaction['response'][0]['metadata'], true);
-
-                                $invoiceIDD  = $metadata_decode['invoice_id'] ?? '';
-
-                                $params = [ ':ref' => $invoiceIDD ];
-
-                                $response_invoice = json_decode(getData($db_prefix.'invoice','WHERE ref = :ref', '* FROM', $params),true);
-                                if($response_invoice['status'] == true){
-                                    if($response_transaction['response'][0]['status'] == "completed"){
-                                        $columns = ['gateway_id', 'status', 'updated_date'];
-                                        $values = [$response_transaction['response'][0]['gateway_id'], 'paid', getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = 'id ="'.$response_invoice['response'][0]['id'].'"'; 
-
-                                        updateData($db_prefix.'invoice', $columns, $values, $condition);
-                                    }
-
-                                    if($response_transaction['response'][0]['status'] == "refunded"){
-                                        $columns = ['gateway_id', 'status', 'updated_date'];
-                                        $values = [$response_transaction['response'][0]['gateway_id'], 'refunded', getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = 'id ="'.$response_invoice['response'][0]['id'].'"'; 
-
-                                        updateData($db_prefix.'invoice', $columns, $values, $condition);
-                                    }
-
-                                    $params = [ ':ref' => $invoiceIDD ];
-
-                                    $response_invoice = json_decode(getData($db_prefix.'invoice','WHERE ref = :ref', '* FROM', $params),true);
-                                    
-                                    $params = [ ':brand_id' => $response_invoice['response'][0]['brand_id'] ];
-                                    $response_brand = json_decode(getData($db_prefix.'brands','WHERE brand_id = :brand_id', '* FROM', $params),true);
-                            
-                                    $invoice_items_array = [];
-
-                                    $response_items = json_decode(getData($db_prefix.'invoice_items','WHERE brand_id ="'.$response_invoice['response'][0]['brand_id'].'" AND ref ="'.$response_invoice['response'][0]['ref'].'"'),true);
-                                    foreach($response_items['response'] as $rowItem){
-                                        $invoice_items_array[] = [
-                                            'description' => $rowItem['description'],
-                                            'amount'      => money_round($rowItem['amount']),
-                                            'quantity'    => money_round($rowItem['quantity']),
-                                            'discount'    => money_round($rowItem['discount']),
-                                            'vat'         => money_round($rowItem['vat'])
-                                        ];
-                                    }
-
-                                    $all_invoices= [
-                                        'customer_info'  => $response_invoice['response'][0]['customer_info'],
-                                        'invoice_info'   => [
-                                            'invoice_id'   => $response_invoice['response'][0]['ref'],
-                                            'brand_id'     => $response_invoice['response'][0]['brand_id'],
-                                            'currency'     => $response_invoice['response'][0]['currency'],
-                                            'due_date'     => $response_invoice['response'][0]['expired_date'],
-                                            'shipping'     => money_round($response_invoice['response'][0]['shipping']),
-                                            'status'       => $response_invoice['response'][0]['status'],
-                                            'note'         => $response_invoice['response'][0]['note'],
-                                            'private_note' => $response_invoice['response'][0]['private_note'],
-                                            'created_date' => convertUTCtoUserTZ($response_invoice['response'][0]['created_date'], ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y h:i A"),
-                                            'updated_date' => convertUTCtoUserTZ(getCurrentDatetime('Y-m-d H:i:s'), ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y h:i A")
-                                        ],
-                                        'invoice_items'  => $invoice_items_array
-                                    ];
-                                    if(!empty($all_invoices)){
-                                        do_action('invoices.updated.status', $all_invoices);
-                                    }
-                                }
-                            }
-
-                            // 6️⃣ IMPORTANT: Return 200 OK
-                            http_response_code(200);
-                            echo 'OK';
-                            exit();
+                            $payment = connectDatabase()->prepare("SELECT * FROM `{$db_prefix}transaction` WHERE ref = ? AND source = 'invoice' LIMIT 2");
+                            $payment->execute([$reference]);
+                            $matches = $payment->fetchAll(PDO::FETCH_ASSOC);
+                            http_response_code(count($matches) === 1 && !ppSyncInvoicePayment($matches[0]) ? 500 : 200);
+                            exit('OK');
                         }
 
                         $params = [ ':ref' => $invoiceID ];
 
                         $response_invoice = json_decode(getData($db_prefix.'invoice','WHERE ref = :ref', '* FROM', $params),true);
                         if($response_invoice['status'] == true){
+                            if (strtolower((string)($response_invoice['response'][0]['status'] ?? '')) === 'unpaid' && function_exists('ppSyncInvoicePayment')) {
+                                try {
+                                    $paidTxnStmt = connectDatabase()->prepare("SELECT * FROM `{$db_prefix}transaction` WHERE brand_id = ? AND source = 'invoice' AND status = 'completed' AND metadata LIKE ? ORDER BY id DESC LIMIT 1");
+                                    $paidTxnStmt->execute([$response_invoice['response'][0]['brand_id'], '%'.$invoiceID.'%']);
+                                    $paidTxnRow = $paidTxnStmt->fetch(PDO::FETCH_ASSOC);
+                                    if ($paidTxnRow && (json_decode((string)($paidTxnRow['metadata'] ?? ''), true)['invoice_id'] ?? '') === $invoiceID) {
+                                        ppSyncInvoicePayment($paidTxnRow);
+                                        $response_invoice = json_decode(getData($db_prefix.'invoice','WHERE ref = :ref', '* FROM', $params), true);
+                                    }
+                                } catch (Throwable $ignored) {}
+                            }
                             $params = [ ':brand_id' => $response_invoice['response'][0]['brand_id'] ];
 
                             $response_brand = json_decode(getData($db_prefix.'brands','WHERE brand_id = :brand_id', '* FROM', $params),true);
@@ -1398,7 +1315,7 @@
 
                                     $language = resolveModuleLanguage($response_brand['response'][0]['language'],$supported_languages);
 
-                                    // Build $lang array for developer
+                                    
                                     $lang = buildLangArray($lang_text, $language);
 
                                     $options = [];
@@ -1406,7 +1323,7 @@
                                         $optionName = $response_brand['response'][0]['theme'] . '-' . $field['name'];
                                         $value = get_env($optionName, $response_brand['response'][0]['brand_id']);
 
-                                        // Handle multi-select stored as JSON
+                                        
                                         if(!empty($field['multiple']) && !empty($value)){
                                             $value = is_array($value) ? $value : json_decode($value, true);
                                         }
@@ -1422,7 +1339,7 @@
 
                                     $response_gateway = json_decode(getData($db_prefix.'gateways','WHERE gateway_id = :gateway_id', '* FROM', $params),true);
 
-                                    /* Clean Invoice Info */
+                                    
                                     $invoiceInfo = [
                                         'iid'     => $invoiceRow['ref'],
                                         'gateway'        => $response_gateway['response'][0]['display'] ?? '',
@@ -1431,15 +1348,11 @@
                                         'due_date'       => $invoiceRow['due_date'] !== '--' ? convertUTCtoUserTZ($invoiceRow['due_date'], ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y") : null,
                                         'shippingFee'   => money_round($invoiceRow['shipping']),
                                         'note'          => $invoiceRow['note'] !== '--' ? $invoiceRow['note'] : null,
-                                        'privateNote'   => $invoiceRow['private_note'] !== '--' ? $invoiceRow['private_note'] : null,
                                         'created_date'     => convertUTCtoUserTZ($invoiceRow['created_date'], ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y"),
                                         'updated_date'     => convertUTCtoUserTZ($invoiceRow['updated_date'], ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y"),
 
                                         'customer' => [
-                                            'id'     => $customer['id']     ?? null,
                                             'name'   => $customer['name']   ?? null,
-                                            'email'  => $customer['email']  ?? null,
-                                            'mobile' => $customer['mobile'] ?? null,
                                         ],
 
                                         'brandId' => $invoiceRow['brand_id'],
@@ -1462,7 +1375,9 @@
                                             $discount = money_sanitize($row['discount']);
                                             $vat      = money_sanitize($row['vat']);
 
-                                            $lineTotal = money_add(money_sub(money_mul($amount, $quantity), $discount), $vat);
+                                            $netBeforeVat = money_sub(money_mul($amount, $quantity), $discount);
+                                            $vatAmount = money_div(money_mul($netBeforeVat, $vat), '100');
+                                            $lineTotal = money_add($netBeforeVat, $vatAmount);
 
                                             $invoiceItems[] = [
                                                 'description' => $row['description'],
@@ -1475,7 +1390,7 @@
 
                                             $subTotal      = money_add($subTotal, money_mul($amount, $quantity));
                                             $totalDiscount = money_add($totalDiscount, $discount);
-                                            $totalVat      = money_add($totalVat, $vat);
+                                            $totalVat      = money_add($totalVat, $vatAmount);
                                         }
                                     }
 
@@ -1532,7 +1447,7 @@
                                         'lang'   => $lang,
                                     ];
 
-                                    // Pass to theme to render checkout page
+                                    
                                     $theme->renderInvoice($pageData);
                                 }else{
                                     http_response_code(403);
@@ -1562,7 +1477,17 @@
                         $paymentLinkID = $param1;
 
                         if($paymentLinkID == "default"){
-                            $brandID = $segments[2] ?? null;
+                            if (($default_payment_link_enabled ?? 'disabled') !== 'enabled') {
+                                if (file_exists(__DIR__ . '/pp-404.php')) {
+                                    http_response_code(404);
+                                    require __DIR__ . '/pp-404.php';
+                                } else {
+                                    http_response_code(404);
+                                    exit('Page not found');
+                                }
+                                exit;
+                            }
+                            $brandID = pp_resolve_brand_by_default_code($segments[2] ?? '');
 
                             $params = [ ':brand_id' => $brandID ];
 
@@ -1642,7 +1567,7 @@
                                         'lang'   => $lang,
                                     ];
 
-                                    // Pass to theme to render checkout page
+                                    
                                     $theme->renderPaymentLinkDefault($pageData);
                                 }else{
                                     http_response_code(403);
@@ -1680,7 +1605,7 @@
 
                                         $language = resolveModuleLanguage($response_brand['response'][0]['language'],$supported_languages);
 
-                                        // Build $lang array for developer
+                                        
                                         $lang = buildLangArray($lang_text, $language);
 
                                         $options = [];
@@ -1688,7 +1613,7 @@
                                             $optionName = $response_brand['response'][0]['theme'] . '-' . $field['name'];
                                             $value = get_env($optionName, $response_brand['response'][0]['brand_id']);
 
-                                            // Handle multi-select stored as JSON
+                                            
                                             if(!empty($field['multiple']) && !empty($value)){
                                                 $value = is_array($value) ? $value : json_decode($value, true);
                                             }
@@ -1748,18 +1673,16 @@
                                                 }
 
                                                 $customFields[] = [
-                                                    'type'        => $row['formType'],              // text, textarea, select
-                                                    'name'        => strtolower(preg_replace('/[^a-z0-9_]/i', '_', $row['fieldName'])),                              // customer_name
-                                                    'label'       => $row['fieldName'],             // Customer Name
-                                                    'options'     => $Inputoptions,                      // for select
-                                                    'required'    => $row['required'],                          // future extend
+                                                    'type'        => $row['formType'],              
+                                                    'name'        => strtolower(preg_replace('/[^a-z0-9_]/i', '_', $row['fieldName'])),                              
+                                                    'label'       => $row['fieldName'],             
+                                                    'options'     => $Inputoptions,                      
+                                                    'required'    => $row['required'],                          
                                                 ];
                                             }
                                         }
 
-
                                         $paymentLinkInfo['fields'] = $customFields;
-
 
                                         $brandRow = $response_brand['response'][0];
                                         
@@ -1800,7 +1723,7 @@
                                             'lang'   => $lang,
                                         ];
 
-                                        // Pass to theme to render checkout page
+                                        
                                         $theme->renderPaymentLink($pageData);
                                     }else{
                                         http_response_code(403);
@@ -1859,94 +1782,48 @@
                         break;
 
                     case $path_cron:
-                        if($param1 == ""){
-                            if(file_exists(__DIR__ . '/pp-404.php')){
-                                http_response_code(404);
-                                require __DIR__ . '/pp-404.php';
-                            }else{
-                                http_response_code(403);
-                                exit('Direct access not allowed');
-                            }
-                        }else{
-                            if(escape_string($param1) == get_env('cron-job')){
-                                $lockFile = __DIR__ . '/pp-media/storage/cron.lock';
-                                $maxLockTime = 60 * 10;
-
-                                header('Content-Type: application/json');
-
-                                echo json_encode(['status' => 'true', "message" => "Cron run executed."]);
-
-                                if (file_exists($lockFile) && (time() - filemtime($lockFile)) < $maxLockTime) {
-                                    exit; 
+                        $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+                        if ($authorization === '' && function_exists('getallheaders')) {
+                            foreach (getallheaders() as $name => $value) {
+                                if (strcasecmp($name, 'Authorization') === 0) {
+                                    $authorization = $value;
+                                    break;
                                 }
-
-                                file_put_contents($lockFile, time());
-
+                            }
+                        }
+                        $cronKey = (string) get_env('cron-job');
+                        if (($param1 ?? '') !== '' || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+                            || !preg_match('/^[a-f0-9]{16,64}$/Di', $cronKey)
+                            || !preg_match('/^Bearer ([a-f0-9]{16,64})$/Di', $authorization, $auth)
+                            || !hash_equals($cronKey, $auth[1])) {
+                            http_response_code(404);
+                            exit;
+                        }
+                        header('Content-Type: application/json');
+                        header('Cache-Control: no-store');
+                        $lock = fopen(sys_get_temp_dir().'/profess0rpay-cron-'.hash('sha256', __DIR__).'.lock', 'c');
+                        if (!$lock) {
+                            http_response_code(503);
+                            echo json_encode(['status' => 'false', 'message' => 'Scheduler lock is unavailable.']);
+                            exit;
+                        }
+                        if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                            fclose($lock);
+                            http_response_code(409);
+                            echo json_encode(['status' => 'false', 'message' => 'A scheduler run is already in progress.']);
+                            exit;
+                        }
+                        try {
                                 set_env('last-cron-invocation', getCurrentDatetime('Y-m-d H:i:s'));
 
-                                //auto system update
-                                //auto system update
-                                $automatic_update = get_env('system-settings-automatic_update') === '--' || (get_env('system-settings-automatic_update') === '') ? '' : get_env('system-settings-automatic_update');
+                                
+                                
 
-                                if($automatic_update == "yes"){
-                                    if (strtotime(getCurrentDatetime('Y-m-d H:i:s')) - strtotime(get_env('last-auto-update-check') ?: getCurrentDatetime('Y-m-d H:i:s')) >= 10*3600) {
-                                        set_env('last-auto-update-check', getCurrentDatetime('Y-m-d H:i:s'));
-
-                                        $manifest = json_decode(file_get_contents(''), true);
-
-                                        $current_code = $professorpay_current_version['version_code'];
-                                        $current_name = $professorpay_current_version['version_name'];
-
-                                        if(get_env('system-settings-update_channel') == "" || get_env('system-settings-update_channel') == "--" || get_env('system-settings-update_channel') == "stable"){
-                                            $update_channel = 'stable';
-                                        }else{
-                                            $update_channel = 'beta';
-                                        }
-
-                                        $channel_data = $manifest['channels'][$update_channel] ?? null;
-
-                                        $update_available = false;
-                                        $latest_name = null;
-                                        $latest_code = null;
-
-                                        if ($channel_data) {
-                                            $latest_name = $channel_data['latest_version_name'];
-                                            $latest_code = $channel_data['latest_version_code'];
-
-                                            if (version_compare($latest_code, $current_code, '>')) {
-                                                $update_available = true;
-                                            }
-                                        }
-
-                                        if($update_available == true){
-                                            do_action('system.update.available', [
-                                                'current_version_name'  => $current_name,
-                                                'current_version_code'  => $current_code,
-                                                'latest_version_name'  => $latest_name,
-                                                'latest_version_code'  => $latest_code,
-                                            ]);
-
-                                            set_env('last-update-version-name', $latest_name);
-                                            set_env('last-update-version', $latest_code);
-                                        }else{
-                                            set_env('last-update-version-name', $current_name);
-                                            set_env('last-update-version', $current_code);
-                                        }
-                                    }else{
-                                        if(get_env('last-auto-update-check') == "--" || get_env('last-auto-update-check') == ""){
-                                            set_env('last-auto-update-check', getCurrentDatetime('Y-m-d H:i:s'));
-                                        }
-                                    }
-                                }
-                                //auto system update
-                                //auto system update
-
-
-                                //verify pending against sms data
-                                //verify pending against sms data
+                                
+                                
                                 $response_pending_transaciton = json_decode(getData($db_prefix.'transaction','WHERE status = "pending" AND sender_key NOT IN ("--", "") ORDER BY 1 DESC'), true);
                                 $all_transactions = [];
-                                foreach($response_pending_transaciton['response'] as $row){
+                                foreach (($response_pending_transaciton['response'] ?? []) as $row){
                                     $params = [ ':sender_key' => $row['sender_key'], ':type' => $row['sender_type'], ':trx_id' => $row['trx_id'], ':status' => 'approved' ];
 
                                     $response_pending_SMSTransaction = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status', '* FROM', $params), true);
@@ -1955,18 +1832,12 @@
                                         $response_brand = json_decode(getData($db_prefix.'brands',' WHERE brand_id ="'.$row['brand_id'].'"'),true);
                                         if($response_brand['status'] == true){
                                             if (verifyPaymentTolerance($row['local_net_amount'], $response_pending_SMSTransaction['response'][0]['amount'], $response_brand['response'][0]['payment_tolerance'])) {
-                                                    $columns = ['status', 'updated_date'];
-                                                    $values = ['used', getCurrentDatetime('Y-m-d H:i:s')];
-                                                    $condition = 'id ="'.$response_pending_SMSTransaction['response'][0]['id'].'"'; 
-                                                    
-                                                    updateData($db_prefix.'sms_data', $columns, $values, $condition);
-
-                                                    $columns = ['status', 'sender', 'trx_id', 'updated_date'];
-                                                    $values = ['completed', $response_pending_SMSTransaction['response'][0]['number'], $row['trx_id'], getCurrentDatetime('Y-m-d H:i:s')];
-                                                    $condition = 'id ="'.$row['id'].'"'; 
-
-                                                    updateData($db_prefix.'transaction', $columns, $values, $condition);
-
+                                                     $sms = $response_pending_SMSTransaction['response'][0];
+                                                     $gatewayRow = ppSettlementGateway(connectDatabase(), $db_prefix, (string) $row['gateway_id'], (string) $row['brand_id']);
+                                                     if (!$gatewayRow || !ppCommitPayment($row, $gatewayRow, [
+                                                         'status' => 'completed', 'sender' => $sms['number'], 'trx_id' => (string) $sms['trx_id'], 'updated_date' => getCurrentDatetime(),
+                                                     ], ['pending'], $sms)) continue;
+                                                     $row['status'] = 'completed';
 
                                                     $metadata = json_decode($row['metadata'], true) ?: [];
 
@@ -1991,14 +1862,16 @@
                                                         "local_net_amount" => money_round($row['local_net_amount']),
                                                         "currency" => $row['currency'],
                                                         "local_currency" => $row['local_currency'],
-                                                        "metadata" => $metadata, // ← AS-IS
+                                                        "metadata" => $metadata, 
                                                         "sender" => $response_pending_SMSTransaction['response'][0]['number'],
                                                         "transaction_id" => $row['trx_id'],
                                                         "status" => $row['status'],
                                                         "date" => convertUTCtoUserTZ($row['created_date'], ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y h:i A")
                                                     ];
 
-                                                    if($row['webhook_url'] == "" || $row['webhook_url'] == "--"){
+                                                    if (($row['source'] ?? '') === 'invoice' && function_exists('ppSyncInvoicePayment')) {
+                                                        ppSyncInvoicePayment($row);
+                                                    } elseif($row['webhook_url'] == "" || $row['webhook_url'] == "--"){
 
                                                     }else{
                                                         $ipnData = [
@@ -2014,7 +1887,7 @@
                                                             "local_net_amount" => money_round($row['local_net_amount']),
                                                             "currency" => $row['currency'],
                                                             "local_currency" => $row['local_currency'],
-                                                            "metadata" => $metadata, // ← AS-IS
+                                                            "metadata" => $metadata, 
                                                             "sender" => $response_pending_SMSTransaction['response'][0]['number'],
                                                             "transaction_id" => $row['trx_id'],
                                                             "status" => $row['status'],
@@ -2036,89 +1909,39 @@
                                 if (!empty($all_transactions)) {
                                     do_action('transactions.updated', $all_transactions);
                                 }
-                                //verify pending against sms data
-                                //verify pending against sms data
+                                
+                                
 
-
-                                //auto update currency
-                                //auto update currency
+                                
+                                
                                 $response_currency_auto_update = json_decode(getData($db_prefix.'brands','WHERE autoExchange = "enabled"'), true);
 
-                                $multiHandle = curl_multi_init();
-                                $curlHandles = [];
-                                $brandMap = []; 
-
-                                foreach ($response_currency_auto_update['response'] as $row) {
-                                    if (strtotime(getCurrentDatetime('Y-m-d H:i:s')) - strtotime(get_env('last-auto-exchange', $row['brand_id']) ?: getCurrentDatetime('Y-m-d H:i:s')) >= 5*3600) {
-                                        set_env('last-auto-exchange', getCurrentDatetime('Y-m-d H:i:s'), $row['brand_id']);
-
-                                        $url = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/' . strtolower($row['currency_code']) . '.json';
-
-                                        $ch = curl_init($url);
-                                        curl_setopt_array($ch, [
-                                            CURLOPT_RETURNTRANSFER => true,
-                                            CURLOPT_TIMEOUT => 10,
-                                            CURLOPT_SSL_VERIFYPEER => false
-                                        ]);
-
-                                        curl_multi_add_handle($multiHandle, $ch);
-                                        $curlHandles[] = $ch;
-                                        $brandMap[(int)$ch] = $row; 
-                                    }else{
-                                        if(get_env('last-auto-exchange', $row['brand_id']) == "--" || get_env('last-auto-exchange', $row['brand_id']) == ""){
+                                if (!empty($response_currency_auto_update['response']) && is_array($response_currency_auto_update['response'])) {
+                                    foreach ($response_currency_auto_update['response'] as $row) {
+                                        $lastSync = get_env('last-auto-exchange', $row['brand_id']);
+                                        if ($lastSync == '--' || $lastSync == '') {
                                             set_env('last-auto-exchange', getCurrentDatetime('Y-m-d H:i:s'), $row['brand_id']);
+                                            pp_sync_brand_currencies($row['brand_id'], $row['currency_code']);
+                                        } elseif (strtotime(getCurrentDatetime('Y-m-d H:i:s')) - strtotime($lastSync) >= 5 * 3600) {
+                                            set_env('last-auto-exchange', getCurrentDatetime('Y-m-d H:i:s'), $row['brand_id']);
+                                            pp_sync_brand_currencies($row['brand_id'], $row['currency_code']);
                                         }
                                     }
                                 }
+                                
+                                
 
-                                $running = null;
-                                do {
-                                    curl_multi_exec($multiHandle, $running);
-                                    curl_multi_select($multiHandle);
-                                } while ($running > 0);
-
-                                foreach ($curlHandles as $ch) {
-                                    $row = $brandMap[(int)$ch]; 
-                                    $response = curl_multi_getcontent($ch);
-                                    curl_multi_remove_handle($multiHandle, $ch);
-                                    curl_close($ch);
-
-                                    if (!$response) continue;
-
-                                    $data = json_decode($response, true);
-                                    if (!isset($data[strtolower($row['currency_code'])])) continue;
-
-                                    $rates = $data[strtolower($row['currency_code'])];
-
-                                    foreach ($rates as $currency => $rate) {
-                                        if ($currency === strtolower($row['currency_code'])) continue;
-                                        if ($rate <= 0) continue;
-
-                                        $converted = number_format(1 / $rate, 4);
-                                        $columns = ['rate', 'updated_date'];
-                                        $values = [$converted, getCurrentDatetime('Y-m-d H:i:s')];
-                                        $condition = 'brand_id ="'.$row['brand_id'].'" AND code = "'.$currency.'"'; 
-                                        updateData($db_prefix.'currency', $columns, $values, $condition);
-                                    }
-                                }
-
-                                curl_multi_close($multiHandle);
-                                //auto update currency
-                                //auto update currency
-
-
-                                //balance verification
-                                //balance verification
+                                
+                                
                                 $response_balance_verification = json_decode(getData($db_prefix.'balance_verification','WHERE status = "active"'),true);
                                 foreach($response_balance_verification['response'] as $row){
                                     reconcileByLongestChain($row['device_id'], $row['sender_key'], $row['type']);
                                 }
-                                //balance verification
-                                //balance verification
+                                
+                                
 
-
-                                //webhook pending
-                                //webhook pending
+                                
+                                
                                 $limit = get_env('geneal-application-settings-webhook_attempts_limit');
                                 $limit = ($limit === '' || $limit === '--') ? 1 : (int)$limit;
 
@@ -2130,10 +1953,11 @@
                                     updateData($db_prefix.'webhook_log',['attempts', 'updated_date'],[$row['attempts'] + 1, getCurrentDatetime('Y-m-d H:i:s')],"id = '".$row['id']."'");
 
                                     $jobs[] = [
-                                        'id'      => $row['id'],
-                                        'url'     => $row['url'],
-                                        'payload' => json_decode($row['payload'], true),
-                                        'attempts'=> $row['attempts'] + 1
+                                        'id'       => $row['id'],
+                                        'brand_id' => $row['brand_id'] ?? '',
+                                        'url'      => $row['url'],
+                                        'payload'  => json_decode($row['payload'], true),
+                                        'attempts' => $row['attempts'] + 1
                                     ];
                                 }
 
@@ -2141,47 +1965,47 @@
 
                                 foreach ($jobs as $job) {
                                     $code = $results[$job['id']] ?? 0;
-                                    $status = ($code === 200) ? 'completed' : 'pending';
+                                    $status = (ppWebhookDelivered($code)) ? 'completed' : 'pending';
 
-                                    if ($job['attempts'] >= $limit && $code !== 200) {
+                                    if ($job['attempts'] >= $limit && !ppWebhookDelivered($code)) {
                                         $status = 'canceled';
                                         if (function_exists('addNotification')) {
-                                            addNotification("Webhook Failed", "Max attempts reached for Webhook ID: " . $job['id'], "error");
+                                            addNotification("Webhook Failed", "Max attempts reached for Webhook ID: " . $job['id'], "error", ['brand_id' => $job['brand_id'] ?? '']);
                                         }
                                     }
 
                                     updateData($db_prefix.'webhook_log',['status', 'http_code', 'updated_date'],[$status, $code, getCurrentDatetime('Y-m-d H:i:s')],"id = '".$job['id']."'");
                                 }
-                                //webhook pending
-                                //webhook pending
-                                unlink($lockFile);
-                            }else{
-                                if(file_exists(__DIR__ . '/pp-404.php')){
-                                    http_response_code(404);
-                                    require __DIR__ . '/pp-404.php';
-                                }else{
-                                    http_response_code(403);
-                                    exit('Direct access not allowed');
-                                }
-                            }
+                                
+                                
+                            echo json_encode(['status' => 'true', 'message' => 'Cron run completed.']);
+                        } finally {
+                            fclose($lock);
                         }
                         break;
 
                     case 'homepageRedirect':
                         if ($path_homepageRedirect != "") {
-                            // Check if http:// or https:// is already present
-                            $url = (strpos($path_homepageRedirect, 'http://') === 0 || strpos($path_homepageRedirect, 'https://') === 0) 
-                                   ? $path_homepageRedirect 
+                            $url = (strpos($path_homepageRedirect, 'http://') === 0 || strpos($path_homepageRedirect, 'https://') === 0)
+                                   ? $path_homepageRedirect
                                    : 'https://' . $path_homepageRedirect;
-                            echo '<script>location.href="' . $url . '";</script>';
-                        } else {
+                            header('Location: ' . $url, true, 302);
+                            exit;
+                        } elseif (($default_payment_link_enabled ?? 'disabled') === 'enabled') {
                             $response_brand = json_decode(getData($db_prefix.'brands','LIMIT 1', '* FROM', []),true);
                             if($response_brand['status'] == true && !empty($response_brand['response'])){
                                 $brandRow = $response_brand['response'][0];
-                                echo '<script>location.href="'.$path_payment_link.'/default/'.$brandRow['brand_id'].'";</script>';
-                            } else {
-                                echo '<script>location.href="login";</script>';
+                                $target = rtrim($site_url, '/') . '/' . $path_payment_link . '/default/' . pp_get_default_payment_link_code($brandRow['brand_id']);
+                                header('Location: ' . $target, true, 302);
+                                exit;
                             }
+                        }
+                        if (file_exists(__DIR__ . '/pp-404.php')) {
+                            http_response_code(404);
+                            require __DIR__ . '/pp-404.php';
+                        } else {
+                            http_response_code(404);
+                            exit('Page not found');
                         }
                         break;
                     default:

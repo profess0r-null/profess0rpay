@@ -28,9 +28,10 @@
         {
             return [
                 [
-                    'name'  => 'recipient_wise_account',
-                    'label' => 'Recipient Wise Account',
-                    'type'  => 'text',
+                    'name'     => 'recipient_wise_account',
+                    'label'    => 'Recipient Wise Account',
+                    'type'     => 'text',
+                    'required' => true,
                 ]
             ];
         }
@@ -55,6 +56,7 @@
                     'hi' => 'अपने Wise मोबाइल ऐप या वेबसाइट पर जाएं',
                     'ur' => 'اپنے Wise موبائل ایپ یا ویب سائٹ پر جائیں',
                     'ar' => 'انتقل إلى تطبيق Wise على الهاتف أو الموقع الإلكتروني',
+                    'required' => true,
                 ],
 
                 '2' => [
@@ -73,7 +75,6 @@
                     'ar' => 'اختر العملة "{currency}"',
                 ],
 
-                // Step: Enter amount
                 '4' => [
                     'en' => 'Enter amount: {amount} {currency}',
                     'bn' => 'পরিমাণ লিখুন: {amount} {currency}',
@@ -82,7 +83,6 @@
                     'ar' => 'أدخل المبلغ: {amount} {currency}',
                 ],
 
-                // Step: Enter recipient
                 '5' => [
                     'en' => 'Enter the recipient\'s Wise account: {recipient_wise_account}',
                     'bn' => 'প্রাপকের Wise অ্যাকাউন্ট লিখুন: {recipient_wise_account}',

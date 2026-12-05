@@ -30,26 +30,31 @@
                     'name'  => 'merchant_id',
                     'label' => 'Merchant ID',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'store_id',
                     'label' => 'Store id',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'username',
                     'label' => 'Username',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'password',
                     'label' => 'Password',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'hashkey',
                     'label' => 'Hash key',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'mode',
@@ -86,40 +91,47 @@
                     'password' => $data['options']['password'] ?? ''
                 ])
             ]);
-            
+
             $response = curl_exec($ch);
             curl_close($ch);
 
             $tokenData = json_decode($response, true);
-            
+
             if (empty($tokenData['token'])) {
                 echo "<center>EPS Token Error</center> <style>.loading-123412341234{display: none;}</style>";
                 exit();
             }
-            
+
             $token = $tokenData['token'];
-        
+
             $merchantTransactionId = time() . rand(1000, 9999);
             $x_hash = base64_encode( hash_hmac( 'sha512', $merchantTransactionId, $data['options']['hashkey'] ?? '', true ));
+
+            $cus_name = trim((string) ($data['transaction']['customer']['name'] ?? ''));
+            if ($cus_name === '' || $cus_name === '--') { $cus_name = 'Customer'; }
+            $cus_email = trim((string) ($data['transaction']['customer']['email'] ?? ''));
+            if ($cus_email === '' || $cus_email === '--' || !filter_var($cus_email, FILTER_VALIDATE_EMAIL)) { $cus_email = 'customer@example.com'; }
+            $cus_phone = trim((string) ($data['transaction']['customer']['mobile'] ?? ''));
+            if ($cus_phone === '' || $cus_phone === '--') { $cus_phone = '01700000000'; }
 
             $payload = [
                 'merchantId' => $data['options']['merchant_id'] ?? '',
                 'storeId' => $data['options']['store_id'] ?? '',
                 'CustomerOrderId' => (string) $merchantTransactionId,
                 'merchantTransactionId' => $merchantTransactionId,
-                'transactionTypeId' => 1, // Web
+                'transactionTypeId' => 1, 
                 'totalAmount' => $data['transaction']['local_net_amount'],
                 'successUrl' => pp_callback_url(),
                 'failUrl' => pp_checkout_address(),
                 'cancelUrl' => pp_checkout_address(),
-                'customerName' => trim($data['transaction']['customer']['name']),
-                'customerEmail' => $data['transaction']['customer']['email'],
+                'customerName' => $cus_name,
+                'customerEmail' => $cus_email,
                 'customerAddress' => 'N/A',
                 'customerCity' => 'N/A',
                 'customerState' => 'N/A',
                 'customerPostcode' => '0000',
                 'customerCountry' => 'BD',
-                'customerPhone' => $data['transaction']['customer']['mobile'],
+                'customerPhone' => $cus_phone,
                 'productName' => 'Digital Products',
                 'ValueA' => (string) $data['transaction']['ref']
             ];
@@ -135,19 +147,19 @@
                 ],
                 CURLOPT_POSTFIELDS => json_encode($payload)
             ]);
-            
+
             $response = curl_exec($ch);
             curl_close($ch);
 
             $initData = json_decode($response, true);
-            
+
             if (empty($initData['RedirectURL'])) {
                 echo "<center>EPS Initialize Error</center> <style>.loading-123412341234{display: none;}</style>";
                 exit();
             }
-            
+
             $redirectUrl = $initData['RedirectURL'];
-            
+
             echo '<script>location.href="' . $redirectUrl . '";</script>';
         }
 
@@ -158,17 +170,21 @@
 
             $merchantTransactionId = $_GET['MerchantTransactionId'] ?? '';
             $epsTransactionId = $_GET['EPSTransactionId'] ?? '';
-            
-            if (!$merchantTransactionId && !$epsTransactionId) {
+
+            if (!$merchantTransactionId || !$epsTransactionId) {
                 echo "<center>Invalid EPS response</center> <style>.loading-123412341234{display: none;}</style>";
                 exit();
             }
 
             $x_hash = base64_encode( hash_hmac( 'sha512', $data['options']['username'] ?? '', $data['options']['hashkey'] ?? '', true ));
-            
+
             $ch = curl_init($base_url . '/v1/Auth/GetToken');
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_POST => true,
                 CURLOPT_HTTPHEADER => [
                     'Content-Type: application/json',
@@ -179,55 +195,61 @@
                     'password' => $data['options']['password'] ?? ''
                 ])
             ]);
-            
+
             $response = curl_exec($ch);
             curl_close($ch);
 
             $tokenData = json_decode($response, true);
-            
+
             if (empty($tokenData['token'])) {
                 echo "<center>EPS Token Error</center> <style>.loading-123412341234{display: none;}</style>";
                 exit();
             }
-            
+
             $token = $tokenData['token'];
 
             $url = $base_url . '/v1/EPSEngine/CheckMerchantTransactionStatus'. '?merchantTransactionId=' . urlencode($merchantTransactionId). '&EPSTransactionId=' . urlencode($epsTransactionId);
-            
+
             $x_hash = base64_encode( hash_hmac( 'sha512', $merchantTransactionId, $data['options']['hashkey'] ?? '', true ));
 
             $ch = curl_init($url);
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_HTTPHEADER => [
                     'Authorization: Bearer ' . $token,
                     'x-hash: ' . $x_hash
                 ]
             ]);
-            
+
             $response = curl_exec($ch);
             curl_close($ch);
 
-            $resdata = json_decode($response, true);
-            
-            $ValueA = $resdata['ValueA'];
+            $resdata = json_decode((string) $response, true);
+
+            $ValueA = (string) ($resdata['ValueA'] ?? '');
+            $expectedAmount = round((float) ($data['transaction']['local_net_amount'] ?? 0), 2);
+            $paidAmount = (isset($resdata['TotalAmount']) && is_numeric($resdata['TotalAmount'])) ? round((float) $resdata['TotalAmount'], 2) : -1.0;
 
             if (isset($resdata['Status']) && $resdata['Status'] === 'Success') {
-                if($ValueA == $data['transaction']['ref']){
+                if($ValueA !== '' && $ValueA == $data['transaction']['ref'] && $paidAmount >= 0 && abs($paidAmount - $expectedAmount) <= 0.01){
                     $moreinfo = [
                         [
                             'label' => 'EPS TransactionId',
-                            'value' => $resdata['EPSTransactionId']
+                            'value' => $resdata['EPSTransactionId'] ?? ''
                         ],
                         [
                             'label' => 'Financial Entity',
-                            'value' => $resdata['FinancialEntity']
+                            'value' => $resdata['FinancialEntity'] ?? ''
                         ]
                     ];
 
-                    pp_set_transaction_status($data['transaction']['ref'], 'completed', $data['gateway']['gateway_id'], $resdata['MerchantTransactionId'], $moreinfo);
+                    pp_set_transaction_status($data['transaction']['ref'], 'completed', $data['gateway']['gateway_id'], $resdata['MerchantTransactionId'] ?? $merchantTransactionId, $moreinfo);
 
-                   echo "<script>location.reload();</script>";
+                   echo '<script>location.href='.json_encode(pp_checkout_address($data['transaction']['ref']), JSON_HEX_TAG).';</script>';
                 }else{
                     echo '
                     <center>

@@ -8,6 +8,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <script src="<?= htmlspecialchars($site_url, ENT_QUOTES, 'UTF-8') ?>assets/js/pp-theme.js?v=1"></script>
     <meta charset="utf-8">
     <meta name="author" content="QubePlug Bangladesh">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
@@ -28,6 +29,7 @@
             --tblr-font-comic: Comic Sans MS, Comic Sans, Chalkboard SE, Comic Neue, sans-serif, cursive;
         }
     </style>
+    <link rel="stylesheet" href="<?= htmlspecialchars($site_url, ENT_QUOTES, 'UTF-8') ?>assets/css/pp-dark-mode.css?v=1">
 </head>
 <body class="border-top-wide border-primary" cz-shortcut-listen="true">
 <div class="page page-center">
@@ -104,7 +106,7 @@
             </p>
             <div class="empty-action">
                 <a href="<?php echo $site_url ?>" class="btn btn-primary btn-4">
-                <!-- Download SVG icon from http://tabler.io/icons/icon/arrow-left -->
+
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-2">
                     <path d="M5 12l14 0"></path>
                     <path d="M5 12l6 6"></path>

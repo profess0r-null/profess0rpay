@@ -1,0 +1,135 @@
+
+@media screen {
+    :is(.form-control, .form-select):not(.search_input):not(.show_limit) {
+        border-color: #d4d4d8;
+        border-radius: 10px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+        transition: border-color .15s, box-shadow .15s;
+    }
+    :is(.form-control, .form-select):not(.search_input):not(.show_limit):focus {
+        border-color: #2563eb;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, .14), 0 1px 2px rgba(15, 23, 42, .05);
+    }
+    .form-select:not(.show_limit) {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2371717a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7.5L10 12.5L15 7.5'/%3E%3C/svg%3E");
+        background-size: 16px 16px;
+        background-position: right 12px center;
+    }
+
+    [data-bs-theme="dark"] {
+        color-scheme: dark;
+        --pp-dark-page: #000;
+        --pp-dark-surface: #18181b;
+        --pp-dark-soft: #202024;
+        --pp-dark-raised: #27272a;
+        --pp-dark-input: #151518;
+        --pp-dark-line: #34343b;
+        --pp-dark-line-strong: #50505a;
+        --pp-dark-ink: #f4f4f5;
+        --pp-dark-text: #d4d4d8;
+        --pp-dark-muted: #a1a1aa;
+        --pp-dark-blue: #3b82f6;
+        --pp-dark-blue-bg: rgba(59, 130, 246, 0.14);
+        --pp-dark-blue-line: rgba(59, 130, 246, 0.36);
+        --pp-dark-green: #22c55e;
+        --pp-dark-green-bg: rgba(34, 197, 94, 0.14);
+        --pp-dark-green-line: rgba(34, 197, 94, 0.36);
+        --pp-dark-amber: #f59e0b;
+        --pp-dark-amber-bg: rgba(245, 158, 11, 0.14);
+        --pp-dark-amber-line: rgba(245, 158, 11, 0.36);
+        --pp-dark-red: #ef4444;
+        --pp-dark-red-bg: rgba(239, 68, 68, 0.14);
+        --pp-dark-red-line: rgba(239, 68, 68, 0.36);
+        --pp-dark-purple: #8b5cf6;
+        --pp-dark-purple-bg: rgba(139, 92, 246, 0.14);
+        --pp-dark-purple-line: rgba(139, 92, 246, 0.36);
+        --pp-dark-glass: rgba(24, 24, 27, .92);
+        --pp-dark-hover: rgba(255, 255, 255, .07);
+        --tblr-body-bg: var(--pp-dark-page);
+        --tblr-body-bg-rgb: 0, 0, 0;
+        --tblr-body-color: var(--pp-dark-ink);
+        --tblr-body-color-rgb: 244, 244, 245;
+        --tblr-bg-surface: var(--pp-dark-surface);
+        --tblr-bg-surface-secondary: var(--pp-dark-soft);
+        --tblr-bg-surface-tertiary: var(--pp-dark-raised);
+        --tblr-bg-forms: var(--pp-dark-input);
+        --tblr-border-color: var(--pp-dark-line);
+        --tblr-border-color-translucent: var(--pp-dark-line);
+        --tblr-muted: var(--pp-dark-muted);
+        --tblr-primary: #2563eb;
+        --tblr-primary-rgb: 37, 99, 235;
+        --tblr-link-color: var(--pp-dark-blue);
+        --tblr-link-hover-color: #60a5fa;
+        --tblr-focus-ring-color: rgba(96, 165, 250, .4);
+    }
+
+    :root:has(> body[data-bs-theme="dark"]),
+    html[data-bs-theme="dark"] body,
+    body[data-bs-theme="dark"] {
+        background-color: var(--pp-dark-page, #000) !important;
+        color: var(--pp-dark-ink, #f4f4f5);
+    }
+
+    [data-bs-theme="dark"] :is(input, textarea, select)::placeholder {
+        color: var(--pp-dark-muted);
+        opacity: 1;
+    }
+
+    [data-bs-theme="dark"] :is(.text-muted, .text-secondary, .text-body-secondary) { color: var(--pp-dark-muted) !important; }
+    [data-bs-theme="dark"] :is(.text-dark, .text-black, .text-body) { color: var(--pp-dark-ink) !important; }
+    [data-bs-theme="dark"] .text-primary { color: var(--pp-dark-blue) !important; }
+    [data-bs-theme="dark"] .text-success { color: var(--pp-dark-green) !important; }
+    [data-bs-theme="dark"] .text-warning { color: var(--pp-dark-amber) !important; }
+    [data-bs-theme="dark"] .text-danger { color: var(--pp-dark-red) !important; }
+    [data-bs-theme="dark"] .text-info { color: var(--pp-dark-blue) !important; }
+    [data-bs-theme="dark"] .bg-white { background-color: var(--pp-dark-surface) !important; }
+    [data-bs-theme="dark"] .bg-light { background-color: var(--pp-dark-soft) !important; }
+    [data-bs-theme="dark"] .bg-body { background-color: var(--pp-dark-page) !important; }
+
+    [data-bs-theme="dark"] :is(.form-control, .form-select, .form-check-input):not(:disabled):focus {
+        border-color: #60a5fa;
+        box-shadow: 0 0 0 .2rem rgba(96, 165, 250, .22);
+    }
+    [data-bs-theme="dark"] :is(.form-control, .form-select):disabled,
+    [data-bs-theme="dark"] .form-control[readonly] {
+        background-color: var(--pp-dark-soft);
+        color: var(--pp-dark-muted);
+    }
+    [data-bs-theme="dark"] .choices__item--choice.is-highlighted {
+        background-color: var(--pp-dark-blue-bg);
+        color: var(--pp-dark-blue);
+    }
+    [data-bs-theme="dark"] .choices[data-type*="select-one"]::after { border-top-color: var(--pp-dark-muted); }
+    [data-bs-theme="dark"] .choices[data-type*="select-one"].is-open::after { border-top-color: transparent; border-bottom-color: var(--pp-dark-muted); }
+    body[data-bs-theme="dark"] .btn-primary {
+        --tblr-btn-bg: #2563eb;
+        --tblr-btn-hover-bg: #1d4ed8;
+        --tblr-btn-active-bg: #1e40af;
+        --tblr-btn-border-color: #2563eb;
+        --tblr-btn-color: #fff;
+        --tblr-btn-hover-color: #fff;
+    }
+    [data-bs-theme="dark"] .btn-outline-primary {
+        --tblr-btn-color: var(--pp-dark-blue);
+        --tblr-btn-border-color: var(--pp-dark-blue-line);
+        --tblr-btn-hover-color: var(--pp-dark-blue);
+        --tblr-btn-hover-bg: var(--pp-dark-blue-bg);
+    }
+    [data-bs-theme="dark"] .btn-light {
+        --tblr-btn-color: var(--pp-dark-ink);
+        --tblr-btn-bg: var(--pp-dark-soft);
+        --tblr-btn-border-color: var(--pp-dark-line);
+        --tblr-btn-hover-color: var(--pp-dark-ink);
+        --tblr-btn-hover-bg: var(--pp-dark-raised);
+    }
+    [data-bs-theme="dark"] :is(.btn, a, button, summary):focus-visible {
+        outline: 2px solid #60a5fa;
+        outline-offset: 2px;
+    }
+    [data-bs-theme="dark"] :is(.text-danger, .sms-row-delete, .sms-action-delete, .dev-act-del, .btn-delete, .delete-btn, a[onclick*="delete" i], button[onclick*="delete" i]):not(.btn-danger):not(.danger) {
+        color: #ef4444 !important;
+    }
+    [data-bs-theme="dark"] :is(.text-danger, .sms-row-delete, .sms-action-delete, .dev-act-del, .btn-delete, .delete-btn, a[onclick*="delete" i], button[onclick*="delete" i]):not(.btn-danger):not(.danger):hover {
+        color: #f87171 !important;
+    }
+}

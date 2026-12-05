@@ -4,944 +4,972 @@
         exit('Direct access not allowed');
     }
 
-    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])) {
+    $plPermData = json_decode($global_response_permission['response'][0]['permission'], true);
+    $plUserRole = $global_user_response['response'][0]['role'];
+
+    if (!canAccessPage($plPermData, 'payment_link', $plUserRole)) {
         http_response_code(403);
         exit('Access denied. You need permission to perform this action. Please contact the admin.');
     }
+
+    $allowCreate = hasPermission($plPermData, 'payment_link', 'create', $plUserRole);
+    $allowEdit   = hasPermission($plPermData, 'payment_link', 'edit',   $plUserRole);
+    $allowDelete = hasPermission($plPermData, 'payment_link', 'delete', $plUserRole);
+
+    $brandId          = $global_response_brand['response'][0]['brand_id'];
+    $defaultLinkCode  = pp_get_default_payment_link_code($brandId);
+    $defaultLinkUrl   = $site_url . $path_payment_link . '/default/' . $defaultLinkCode;
+    $currentDefLogo   = get_env('payment-link-default-logo', $brandId);
+    $hasCustomDefLogo = (!empty($currentDefLogo) && $currentDefLogo !== '--');
+    $brandLogoRaw     = trim((string)($global_response_brand['response'][0]['logo'] ?? ''));
+    $fallbackLogo     = ($brandLogoRaw !== '' && $brandLogoRaw !== '--') ? $brandLogoRaw : $professorpay_logo_light;
+    $defaultCurrency  = get_env('payment-link-default-currency', $brandId);
+    $activeCurrency   = (empty($defaultCurrency) || $defaultCurrency === '--') ? $global_brand_currency_code : $defaultCurrency;
+    $defCollectName   = get_env('payment-link-default-collect-name', $brandId) === '1';
+    $defCollectEmail  = get_env('payment-link-default-collect-email', $brandId) === '1';
+    $defCollectPhone  = get_env('payment-link-default-collect-phone', $brandId) === '1';
+    $currenciesRes    = json_decode(getData($db_prefix . 'currency', 'WHERE brand_id ="' . $brandId . '" ORDER BY 1 DESC'), true);
+    $currencies       = (!empty($currenciesRes['status']) && !empty($currenciesRes['response'])) ? $currenciesRes['response'] : [];
 ?>
 
 <style>
-    .table-responsive table thead tr{
-        height: 46px;
-    }
-    .table-responsive table tbody tr{
-        height: 66px;
-    }
+<?php
+$plStyles = file_get_contents(__DIR__.'/../sms-data/style.css');
+echo str_replace(
+    ['#sms-workspace', '#sms-summary', '#sms-pagination', '#sms-filter-count'],
+    ['#pl-workspace', '#pl-summary', '#pl-pagination', '#pl-filter-count'],
+    $plStyles
+);
+?>
+#pl-workspace{width:100%;max-width:none;margin-inline:0;padding:0 12px 28px;font-family:inherit}
+#pl-workspace>.container-xl{padding-inline:0;max-width:none;width:100%}
+.pl-head-btns{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pl-hbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--pp-dark-line, #e4e4e7);background:var(--pp-dark-surface, #fff);color:var(--pp-dark-ink, #18181b);font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:none;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:background .15s,border-color .15s}
+.pl-hbtn:hover{background:var(--pp-dark-soft, #f4f4f5);color:var(--pp-dark-ink, #09090b)}
+.pl-hbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pl-hbtn.amber{background:var(--pp-dark-amber-bg, #fffbeb);border-color:var(--pp-dark-amber-line, #fde68a);color:var(--pp-dark-amber, #b45309)}
+.pl-hbtn.amber:hover{background:var(--pp-dark-amber-bg, #fef3c7);border-color:var(--pp-dark-amber-line, #fcd34d);color:var(--pp-dark-amber, #92400e)}
+.pl-hbtn.primary{background:#2563eb;border-color:#2563eb;color:#fff;box-shadow:0 1px 3px rgba(37,99,235,.28)}
+.pl-hbtn.primary:hover{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+
+#pl-workspace .sms-panel{width:100%;flex:1 1 auto}
+#pl-workspace .sms-filter-strip{display:flex;align-items:center;justify-content:flex-end;padding:12px 20px;border-bottom:1px solid var(--sms-line)}
+#pl-workspace .sms-toolbar{justify-content:space-between;gap:12px;padding:12px 20px}
+#pl-workspace .pl-toolbar-left{display:flex;align-items:center;gap:10px;min-height:34px;flex-wrap:wrap}
+#pl-workspace .pl-toolbar-right{display:flex;align-items:center;gap:10px;margin-left:auto}
+#pl-workspace .bulk-action{height:34px;padding:0 13px;font-size:13px;font-weight:600;border-radius:8px;display:inline-flex;align-items:center;gap:6px;background:var(--pp-dark-blue-bg, #eff6ff);border:1px solid var(--pp-dark-blue-line, #bfdbfe);color:var(--pp-dark-blue, #2563eb);box-shadow:none}
+#pl-workspace .bulk-action:hover{background:var(--pp-dark-blue-bg, #dbeafe);border-color:var(--pp-dark-blue-line, #93c5fd);color:var(--pp-dark-blue, #1d4ed8)}
+#pl-workspace .pl-filter-badge{position:relative;display:inline-flex;align-items:center;justify-content:center}
+#pl-workspace #pl-filter-count{position:absolute;top:-7px;right:-9px;min-width:19px;height:19px;padding:0 5px;border-radius:9999px;background:var(--pp-dark-blue-bg, #eff6ff);border:1px solid var(--pp-dark-blue-line, #bfdbfe);color:var(--pp-dark-blue, #2563eb);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+#pl-workspace #pl-filter-count.has-active{background:var(--sms-accent);border-color:var(--sms-accent);color:#fff}
+#pl-workspace table{width:100%;margin:0;min-width:0}
+#pl-workspace table th{text-transform:none;letter-spacing:normal;line-height:20px;font-size:14px;font-weight:600;color:var(--pp-dark-ink, #09090b);background:var(--pp-dark-soft, #fafafa);padding:12px 12px}
+#pl-workspace table td{font-size:15px;font-weight:400;box-shadow:none;vertical-align:middle;padding:13px 12px}
+#pl-workspace table tbody tr{height:auto}
+#pl-workspace .sms-check{padding-left:18px!important;padding-right:6px!important}
+#pl-workspace .sms-action-cell{padding-right:18px!important}
+#pl-workspace .sms-search input{box-shadow:none}
+#pl-workspace .pl-prod-wrap{display:flex;align-items:center;gap:10px;min-width:160px}
+#pl-workspace .pl-icon-tile{width:34px;height:34px;border-radius:9px;background:var(--pp-dark-blue-bg, #eff6ff);border:1px solid var(--pp-dark-blue-line, #bfdbfe);color:var(--pp-dark-blue, #2563eb);display:inline-flex;align-items:center;justify-content:center;flex:none}
+#pl-workspace .pl-icon-tile svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pl-workspace .pl-prod-name{font-size:15px;font-weight:600;line-height:1.35;color:var(--tblr-body-color,#182433)}
+#pl-workspace .pl-prod-sub{font-size:13px;color:var(--tblr-secondary,#667382);line-height:1.35;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pl-workspace .pl-qty-badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:6px;background:var(--pp-dark-soft, #f4f4f5);border:1px solid var(--pp-dark-line, #e4e4e7);color:var(--pp-dark-ink, #27272a);font-size:13px;font-weight:600}
+#pl-workspace .pl-qty-badge.unlimited{background:var(--pp-dark-blue-bg, #eff6ff);border-color:var(--pp-dark-blue-line, #bfdbfe);color:var(--pp-dark-blue, #2563eb)}
+#pl-workspace .pl-amt{font-size:15px;font-weight:600;color:var(--pp-dark-ink, #09090b)}
+#pl-workspace .pl-date{font-size:14px;color:var(--tblr-secondary,#667382)}
+#pl-workspace .pl-status{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:9999px;font-size:13px;font-weight:600;border:1px solid transparent}
+#pl-workspace .pl-status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#pl-workspace .pl-status.active{background:var(--pp-dark-green-bg, #ecfdf5);border-color:var(--pp-dark-green-line, #bbf7d0);color:var(--pp-dark-green, #059669)}
+#pl-workspace .pl-status.inactive{background:var(--pp-dark-red-bg, #fff1f2);border-color:var(--pp-dark-red-line, #fecdd3);color:var(--pp-dark-red, #dc2626)}
+#pl-workspace .pl-switch{position:relative;display:inline-flex;align-items:center;cursor:pointer;margin:0;vertical-align:middle}
+#pl-workspace .pl-switch.is-disabled{opacity:.55;cursor:not-allowed}
+#pl-workspace .pl-switch input{position:absolute;opacity:0;width:0;height:0}
+#pl-workspace .pl-switch-track{position:relative;width:40px;height:22px;border-radius:9999px;background:#d4d4d8;transition:background .18s ease,box-shadow .18s ease}
+#pl-workspace .pl-switch-track::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--pp-dark-surface, #fff);box-shadow:0 1px 2px rgba(0,0,0,.18);transition:transform .18s ease}
+#pl-workspace .pl-switch input:checked + .pl-switch-track{background:#2563eb}
+#pl-workspace .pl-switch input:checked + .pl-switch-track::after{transform:translateX(18px)}
+#pl-workspace .pl-switch input:focus-visible + .pl-switch-track{box-shadow:0 0 0 3px rgba(37,99,235,.2)}
+[data-bs-theme="dark"] #pl-workspace .pl-switch-track{background:#3f3f46}
+#pl-workspace .sms-inline-actions{display:inline-flex;align-items:center;justify-content:flex-end;gap:12px;white-space:nowrap}
+#pl-workspace .sms-inline-actions .sms-link{font-size:14px}
+#pl-workspace .sms-columns-menu{z-index:1060}
+#pl-workspace .sms-footer{border-radius:0 0 12px 12px}
+#pl-workspace #pl-pagination ul{list-style:none;display:flex;gap:4px;padding:0;margin:0}
+#pl-workspace #pl-pagination .page-link{border:0;border-radius:7px;min-width:30px;height:32px;font-size:13px;color:var(--sms-muted);background:transparent;box-shadow:none}
+#pl-workspace #pl-pagination .active .page-link{background:var(--sms-accent);color:#fff}
+#pl-workspace #pl-pagination .disabled{opacity:.55;pointer-events:none}
+#pl-workspace .sms-confirm p{margin:0;color:var(--pp-dark-muted, #52525b);line-height:1.5}
+#pl-workspace.pl-hide-quantity [data-column="quantity"],
+#pl-workspace.pl-hide-created [data-column="created"],
+#pl-workspace.pl-hide-status [data-column="status"]{display:none}
+
+/* Shared Modals (Bulk, Status, Default Link) */
+.pl-modal .modal-dialog{max-width:460px}
+.pl-modal.pl-default-modal .modal-dialog{max-width:500px}
+.pl-modal .modal-content{background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:14px;box-shadow:0 24px 55px -14px rgba(9,9,11,.24);overflow:hidden}
+.pl-modal .modal-header{padding:16px 22px;border-bottom:1px solid var(--pp-dark-line, #e4e4e7);background:var(--pp-dark-surface, #fff);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pl-modal .plm-head-left{display:flex;align-items:center;gap:11px}
+.pl-modal .plm-head-icon{width:34px;height:34px;border-radius:9px;background:var(--pp-dark-blue-bg, #eff6ff);border:1px solid var(--pp-dark-blue-line, #bfdbfe);color:var(--pp-dark-blue, #2563eb);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.pl-modal .plm-head-icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.pl-modal .modal-title{font-size:15.5px;font-weight:600;color:var(--pp-dark-ink, #09090b);margin:0}
+.pl-modal .modal-body{padding:18px 22px;background:var(--pp-dark-surface, #fff)}
+.pl-modal .modal-footer{padding:13px 22px;background:var(--pp-dark-soft, #fafafa);border-top:1px solid var(--pp-dark-line, #e4e4e7);display:flex;justify-content:flex-end;gap:10px}
+.pl-modal .plm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 15px;border-radius:8px;border:1px solid var(--pp-dark-line-strong, #d4d4d8);background:var(--pp-dark-surface, #fff);color:var(--pp-dark-ink, #18181b);font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
+.pl-modal .plm-btn:hover{background:var(--pp-dark-soft, #f4f4f5)}
+.pl-modal .plm-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pl-modal .plm-btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.pl-modal .plm-btn.primary:hover{background:#1d4ed8}
+.pl-modal .plm-btn.danger{background:#dc2626;border-color:#dc2626;color:#fff}
+.pl-modal .plm-btn.soft-danger{background:var(--pp-dark-red-bg, #fff1f2);border-color:var(--pp-dark-red-line, #fecdd3);color:var(--pp-dark-red, #dc2626);height:32px;padding:0 10px;font-size:12.5px}
+.pl-modal .plm-btn.soft-danger:hover{background:#ffe4e6}
+.pl-modal .plm-label{display:block;font-size:13px;font-weight:600;color:var(--pp-dark-ink, #18181b);margin-bottom:6px}
+.pl-modal .plm-sub{margin:0 0 12px;font-size:13px;color:var(--pp-dark-muted, #71717a)}
+.pl-modal .plm-list{display:flex;flex-direction:column;gap:8px}
+.pl-modal .plm-option{display:flex;align-items:center;gap:12px;padding:11px 13px;border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;background:var(--pp-dark-surface, #fff);cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;user-select:none}
+.pl-modal .plm-option:hover{background:var(--pp-dark-soft, #fafafa);border-color:var(--pp-dark-line-strong, #d4d4d8)}
+.pl-modal .plm-option.is-selected{border-color:#2563eb;background:var(--pp-dark-blue-bg, #eff6ff);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.pl-modal .plm-option.is-selected.is-danger{border-color:#dc2626;background:var(--pp-dark-red-bg, #fff1f2);box-shadow:0 0 0 3px rgba(220,38,38,.12)}
+.pl-modal .plm-opt-icon{width:34px;height:34px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none;border:1px solid transparent}
+.pl-modal .plm-opt-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pl-modal .plm-opt-icon.green{background:var(--pp-dark-green-bg, #ecfdf5);border-color:var(--pp-dark-green-line, #bbf7d0);color:var(--pp-dark-green, #059669)}
+.pl-modal .plm-opt-icon.amber{background:var(--pp-dark-amber-bg, #fffbeb);border-color:var(--pp-dark-amber-line, #fde68a);color:var(--pp-dark-amber, #d97706)}
+.pl-modal .plm-opt-icon.rose{background:var(--pp-dark-red-bg, #fff1f2);border-color:var(--pp-dark-red-line, #fecdd3);color:var(--pp-dark-red, #dc2626)}
+.pl-modal .plm-opt-title{font-size:14px;font-weight:600;color:var(--pp-dark-ink, #09090b);flex:1}
+.pl-modal .plm-check{width:18px;height:18px;border-radius:50%;border:1.5px solid #d4d4d8;background:var(--pp-dark-surface, #fff);flex:none}
+.pl-modal .plm-option.is-selected .plm-check{border-color:#2563eb;background:#2563eb;box-shadow:inset 0 0 0 3px #fff}
+.pl-modal .plm-option.is-selected.is-danger .plm-check{border-color:#dc2626;background:#dc2626}
+
+/* Default Link Modal specifics (2-column modern Cobalt layout) */
+#modal-createItem{--tblr-modal-width:760px}
+#modal-createItem .modal-dialog{max-width:760px !important;width:calc(100% - 24px)}
+.pl-default-modal .modal-header{padding:16px 22px}
+.pl-default-modal .plm-head-text{display:flex;flex-direction:column;gap:1px}
+.pl-default-modal .plm-head-sub{font-size:12px;color:var(--pp-dark-muted, #71717a);font-weight:400}
+.pl-default-modal .modal-body{padding:20px 22px}
+.pl-def-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:20px;align-items:stretch}
+.pl-def-col{min-width:0;display:flex;flex-direction:column;gap:14px}
+.pl-def-col .mb-3{margin-bottom:0 !important}
+.pl-logo-card{display:flex;align-items:center;gap:13px;padding:12px 14px;border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:11px;background:var(--pp-dark-soft, #fafafa)}
+.pl-logo-thumb{width:52px;height:52px;border-radius:10px;border:1px solid var(--pp-dark-line, #e4e4e7);background:var(--pp-dark-surface, #fff);display:flex;align-items:center;justify-content:center;padding:5px;flex:none;overflow:hidden}
+.pl-logo-thumb img{max-width:100%;max-height:100%;object-fit:contain}
+.pl-logo-info{flex:1;min-width:0}
+.pl-logo-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-top:7px}
+.pl-file-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.pl-url-bar{margin-top:16px;padding-top:16px;border-top:1px solid var(--pp-dark-line, #e4e4e7)}
+.pl-url-group{display:flex;align-items:stretch;border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;overflow:hidden;background:var(--pp-dark-soft, #f8fafc)}
+.pl-url-group input{border:0;background:transparent;padding:0 13px;height:40px;font-size:13px;color:var(--pp-dark-ink, #18181b);flex:1;min-width:0;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.pl-url-copy{border:0;border-left:1px solid var(--pp-dark-line, #e4e4e7);background:var(--pp-dark-surface, #fff);color:var(--pp-dark-muted, #52525b);padding:0 12px;gap:6px;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;text-decoration:none;transition:background .15s,color .15s}
+.pl-url-copy:hover{background:var(--pp-dark-blue-bg, #eff6ff);color:var(--pp-dark-blue, #2563eb)}
+.pl-url-copy svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.pl-qr-panel{padding:20px 18px;border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:14px;background:var(--pp-dark-soft, #fafafa);text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:100%}
+.pl-qr-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:var(--pp-dark-blue-bg, #eff6ff);color:#2563eb;font-size:11.5px;font-weight:600;letter-spacing:.01em}
+.pl-qr-badge span.dot{width:6px;height:6px;border-radius:50%;background:#10b981}
+.pl-qr-frame{display:inline-flex;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--pp-dark-line, #e4e4e7);box-shadow:0 4px 14px rgba(15,23,42,.05)}
+.pl-qr-caption{margin:0;font-size:12.5px;color:var(--pp-dark-muted, #71717a)}
+.pl-qr-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-top:2px}
+.pl-qr-btns .plm-btn{width:100%;height:35px;padding:0 10px;font-size:12.5px}
+.pl-fields-card{border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:11px;background:var(--pp-dark-soft, #fafafa);overflow:visible}
+.pl-field-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;cursor:pointer;user-select:none;transition:background .15s}
+.pl-field-row+.pl-field-row{border-top:1px solid var(--pp-dark-line, #e4e4e7)}
+.pl-field-row:hover{background:var(--pp-dark-surface, #fff)}
+.pl-field-left{display:flex;align-items:center;gap:10px;min-width:0}
+.pl-field-ico{width:32px;height:32px;border-radius:8px;background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);color:var(--pp-dark-muted, #52525b);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.pl-field-ico svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.pl-field-meta{min-width:0}
+.pl-field-name{font-size:13.5px;font-weight:600;color:var(--pp-dark-ink, #18181b);line-height:1.25}
+.pl-field-desc{font-size:12px;color:var(--pp-dark-muted, #71717a);margin-top:1px}
+.pl-field-row .form-check-input{width:38px;height:21px;margin:0;cursor:pointer;flex:none;background-color:#cbd5e1;border-color:#cbd5e1}
+.pl-field-row .form-check-input:checked{background-color:#2563eb;border-color:#2563eb}
+.pl-default-modal .modal-footer{justify-content:space-between;align-items:center}
+.pl-autosave-hint{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--pp-dark-muted, #71717a)}
+.pl-autosave-hint svg{width:14px;height:14px;color:#10b981;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+@media (max-width: 767px) {
+    #modal-createItem .modal-dialog{max-width:calc(100% - 20px) !important;margin:10px auto}
+    #modal-createItem .modal-body{display:flex;flex-direction:column}
+    #modal-createItem .pl-url-bar{order:1;margin-top:0 !important;margin-bottom:16px;padding-top:0 !important;border-top:0 !important}
+    #modal-createItem .pl-def-grid{order:2;grid-template-columns:1fr;gap:16px}
+    .pl-head-btns{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+    .pl-head-btns .global-loaderSpinner:empty{display:none}
+    .pl-head-btns .pl-hbtn{width:100%;justify-content:center;font-size:13px;padding:0 10px}
+    .pl-head-btns .pl-hbtn.primary{grid-column:1 / -1}
+    .pl-url-group{flex-wrap:wrap;gap:6px;padding:8px}
+    .pl-url-group .DefaultPaymentLink{flex:1 1 100%;width:100%;padding:6px 4px;border-bottom:1px solid var(--pp-dark-line,#e4e4e7);margin-bottom:2px}
+    .pl-url-group .pl-url-copy{flex:1 1 0;justify-content:center;min-width:0;padding:0 8px;height:34px;font-size:12px}
+}
+
+[data-bs-theme="dark"] #pl-workspace table th{background:#18181b;color:#f4f4f5}
+[data-bs-theme="dark"] .pl-modal .modal-content,[data-bs-theme="dark"] .pl-modal .modal-header,[data-bs-theme="dark"] .pl-modal .modal-body,[data-bs-theme="dark"] .pl-modal .plm-option{background:#18181b;border-color:#27272a}
+[data-bs-theme="dark"] .pl-modal .modal-title,[data-bs-theme="dark"] .pl-modal .plm-opt-title,[data-bs-theme="dark"] .pl-modal .plm-label,[data-bs-theme="dark"] .pl-field-name{color:#f4f4f5}
+[data-bs-theme="dark"] .pl-modal .modal-footer,[data-bs-theme="dark"] .pl-logo-card,[data-bs-theme="dark"] .pl-qr-panel,[data-bs-theme="dark"] .pl-fields-card{background:#111114;border-color:#27272a}
+[data-bs-theme="dark"] .pl-field-ico,[data-bs-theme="dark"] .pl-url-group{background:#111114;border-color:#27272a}
+[data-bs-theme="dark"] .pl-url-copy{background:#18181b;border-color:#27272a;color:#a1a1aa}
+[data-bs-theme="dark"] .pl-field-row+.pl-field-row,[data-bs-theme="dark"] .pl-url-bar{border-color:#27272a}
+[data-bs-theme="dark"] .pl-field-row:hover{background:#18181b}
+[data-bs-theme="dark"] .pl-field-row .form-check-input{background-color:#3f3f46;border-color:#3f3f46}
 </style>
 
 <div class="page-header d-print-none" aria-label="Page header">
-    <div class="container-xl">
+    <div class="container-xl" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-            <!-- Page pre-title -->
                 <div class="page-pretitle">Payment Link</div>
                 <h2 class="page-title">Payment Link</h2>
             </div>
-
             <div class="col-auto ms-auto d-print-none">
-                <div class="btn-list align-items-center gap-3">
+                <div class="pl-head-btns">
                     <span class="global-loaderSpinner"></span>
-                   
-                    <span  data-bs-target="#modal-createItem" data-bs-toggle="modal">
-                        <a href="javascript:void(0)" class="btn btn-5 d-none d-sm-inline-block">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-link"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 15l6 -6" /><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464" /><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463" /></svg>
-                            Default Link
-                        </a>
-                        <a href="javascript:void(0)" class="btn btn-6 d-sm-none btn-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-link"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 15l6 -6" /><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464" /><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463" /></svg>
-                        </a>
-                    </span>
-
-                    <span onclick="load_content('Create Temp Link','<?php echo $site_url.$path_admin ?>/payment-link/create?type=temp','nav-item-payment-link')" class="<?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'create', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>">
-                        <a href="javascript:void(0)" class="btn btn-warning btn-5 d-none d-sm-inline-block">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-clock"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 7v5l3 3" /></svg>
-                            Create Temp Link
-                        </a>
-                        <a href="javascript:void(0)" class="btn btn-warning btn-6 d-sm-none btn-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-clock"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 7v5l3 3" /></svg>
-                        </a>
-                    </span>
-
-                    <span onclick="load_content('Create Payment Link','<?php echo $site_url.$path_admin ?>/payment-link/create','nav-item-payment-link')" class="<?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'create', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>">
-                        <a href="javascript:void(0)" class="btn btn-primary btn-5 d-none d-sm-inline-block">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-plus"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-                            Create Payment Link
-                        </a>
-                        <a href="javascript:void(0)" class="btn btn-primary btn-6 d-sm-none btn-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-plus"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-                        </a>
-                    </span>
+                    <button type="button" class="pl-hbtn" data-bs-target="#modal-createItem" data-bs-toggle="modal">
+                        <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                        Default Link
+                    </button>
+                    <?php if ($allowCreate): ?>
+                    <button type="button" class="pl-hbtn amber" onclick="load_content('Create Temp Link','<?php echo $site_url.$path_admin ?>/payment-link/create?type=temp','nav-item-payment-link')">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                        Create Temp Link
+                    </button>
+                    <button type="button" class="pl-hbtn primary" onclick="load_content('Create Payment Link','<?php echo $site_url.$path_admin ?>/payment-link/create','nav-item-payment-link')">
+                        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                        Create Payment Link
+                    </button>
+                    <?php endif; ?>
                 </div>
-                <!-- BEGIN MODAL -->
-                <!-- END MODAL -->
             </div>
         </div>
     </div>
 </div>
 
-<div class="page-body">
+<div class="page-body" id="pl-workspace">
     <div class="container-xl">
-        <div class="row row-deck row-cards">
+        <div class="row row-cards">
             <div class="col-12">
-                <div class="card">
-                    <div class="w-100" style="border-bottom: 1px solid #e8e7ec;">
-                        <div class="filter-tab-data p-4 d-none">
-                            <div class="d-flex justify-content-between">
-                                <h3 class="card-title">Filters</h3>
+                <div class="sms-panel">
+                    <div class="sms-filter-strip">
+                        <button type="button" class="sms-filter-icon pl-filter-badge" data-bs-toggle="offcanvas" data-bs-target="#plFilterOffcanvas" aria-controls="plFilterOffcanvas" title="Filter" aria-label="Filter payment links">
+                            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M2.628 1.601C5.028 1.206 7.49 1 10 1s4.973.206 7.372.601a.75.75 0 0 1 .628.74v2.288a2.25 2.25 0 0 1-.659 1.59l-4.682 4.683a2.25 2.25 0 0 0-.659 1.59v3.037c0 .684-.31 1.33-.844 1.757l-1.937 1.55A.75.75 0 0 1 8 18.25v-5.757a2.25 2.25 0 0 0-.659-1.591L2.659 6.22A2.25 2.25 0 0 1 2 4.629V2.34a.75.75 0 0 1 .628-.74Z" clip-rule="evenodd"/></svg>
+                            <span id="pl-filter-count">0</span>
+                        </button>
+                    </div>
 
-                                <h5 class="text-danger" style=" font-size: 14px; cursor: pointer; " onclick="filter_hide_show_reset('filter-tab-data')">Reset</h5>
-                            </div>
-
-                            <div class="row g-3" style=" margin-top: -10px; margin-bottom: -25px; ">
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="fullname" class="form-label">Status</label>
-                                        <div class="form-control-wrap">
-                                            <select class="form-select" id="filter-status">
-                                                <option value="">All</option>
-                                                <option value="active">Active</option>
-                                                <option value="inactive">Inactive</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="username" class="form-label">Created From</label>
-                                        <div class="form-control-wrap">
-                                            <input placeholder="dd/mm/yyyy" type="date" class="form-control" id="filter-created-from"> 
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="email-address" class="form-label">Created Until</label>
-                                        <div class="form-control-wrap">
-                                            <input placeholder="dd/mm/yyyy" type="date" class="form-control" id="filter-created-until"> 
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                    <div class="sms-toolbar">
+                        <div class="pl-toolbar-left">
+                            <?php if ($allowEdit || $allowDelete): ?>
+                            <button type="button" class="btn bulk-action d-none" data-bs-toggle="modal" data-bs-target="#model-bulkAction">Selected <span id="bulkActionBTN-count">(0)</span></button>
+                            <?php endif; ?>
                         </div>
-                        <div style="display: flex; flex-direction: row-reverse; height: 53px; align-items: center; padding-right: 20px; font-size: 22px;">
-                           <svg onclick="filter_hide_show('filter-tab-data')" style="cursor: pointer;" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-filter"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z" /></svg>
+                        <div class="pl-toolbar-right">
+                            <label class="sms-search">
+                                <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clip-rule="evenodd"/></svg>
+                                <input type="search" class="search_input" placeholder="Search" aria-label="Search payment links">
+                            </label>
+                            <div class="sms-tools">
+                                <button type="button" class="sms-column-icon" id="pl-columns-btn" aria-label="Toggle table columns" title="Columns" aria-expanded="false" aria-controls="pl-columns-menu">
+                                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2A1.5 1.5 0 0 1 7 4.5v11A1.5 1.5 0 0 1 5.5 17h-2A1.5 1.5 0 0 1 2 15.5v-11ZM8.5 4.5A1.5 1.5 0 0 1 10 3h2a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 12 17h-2a1.5 1.5 0 0 1-1.5-1.5v-11ZM15 4.5A1.5 1.5 0 0 1 16.5 3h.5A1.5 1.5 0 0 1 18.5 4.5v11A1.5 1.5 0 0 1 17 17h-.5a1.5 1.5 0 0 1-1.5-1.5v-11Z"/></svg>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
-                   <div class="card-body border-bottom py-3">
-                        <div class="row g-4">
-                            <div class="col-lg-6 col-md-6">
-                                <div class="text-secondary">
-                                    Show<div class="mx-2 d-inline-block"><input type="text" class="form-control form-control-sm show_limit" value="8" size="3" aria-label="count"></div>entries
-                                </div>
-                            </div>
-                            <div class="col-lg-6 col-md-6 d-flex align-items-center justify-content-right gap-2">
-                                <div class="ms-auto text-secondary">
-                                    Search:<div class="ms-2 d-inline-block"><input type="text" class="form-control form-control-sm search_input" aria-label="Search"></div>
-                                </div>
-
-                                <button class="btn btn-danger bulk-action d-none" data-bs-toggle="modal" data-bs-target="#model-bulkAction"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-square"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14" /></svg> <span id="bulkActionBTN-count">(0)</span></button>
-                            </div>
-                        </div>
-                  </div>
-                  <div class="table-responsive">
-                    <table class="table table-selectable card-table table-vcenter text-nowrap datatable">
-                      <thead>
-                        <tr>
-                            <th class="w-1"><input class="form-check-input m-0 align-middle select-all" type="checkbox" aria-label="Select all invoices"></th>
-                            <th>Product</th>
-                            <th>Quantity</th>
-                            <th>Amount</th>
-                            <th>Created Date</th>
-                            <th>Status</th>
-                            <th></th>
-                        </tr>
-                      </thead>
-                      <tbody class="table-data-list">
-
-                      </tbody>
-                    </table>
-                  </div>
-                  <div class="card-footer">
-                    <div class="row g-2 justify-content-center justify-content-sm-between">
-                      <div class="col-auto d-flex align-items-center">
-                        <p class="m-0 text-secondary table-data-list-entries"></p>
-                      </div>
-                      <div class="col-auto table-data-list-pagination">
-
-                      </div>
+                    <div class="table-responsive sms-table-scroll">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th class="w-1 sms-check"><input class="form-check-input m-0 align-middle select-all" type="checkbox" aria-label="Select all payment links"></th>
+                                    <th data-column="product">Product</th>
+                                    <th data-column="quantity">Quantity</th>
+                                    <th data-column="amount">Amount</th>
+                                    <th data-column="created">Created Date</th>
+                                    <th data-column="status">Status</th>
+                                    <th class="sms-action-cell"><span class="visually-hidden">Actions</span></th>
+                                </tr>
+                            </thead>
+                            <tbody class="table-data-list"></tbody>
+                        </table>
                     </div>
-                  </div>
+
+                    <div class="sms-footer">
+                        <p class="m-0 table-data-list-entries" id="pl-summary" aria-live="polite"></p>
+                        <label class="sms-per-page">Per page <select class="show_limit" aria-label="Payment links per page"><option value="10" selected>10</option><option value="25">25</option><option value="50">50</option><option value="">All</option></select></label>
+                        <div class="table-data-list-pagination" id="pl-pagination"></div>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
+
+    <div id="pl-columns-menu" class="sms-columns-menu" role="dialog" aria-label="Toggle columns" hidden>
+        <div class="sms-columns-head">
+            <span class="sms-columns-title">Columns</span>
+            <button type="button" class="sms-columns-reset" id="pl-columns-reset">Reset</button>
+        </div>
+        <div class="sms-columns-list">
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="quantity" checked> Quantity</label>
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="created" checked> Created Date</label>
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="status" checked> Status</label>
+        </div>
+    </div>
+
+    <dialog id="pl-confirm" class="sms-dialog sms-confirm" aria-labelledby="pl-confirm-title">
+        <form id="pl-confirm-form">
+            <header><h3 id="pl-confirm-title">Delete payment link?</h3></header>
+            <div class="sms-dialog-body">
+                <p id="pl-confirm-description">Are you sure you want to continue?</p>
+                <div id="pl-confirm-error" class="sms-notice error" role="alert" hidden></div>
+            </div>
+            <footer>
+                <button type="button" class="sms-button" data-action="close-pl-confirm">Cancel</button>
+                <button type="submit" class="sms-button danger" id="pl-confirm-submit">Delete</button>
+            </footer>
+        </form>
+    </dialog>
 </div>
 
-<div class="modal fade" id="model-bulkAction" data-bs-keyboard="false" tabindex="-1" aria-labelledby="scrollableLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-top">
+<div class="offcanvas offcanvas-end" tabindex="-1" id="plFilterOffcanvas" aria-labelledby="plFilterLabel">
+    <div class="offcanvas-header border-bottom">
+        <h2 class="offcanvas-title" id="plFilterLabel" style="font-size:16px;font-weight:600;">Filter Payment Links</h2>
+        <button type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body filter-tab-data">
+        <div class="mb-3">
+            <label class="form-label">Status</label>
+            <select class="form-select" id="filter-status">
+                <option value="">All Statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+            </select>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Created From</label>
+            <input type="date" class="form-control" id="filter-created-from">
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Created Until</label>
+            <input type="date" class="form-control" id="filter-created-until">
+        </div>
+        <div class="mt-4 d-grid gap-2">
+            <button type="button" class="btn btn-primary" id="pl-apply-filters" data-bs-dismiss="offcanvas" style="background:#2563eb;border-color:#2563eb;border-radius:8px;font-weight:600;">Apply Filters</button>
+            <button type="button" class="btn btn-light" id="pl-reset-filters" data-bs-dismiss="offcanvas" style="border-radius:8px;font-weight:600;">Reset</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal modal-blur fade pl-modal pl-default-modal" id="modal-createItem" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title model-bulkAction-title" id="scrollableLabel">Action for Selected Items</h5> 
+                <div class="plm-head-left">
+                    <span class="plm-head-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    </span>
+                    <div class="plm-head-text">
+                        <h5 class="modal-title">Default Payment Link</h5>
+                        <span class="plm-head-sub">Configure branding, customer fields, and shareable QR code</span>
+                    </div>
+                </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body"> 
-                <div class="form-group mt-1">
-                    <label for="model-bulkAction-name" class="form-label">Action <span class="text-danger">*</span></label>
-                    <div class="form-control-wrap">
-                        <select class="form-select" id="model-bulkActionID">
-                            <option value="" selected>Select a Action</option>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'delete', $global_user_response['response'][0]['role']) ? '<option value="deleted">Delete Selected</option>' : '' ?>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role']) ? '<option value="activated">Active Selected</option>' : '' ?>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role']) ? '<option value="inactivated">Inactive Selected</option>' : '' ?>
-                        </select>
+            <div class="modal-body">
+                <div class="pl-def-grid">
+
+                    <div class="pl-def-col">
+                        <div>
+                            <label class="plm-label">Default Link Logo</label>
+                            <div class="pl-logo-card">
+                                <div class="pl-logo-thumb">
+                                    <img id="default-logo-img" src="<?php echo htmlspecialchars($hasCustomDefLogo ? $currentDefLogo : $fallbackLogo, ENT_QUOTES, 'UTF-8'); ?>" data-fallback="<?php echo htmlspecialchars($fallbackLogo, ENT_QUOTES, 'UTF-8'); ?>" alt="Default Logo">
+                                </div>
+                                <div class="pl-logo-info">
+                                    <div style="font-size:12px;color:var(--pp-dark-muted, #71717a);">Leave empty to use primary brand logo (Max 2 MB).</div>
+                                    <div class="pl-logo-actions">
+                                        <label for="default_link_logo" class="plm-btn" style="height:30px;padding:0 10px;font-size:12px;margin:0;">
+                                            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                            Upload Logo
+                                        </label>
+                                        <input type="file" class="pl-file-hidden" id="default_link_logo" name="default_link_logo" accept="image/*" onchange="DefaultchangeLogo(this)">
+                                        <button type="button" id="default-logo-remove-btn" class="plm-btn soft-danger<?= $hasCustomDefLogo ? '' : ' d-none' ?>" style="height:30px;font-size:12px;" onclick="RemoveDefaultLogo()">Remove</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="plm-label">Currency <span class="text-danger">*</span></label>
+                            <select class="js-select DefaultCurrency" data-search="true" data-remove="true" data-placeholder="Select currency" required onchange="DefaultchangeCurrency()">
+                                <?php foreach ($currencies as $row): ?>
+                                    <option value="<?php echo htmlspecialchars($row['code'], ENT_QUOTES, 'UTF-8'); ?>" <?php echo ($activeCurrency === $row['code']) ? 'selected' : ''; ?>><?php echo htmlspecialchars($row['code'], ENT_QUOTES, 'UTF-8'); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="plm-label">Collect Customer Info</label>
+                            <div class="pl-fields-card">
+                                <label class="pl-field-row" for="def-collect-name">
+                                    <span class="pl-field-left">
+                                        <span class="pl-field-ico" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                                        </span>
+                                        <span class="pl-field-meta">
+                                            <span class="pl-field-name d-block">Full Name</span>
+                                            <span class="pl-field-desc d-block">Require customer name</span>
+                                        </span>
+                                    </span>
+                                    <span class="form-check form-switch m-0 p-0">
+                                        <input class="form-check-input" type="checkbox" id="def-collect-name" <?php echo $defCollectName ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                    </span>
+                                </label>
+                                <label class="pl-field-row" for="def-collect-email">
+                                    <span class="pl-field-left">
+                                        <span class="pl-field-ico" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                                        </span>
+                                        <span class="pl-field-meta">
+                                            <span class="pl-field-name d-block">Email Address</span>
+                                            <span class="pl-field-desc d-block">Require email address</span>
+                                        </span>
+                                    </span>
+                                    <span class="form-check form-switch m-0 p-0">
+                                        <input class="form-check-input" type="checkbox" id="def-collect-email" <?php echo $defCollectEmail ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                    </span>
+                                </label>
+                                <label class="pl-field-row" for="def-collect-phone">
+                                    <span class="pl-field-left">
+                                        <span class="pl-field-ico" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                                        </span>
+                                        <span class="pl-field-meta">
+                                            <span class="pl-field-name d-block">Phone Number</span>
+                                            <span class="pl-field-desc d-block">Require phone number</span>
+                                        </span>
+                                    </span>
+                                    <span class="form-check form-switch m-0 p-0">
+                                        <input class="form-check-input" type="checkbox" id="def-collect-phone" <?php echo $defCollectPhone ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="pl-def-col">
+                        <div class="pl-qr-panel">
+                            <span class="pl-qr-badge"><span class="dot"></span> Instant Payment QR</span>
+                            <div class="pl-qr-frame">
+                                <div id="qrcode"></div>
+                            </div>
+                            <p class="pl-qr-caption DefaultPaymentLinkText">Scan to pay in <?php echo htmlspecialchars($activeCurrency, ENT_QUOTES, 'UTF-8'); ?></p>
+                            <div class="pl-qr-btns">
+                                <button type="button" class="plm-btn primary" onclick="downloadQR('png')">
+                                    <svg viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/></svg>
+                                    PNG
+                                </button>
+                                <button type="button" class="plm-btn" onclick="downloadQR('svg')">
+                                    <svg viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/></svg>
+                                    SVG
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pl-url-bar">
+                    <label class="plm-label">Payment Link URL</label>
+                    <div class="pl-url-group">
+                        <input type="text" class="DefaultPaymentLink" readonly value="<?php echo htmlspecialchars($defaultLinkUrl, ENT_QUOTES, 'UTF-8'); ?>">
+                        <button type="button" class="pl-url-copy" onclick="copyDefaultPaymentLink()" title="Copy URL" aria-label="Copy URL">
+                            <svg viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><rect x="9" y="3" width="6" height="4" rx="2"/></svg>
+                            <span>Copy</span>
+                        </button>
+                        <?php if ($allowEdit): ?>
+                        <button type="button" class="pl-url-copy" id="def-url-regen" onclick="regenerateDefaultPaymentLink()" title="Generate a new random link code" aria-label="Regenerate URL">
+                            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                            <span>Regenerate</span>
+                        </button>
+                        <?php endif; ?>
+                        <a id="def-url-open" href="<?php echo htmlspecialchars($defaultLinkUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="pl-url-copy" title="Open Payment Link" aria-label="Open Payment Link">
+                            <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                            <span>Open</span>
+                        </a>
                     </div>
                 </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn me-auto" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary model-bulkAction-btn">Confirm</button>
+                <span class="pl-autosave-hint">
+                    <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                    Changes save automatically
+                </span>
+                <button type="button" class="plm-btn" data-bs-dismiss="modal">Close</button>
             </div>
         </div>
     </div>
 </div>
 
-<div class="modal fade" id="model-manageStatus" data-bs-keyboard="false" tabindex="-1" aria-labelledby="scrollableLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-top">
+<div class="modal fade pl-modal" id="model-bulkAction" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <form action="" class="form-manageStatus">
-                <input type="hidden" name="action" value="paymentLink-manageStatus">
-                <input type="hidden" name="csrf_token" value="<?= $csrf_token; ?>">
-
-                <div class="modal-header">
-                    <h5 class="modal-title model-manageStatus-title" id="scrollableLabel">Manage Status</h5> 
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body"> 
-                    <div class="form-group mt-1">
-                        <label for="model-manageStatus-name" class="form-label">Status <span class="text-danger">*</span></label>
-                        <div class="form-control-wrap">
-                            <input type="hidden" name="invoice-id">
-                            <select class="form-select" name="status" id="invoice-status">
-                                <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role']) ? '<option value="active">Active</option>' : '' ?>
-                                <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role']) ? '<option value="inactive">Inactive</option>' : '' ?>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn me-auto" data-bs-dismiss="modal">Close</button>
-                    <button class="btn btn-primary btn-manageStatus">Confirm</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-
-
-
-
-
-
-<!--extra requirement-->
-<!--extra requirement-->
-<!--extra requirement-->
-<div class="modal modal-blur fade" id="modal-createItem" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog" role="document">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">Default Link</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-          <div class="modal-body">
-              <div class="row mb-3 g-3">
-                <div class="col-lg-12">
-                  <div class="form-group">
-                      <label class="form-label">Default Link Logo</label>
-                      <?php
-                          $current_default_logo = get_env('payment-link-default-logo', $global_response_brand['response'][0]['brand_id']);
-                          if (!empty($current_default_logo) && $current_default_logo !== '--') {
-                              echo '<div class="mb-2" id="default-logo-preview-box"><img src="'.$current_default_logo.'" style="max-height: 40px; border-radius: 4px; border: 1px solid #e2e8f0; padding: 4px; background: #fff; margin-right: 8px;"> <span style="color: #e63946; font-size: 13px; cursor: pointer; text-decoration: underline;" onclick="RemoveDefaultLogo()">Remove</span></div>';
-                          }
-                      ?>
-                      <div class="form-control-wrap">
-                          <input type="file" class="form-control" id="default_link_logo" name="default_link_logo" accept="image/*" onchange="DefaultchangeLogo(this)">
-                      </div>
-                      <small class="text-muted">Leave empty to use primary brand logo.</small>
-                  </div>
-                </div>
-
-                <div class="col-lg-12">
-                <div class="form-group">
-                    <label class="form-label">Currency <span class="text-danger">*</span></label>
-                    <div class="form-control-wrap">
-                        <?php
-                            $defaultCurrency = get_env('payment-link-default-currency', $global_response_brand['response'][0]['brand_id']);
-
-                            $activeCurrency = (empty($defaultCurrency) || $defaultCurrency === '--') ? $global_brand_currency_code : $defaultCurrency;
-                        ?>
-                        <select class="js-select DefaultCurrency" data-search="true" data-remove="true" data-placeholder="Select currency" required onchange="DefaultchangeCurrency()">
-                            <?php
-                                $response_brand = json_decode(getData($db_prefix . 'currency', 'WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" ORDER BY 1 DESC'), true);
-                                if ($response_brand['status'] == true) {
-                                    foreach ($response_brand['response'] as $row) {
-                            ?>
-                                        <option value="<?php echo $row['code'] ?>" <?php echo ($activeCurrency === $row['code']) ? 'selected' : '';?>><?php echo $row['code'] ?></option>
-                            <?php
-                                    }
-                                }
-                            ?>
-                        </select>
-                    </div>
-                </div>
-              </div>
-
-              <div class="col-lg-12">
-                <label class="form-label">Payment Link URL <span class="text-danger">*</span></label>
-                <div class="form-control-wrap mb-2">
-                    <div class="input-group">
-                        <input type="text" class="form-control DefaultPaymentLink" readonly value="<?php echo $site_url?><?php echo $path_payment_link?>/default/<?php echo $global_response_brand['response'][0]['brand_id']?>">
-                        
-                        <button class="btn border bg-light btn-color-dark btn-hover-primary btn-icon btn-soft" type="button" onclick="copyDefaultPaymentLink()">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-copy"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" /><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" /></svg>
-                        </button>
-                    </div>
-                </div>
-              </div>
-
-              <div class="col-lg-12 text-center">
-                <div class="card d-inline-block">
-                    <div class="card-body p-3 text-center">
-                        <div id="qrcode"></div>
-                    </div>
-                </div>
-
-                 <p class="mt-2 DefaultPaymentLinkText">Scan to access payment link for <?php echo $global_brand_currency_code?></p>
-
-
-                <button type="button" class="btn btn-md btn-primary" onclick="downloadQR('png')">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-download"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" /><path d="M7 11l5 5l5 -5" /><path d="M12 4l0 12" /></svg> Download PNG
-                </button>
-
-                <button type="button" class="btn btn-md btn-secondary" onclick="downloadQR('svg')">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-download"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" /><path d="M7 11l5 5l5 -5" /><path d="M12 4l0 12" /></svg> Download SVG
-                </button>
-              </div>
+            <div class="modal-header">
+                <h5 class="modal-title">Action for Selected Items</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-          </div>
-          <div class="modal-footer">
-            <a href="javascript:void(0)" class="btn btn-link link-secondary btn-3" data-bs-dismiss="modal"> Cancel </a>
-          </div>
+            <div class="modal-body">
+                <p class="plm-sub">Choose an action to apply to all selected payment links:</p>
+                <input type="hidden" id="model-bulkActionID" value="">
+                <div class="plm-list" role="radiogroup">
+                    <?php if ($allowEdit): ?>
+                    <div class="plm-option" data-bulk-val="activated" role="radio" aria-checked="false" tabindex="0">
+                        <span class="plm-opt-icon green"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+                        <span class="plm-opt-title">Activate Selected</span>
+                        <span class="plm-check"></span>
+                    </div>
+                    <div class="plm-option" data-bulk-val="inactivated" role="radio" aria-checked="false" tabindex="0">
+                        <span class="plm-opt-icon amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg></span>
+                        <span class="plm-opt-title">Deactivate Selected</span>
+                        <span class="plm-check"></span>
+                    </div>
+                    <?php endif; ?>
+                    <?php if ($allowDelete): ?>
+                    <div class="plm-option is-danger" data-bulk-val="deleted" role="radio" aria-checked="false" tabindex="0">
+                        <span class="plm-opt-icon rose"><svg viewBox="0 0 20 20" fill="currentColor" stroke="none" style="fill:currentColor;stroke:none;"><path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clip-rule="evenodd"/></svg></span>
+                        <span class="plm-opt-title">Delete Selected</span>
+                        <span class="plm-check"></span>
+                    </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="plm-btn" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="plm-btn primary" id="pl-bulk-confirm">Confirm</button>
+            </div>
         </div>
     </div>
 </div>
-<!--extra requirement-->
-<!--extra requirement-->
-<!--extra requirement-->
-
-
-
-
-
 
 <script data-cfasync="false">
-    function copyDefaultPaymentLink(){
-        var DefaultPaymentLink = document.querySelector(".DefaultPaymentLink").value;
+(function ($) {
+    var ENDPOINT_URL = <?= json_encode($site_url . $path_admin . '/dashboard', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var PL_URL       = <?= json_encode($site_url . $path_payment_link . '/', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var DEF_URL      = <?= json_encode($defaultLinkUrl, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var ADMIN_URL    = <?= json_encode($site_url . $path_admin, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var COL_KEY      = 'profess0rpay_pl_columns_v1';
+    var allowEdit    = <?= $allowEdit ? 'true' : 'false' ?>;
+    var allowDelete  = <?= $allowDelete ? 'true' : 'false' ?>;
 
-        copyContent(DefaultPaymentLink, 'Copied!', 'Payment Link copied successfully.')
+    var ICON_COPY   = '<svg class="sms-edit-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3.5A1.5 1.5 0 0 1 8.5 2h3.879a1.5 1.5 0 0 1 1.06.44l3.122 3.12A1.5 1.5 0 0 1 17 6.622V12.5a1.5 1.5 0 0 1-1.5 1.5h-1v-3.379a3 3 0 0 0-.879-2.121L10.5 5.379A3 3 0 0 0 8.379 4.5H7v-1Z"/><path d="M4.5 6A1.5 1.5 0 0 0 3 7.5v9A1.5 1.5 0 0 0 4.5 18h7a1.5 1.5 0 0 0 1.5-1.5v-5.879a1.5 1.5 0 0 0-.44-1.06L9.44 6.439A1.5 1.5 0 0 0 8.378 6H4.5Z"/></svg>';
+    var ICON_EDIT   = '<svg class="sms-edit-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.433 13.917l1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z"/><path d="M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0 0 10 3H4.75A2.75 2.75 0 0 0 2 5.75v9.5A2.75 2.75 0 0 0 4.75 18h9.5A2.75 2.75 0 0 0 17 15.25V10a.75.75 0 0 0-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5Z"/></svg>';
+    var ICON_DEL    = '<svg class="sms-delete-icon" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clip-rule="evenodd"/></svg>';
+
+    var currentPage = 1, searchTimer = null, pendingMode = '', pendingId = '', pendingBulkAction = '';
+
+    $(document).off('.plPage');
+
+    function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+    function getCsrf() { return $('input[name="csrf_token_default"]').val() || ''; }
+    function syncCsrf(t) { if (!t) return; document.querySelectorAll('input[name="csrf_token"], input[name="csrf_token_default"]').forEach(function (i) { i.value = t; }); }
+    function notice(type, title, desc) {
+        var ok = type === 'success';
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + (ok ? '#2563eb' : '#dc2626') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/>' + (ok ? '<path d="M9 12l2 2l4 -4"/>' : '<path d="M12 9v4"/><path d="M12 16v.01"/>') + '</svg>';
+        if (typeof createToast === 'function') createToast({ title: title || (ok ? 'Done' : 'Something Wrong!'), description: desc || 'For further assistance, please contact our support team.', svg: svg, timeout: 5500, top: 70 });
     }
 
-    function DefaultchangeCurrency(){
-        var DefaultCurrency = document.querySelector(".DefaultCurrency").value;
+    function renderQR() {
+        var qrEl = document.getElementById('qrcode');
+        if (!qrEl || typeof QRCode === 'undefined') return;
+        qrEl.innerHTML = '';
+        new QRCode(qrEl, { text: DEF_URL, width: 180, height: 180 });
+    }
 
-        document.querySelector(".DefaultPaymentLink").value = '<?php echo $site_url?><?php echo $path_payment_link?>/default/<?php echo $global_response_brand['response'][0]['brand_id']?>';
+    function copyDefaultPaymentLink() {
+        var val = (document.querySelector('.DefaultPaymentLink') || {}).value || DEF_URL;
+        if (typeof copyContent === 'function') copyContent(val, 'Copied!', 'Payment Link copied successfully.');
+    }
 
-        const text = '<?php echo $site_url?><?php echo $path_payment_link?>/default/<?php echo $global_response_brand['response'][0]['brand_id']?>';
-        if (!text) return alert('Enter some text');
-
-        document.getElementById('qrcode').innerHTML = "";
-        qr = new QRCode(document.getElementById("qrcode"), {
-            text: text,
-            width: 200,
-            height: 200
-        });
-
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-
+    var regenConfirmTimer = null;
+    function regenerateDefaultPaymentLink() {
+        var btn = document.getElementById('def-url-regen');
+        if (!btn || btn.disabled) return;
+        var span = btn.querySelector('span');
+        if (btn.getAttribute('data-confirming') !== '1') {
+            btn.setAttribute('data-confirming', '1');
+            btn.style.color = '#dc2626';
+            btn.style.borderColor = '#fca5a5';
+            if (span) span.textContent = 'Confirm?';
+            clearTimeout(regenConfirmTimer);
+            regenConfirmTimer = setTimeout(function () {
+                btn.removeAttribute('data-confirming');
+                btn.style.color = '';
+                btn.style.borderColor = '';
+                if (span) span.textContent = 'Regenerate';
+            }, 3500);
+            return;
+        }
+        clearTimeout(regenConfirmTimer);
+        btn.removeAttribute('data-confirming');
+        btn.style.color = '';
+        btn.style.borderColor = '';
+        btn.disabled = true;
+        if (span) span.textContent = 'Updating...';
         $.ajax({
             type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: {action: "paymentLink-defaultLinkCurrency", csrf_token: csrf_token_default, DefaultCurrency: DefaultCurrency},
+            url: ENDPOINT_URL,
             dataType: 'json',
-            success: function (response) {
-                document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                    input.value = response.csrf_token;
-                });
-                document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                    input.value = response.csrf_token;
-                });
+            data: {
+                action: 'payment-link-regenerate-code',
+                csrf_token: getCsrf()
+            }
+        }).done(function (res) {
+            syncCsrf(res && res.csrf_token);
+            if (res && res.status === 'true' && res.url) {
+                DEF_URL = res.url;
+                var inp = document.querySelector('.DefaultPaymentLink');
+                if (inp) inp.value = res.url;
+                var openLink = document.getElementById('def-url-open');
+                if (openLink) openLink.href = res.url;
+                renderQR();
+                notice('success', res.title || 'Link Regenerated', res.message || 'Default payment link updated.');
+            } else {
+                notice('error', (res && res.title) || 'Failed', (res && res.message) || 'Could not regenerate link.');
+            }
+        }).fail(function () {
+            notice('error', 'Error', 'Network error while regenerating link.');
+        }).always(function () {
+            btn.disabled = false;
+            if (span) span.textContent = 'Regenerate';
+        });
+    }
+    window.regenerateDefaultPaymentLink = regenerateDefaultPaymentLink;
+    window.copyDefaultPaymentLink = copyDefaultPaymentLink;
 
-                if (response.status === 'true') {
+    function DefaultchangeCurrency() {
+        var sel = document.querySelector('.DefaultCurrency');
+        if (!sel) return;
+        var curr = sel.value;
+        var urlInput = document.querySelector('.DefaultPaymentLink');
+        if (urlInput) urlInput.value = DEF_URL;
+        var txt = document.querySelector('.DefaultPaymentLinkText');
+        if (txt) txt.textContent = 'Scan to access payment link for ' + curr;
+        renderQR();
+        $.ajax({
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: { action: 'paymentLink-defaultLinkCurrency', csrf_token: getCsrf(), DefaultCurrency: curr },
+            success: function (res) {
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status !== 'true') notice('error', res.title, res.message);
+            },
+            error: function () { notice('error'); }
+        });
+    }
+    window.DefaultchangeCurrency = DefaultchangeCurrency;
 
+    function DefaultchangeFields() {
+        $.ajax({
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: {
+                action: 'paymentLink-defaultLinkFields',
+                csrf_token: getCsrf(),
+                collect_name: $('#def-collect-name').is(':checked') ? '1' : '0',
+                collect_email: $('#def-collect-email').is(':checked') ? '1' : '0',
+                collect_phone: $('#def-collect-phone').is(':checked') ? '1' : '0'
+            },
+            success: function (res) {
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true') {
+                    notice('success', res.title, res.message);
                 } else {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
+                    notice('error', res && res.title, res && res.message);
                 }
             },
-            error: function (xhr, status, error) {
-                createToast({
-                    title: 'Something Wrong!',
-                    description: 'For further assistance, please contact our support team.',
-                    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                    timeout: 6000,
-                    top: 70
-                });
-            }
+            error: function () { notice('error'); }
         });
-
-        document.querySelector(".DefaultPaymentLinkText").innerHTML = 'Scan to access payment link for '+DefaultCurrency;
     }
+    window.DefaultchangeFields = DefaultchangeFields;
 
     function RemoveDefaultLogo() {
-        if (!confirm('Are you sure you want to remove the default link logo? The primary brand logo will be used instead.')) return;
-        
-        var formData = new FormData();
-        formData.append('action', 'paymentLink-removeDefaultLogo');
-        formData.append('csrf_token', $('input[name="csrf_token_default"]').val());
-
+        var fd = new FormData();
+        fd.append('action', 'paymentLink-removeDefaultLogo');
+        fd.append('csrf_token', getCsrf());
         $.ajax({
-            type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: formData,
-            contentType: false,
-            processData: false,
-            dataType: 'json',
-            success: function(response) {
-                if(response.status == 'true'){
-                    $('#default-logo-preview-box').remove();
-                    createToast({ title: response.title, description: response.message, timeout: 5000 });
-                } else {
-                    createToast({ title: response.title, description: response.message, timeout: 6000 });
-                }
+            type: 'POST', url: ENDPOINT_URL, data: fd, contentType: false, processData: false, dataType: 'json',
+            success: function (res) {
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true') {
+                    var img = document.getElementById('default-logo-img');
+                    if (img) img.src = img.getAttribute('data-fallback') || '';
+                    $('#default-logo-remove-btn').addClass('d-none');
+                    notice('success', res.title, res.message);
+                } else { notice('error', res && res.title, res && res.message); }
             },
-            error: function() {
-                createToast({ title: 'Error', description: 'Failed to remove logo', timeout: 6000 });
-            }
+            error: function () { notice('error', 'Error', 'Failed to remove logo.'); }
         });
     }
+    window.RemoveDefaultLogo = RemoveDefaultLogo;
 
     function DefaultchangeLogo(input) {
-        if (!input.files.length) return;
+        if (!input.files || !input.files.length) return;
         var file = input.files[0];
         if (file.size > 2 * 1024 * 1024) {
-            createToast({
-                title: 'Action required!',
-                description: 'The selected file exceeds the maximum allowed size of 2MB.',
-                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                timeout: 6000,
-                top: 70
-            });
+            notice('error', 'Action required!', 'The selected file exceeds the maximum allowed size of 2MB.');
             input.value = '';
             return;
         }
+        var reader = new FileReader();
+        reader.onload = function (e) { var img = document.getElementById('default-logo-img'); if (img) img.src = e.target.result; };
+        reader.readAsDataURL(file);
 
-        var formData = new FormData();
-        formData.append('action', 'paymentLink-defaultLinkLogo');
-        formData.append('csrf_token', $('input[name="csrf_token_default"]').val());
-        formData.append('logo_file', file);
-
+        var fd = new FormData();
+        fd.append('action', 'paymentLink-defaultLinkLogo');
+        fd.append('csrf_token', getCsrf());
+        fd.append('logo_file', file);
         $.ajax({
-            type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: formData,
-            contentType: false,
-            processData: false,
-            dataType: 'json',
-            success: function (response) {
-                document.querySelectorAll('input[name="csrf_token"]').forEach(el => {
-                    el.value = response.csrf_token;
-                });
-                document.querySelectorAll('input[name="csrf_token_default"]').forEach(el => {
-                    el.value = response.csrf_token;
-                });
-
-                if (response.status === 'true') {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-                } else {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-                }
-            }
+            type: 'POST', url: ENDPOINT_URL, data: fd, contentType: false, processData: false, dataType: 'json',
+            success: function (res) {
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true') {
+                    $('#default-logo-remove-btn').removeClass('d-none');
+                    notice('success', res.title, res.message);
+                } else { notice('error', res && res.title, res && res.message); }
+            },
+            error: function () { notice('error'); }
         });
     }
+    window.DefaultchangeLogo = DefaultchangeLogo;
 
     function downloadQR(type) {
-        const qrContainer = document.getElementById('qrcode');
-
-        // Try canvas first
-        const canvas = qrContainer.querySelector('canvas');
-        const img = qrContainer.querySelector('img');
-
+        var qrContainer = document.getElementById('qrcode');
+        if (!qrContainer) return;
+        var canvas = qrContainer.querySelector('canvas');
+        var img = qrContainer.querySelector('img');
         if (type === 'png') {
-            let dataURL;
-
-            if (canvas) {
-                dataURL = canvas.toDataURL("image/png");
-            } else if (img) {
-                dataURL = img.src;
-            } else {
-                alert('QR code not found');
-                return;
-            }
-
-            const a = document.createElement('a');
-            a.href = dataURL;
-            a.download = 'payment-link-qr.png';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-        }
-
-        if (type === 'svg') {
-            if (!canvas) {
-                alert('SVG download requires canvas QR');
-                return;
-            }
-
-            const svg = `
-            <svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}">
-                <image href="${canvas.toDataURL('image/png')}"
-                    width="${canvas.width}"
-                    height="${canvas.height}" />
-            </svg>
-            `;
-
-            const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'payment-link-qr.svg';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-
+            var dataURL = canvas ? canvas.toDataURL('image/png') : (img ? img.src : '');
+            if (!dataURL) return;
+            var a = document.createElement('a'); a.href = dataURL; a.download = 'payment-link-qr.png';
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        } else if (type === 'svg' && canvas) {
+            var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + canvas.width + '" height="' + canvas.height + '"><image href="' + canvas.toDataURL('image/png') + '" width="' + canvas.width + '" height="' + canvas.height + '" /></svg>';
+            var blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8;' });
+            var url = URL.createObjectURL(blob);
+            var a2 = document.createElement('a'); a2.href = url; a2.download = 'payment-link-qr.svg';
+            document.body.appendChild(a2); a2.click(); document.body.removeChild(a2);
             URL.revokeObjectURL(url);
         }
     }
+    window.downloadQR = downloadQR;
 
-    $('.form-manageStatus').submit(function (e) {
-        e.preventDefault();
+    function readHidden() { try { var p = JSON.parse(localStorage.getItem(COL_KEY) || '{}'); return Array.isArray(p.hidden) ? p.hidden : []; } catch (e) { return []; } }
+    function writeHidden(h) { try { localStorage.setItem(COL_KEY, JSON.stringify({ hidden: h })); } catch (e) {} }
+    function applyCols() {
+        var ws = document.getElementById('pl-workspace'); if (!ws) return;
+        var h = readHidden();
+        ['quantity', 'created', 'status'].forEach(function (c) {
+            ws.classList.toggle('pl-hide-' + c, h.indexOf(c) !== -1);
+            var cb = document.querySelector('#pl-columns-menu input[data-col-toggle="' + c + '"]');
+            if (cb) cb.checked = h.indexOf(c) === -1;
+        });
+    }
+    function closeColsMenu() { var m = document.getElementById('pl-columns-menu'), b = document.getElementById('pl-columns-btn'); if (m) m.hidden = true; if (b) b.setAttribute('aria-expanded', 'false'); }
+    function posColsMenu() {
+        var b = document.getElementById('pl-columns-btn'), m = document.getElementById('pl-columns-menu');
+        if (!b || !m) return;
+        var r = b.getBoundingClientRect(), w = m.offsetWidth || 210;
+        m.style.left = Math.min(window.innerWidth - w - 12, Math.max(12, r.right - w)) + 'px';
+        m.style.top = (r.bottom + 8) + 'px';
+    }
+    function updateBadge() {
+        var n = 0;
+        if (($('#filter-status').val() || '') !== '') n++;
+        if (($('#filter-created-from').val() || '') !== '') n++;
+        if (($('#filter-created-until').val() || '') !== '') n++;
+        var el = document.getElementById('pl-filter-count');
+        if (el) { el.textContent = String(n); el.classList.toggle('has-active', n > 0); }
+    }
+    function updateSelection() {
+        var boxes = document.querySelectorAll('#pl-workspace .rowCheckbox');
+        var c = document.querySelectorAll('#pl-workspace .rowCheckbox:checked').length;
+        var all = document.querySelector('#pl-workspace .select-all');
+        var bulk = document.querySelector('#pl-workspace .bulk-action');
+        var cnt = document.getElementById('bulkActionBTN-count');
+        if (all) all.checked = boxes.length > 0 && c === boxes.length;
+        if (cnt) cnt.textContent = '(' + c + ')';
+        if (bulk) bulk.classList.toggle('d-none', c === 0);
+    }
+    function setBulk(val) {
+        $('#model-bulkActionID').val(val || '');
+        $('#model-bulkAction .plm-option').each(function () {
+            var m = this.getAttribute('data-bulk-val') === val;
+            $(this).toggleClass('is-selected', m).attr('aria-checked', m ? 'true' : 'false');
+        });
+    }
+    function emptyPager() {
+        $('#pl-pagination').html('<ul class="pagination m-0 ms-auto"><li class="page-item disabled"><button type="button" class="page-link" disabled>&lsaquo;</button></li><li class="page-item active"><button type="button" class="page-link" data-page="1">1</button></li><li class="page-item disabled"><button type="button" class="page-link" disabled>&rsaquo;</button></li></ul>');
+    }
 
-        var btn = document.querySelector('.btn-manageStatus').innerHTML;
+    function renderRow(item) {
+        var id = esc(item.id);
+        var title = String(item.title || '').trim() || 'Untitled Link';
+        var desc = (item.description && item.description !== '--') ? String(item.description).trim() : '';
+        var qtyRaw = String(item.quantity == null ? '' : item.quantity).trim();
+        var qtyHtml = (qtyRaw === '-1') ? '<span class="pl-qty-badge unlimited">Unlimited</span>' : '<span class="pl-qty-badge">' + esc(qtyRaw) + '</span>';
+        var st = String(item.status || '').toLowerCase();
+        var isActive = (st === 'active');
+        var click = allowEdit ? ' class="pl-open-edit" data-id="' + id + '" style="cursor:pointer;"' : '';
 
-        document.querySelector('.btn-manageStatus').innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
+        var acts = '<button type="button" class="sms-link pl-copy" data-id="' + id + '">' + ICON_COPY + 'Copy Link</button>';
+        if (allowEdit) {
+            acts += '<button type="button" class="sms-link pl-open-edit" data-id="' + id + '">' + ICON_EDIT + 'Edit</button>';
+        }
+        if (allowDelete) acts += '<button type="button" class="sms-link sms-delete-link pl-delete-btn" data-id="' + id + '">' + ICON_DEL + 'Delete</button>';
 
-        var formData = $(this).serialize();
+        var switchHtml = '<label class="pl-switch' + (allowEdit ? '' : ' is-disabled') + '" title="' + (isActive ? 'Active' : 'Inactive') + '">' +
+            '<input type="checkbox" class="pl-status-toggle" data-id="' + id + '"' + (isActive ? ' checked' : '') + (allowEdit ? '' : ' disabled') + ' aria-label="Toggle payment link status">' +
+            '<span class="pl-switch-track"></span></label>';
 
+        return '<tr data-id="' + id + '">' +
+            '<td class="sms-check"><input class="form-check-input m-0 align-middle rowCheckbox" type="checkbox" aria-label="Select payment link"></td>' +
+            '<td data-column="product"' + click + '><div class="pl-prod-wrap"><span class="pl-icon-tile"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span><div><div class="pl-prod-name">' + esc(title) + '</div>' + (desc ? '<div class="pl-prod-sub">' + esc(desc) + '</div>' : '') + '</div></div></td>' +
+            '<td data-column="quantity"' + click + '>' + qtyHtml + '</td>' +
+            '<td data-column="amount"' + click + '><span class="pl-amt">' + esc(item.amount) + '</span></td>' +
+            '<td data-column="created"' + click + '><span class="pl-date">' + esc(item.created_date) + '</span></td>' +
+            '<td data-column="status">' + switchHtml + '</td>' +
+            '<td class="sms-action-cell"><div class="sms-inline-actions">' + acts + '</div></td></tr>';
+    }
+
+    function load_data_list(page) {
+        currentPage = page || 1;
+        updateBadge();
+        var tbody = $('#pl-workspace .table-data-list');
+        tbody.html('<tr><td colspan="7" class="text-center text-muted"><div class="spinner-border text-primary" style="margin:48px;"></div></td></tr>');
         $.ajax({
-            type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: formData,
-            dataType: 'json',
-            success: function (response) {
-                closeAllBootstrapModals();
-
-                document.querySelector(".btn-manageStatus").innerHTML = btn;
-
-                document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                    input.value = response.csrf_token;
-                });
-                document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                    input.value = response.csrf_token;
-                });
-
-                if (response.status === 'true') {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-
-                    load_data_list();
-                } else {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-                }
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: {
+                action: 'paymentLink-list', csrf_token: getCsrf(),
+                search_input: $('#pl-workspace .search_input').val() || '',
+                show_limit: $('#pl-workspace .show_limit').val(),
+                page: currentPage,
+                filter_status: $('#filter-status').val() || '',
+                filter_start: $('#filter-created-from').val() || '',
+                filter_end: $('#filter-created-until').val() || ''
             },
-            error: function (xhr, status, error) {
-                createToast({
-                    title: 'Something Wrong!',
-                    description: 'For further assistance, please contact our support team.',
-                    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                    timeout: 6000,
-                    top: 70
-                });
-            }
-        });
-    });
-
-    $('.model-bulkAction-btn').click(function () {
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var actionID = document.querySelector("#model-bulkActionID").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-
-        if(actionID == ""){
-            createToast({
-                title: 'Action Required',
-                description: 'You haven’t selected any action. Please choose one to proceed.',
-                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                timeout: 6000,
-                top: 70
-            });
-        }else{
-            const selectedRows = Array.from(document.querySelectorAll('.rowCheckbox:checked')).map(cb => cb.closest('tr').dataset.id);
-
-            var loaderSpinner = 'global-loaderSpinner';
-
-            if(my_action_confirmation_btn !== ""){
-                document.querySelector('.'+loaderSpinner).innerHTML = '<div class="spinner-border spinner-border-md text-primary" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-                $.ajax({
-                    type: 'POST',
-                    url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                    data: {action: "paymentLink-bulk-action", csrf_token: csrf_token_default, actionID: actionID, selected_ids: JSON.stringify(selectedRows)},
-                    dataType: 'json',
-                    success: function (response) {
-                        closeAllBootstrapModals();
-                
-                        document.querySelector("#my-action-confirmation-btn").value = '';
-
-                        document.getElementById("model-bulkActionID").selectedIndex = 0;
-
-                        document.querySelector('.'+loaderSpinner).innerHTML = '';
-
-                        document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                            input.value = response.csrf_token;
-                        });
-                        document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                            input.value = response.csrf_token;
-                        });
-
-                        if (response.status === 'true') {
-                            document.querySelectorAll('.select-all').forEach(cb => {
-                                cb.checked = false;
-                            });
-
-                            document.querySelector('.bulk-action').classList.add('d-none');
-
-                            createToast({
-                                title: response.title,
-                                description: response.message,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-
-                            load_data_list(1);
-                        } else {
-                            createToast({
-                                title: response.title,
-                                description: response.message,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-                        }
-                    },
-                    error: function (xhr, status, error) {
-                        createToast({
-                            title: 'Something Wrong!',
-                            description: 'For further assistance, please contact our support team.',
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                });
-            }else{
-                show_action_confirmation_tab('model-bulkAction-btn', 'Confirm Action', 'Confirm', 'btn-danger');
-            }
-        }
-    });
-    
-    function initCheckboxTable() {
-        const selectAll = document.querySelector('.select-all');
-        const rowCheckboxes = document.querySelectorAll('.rowCheckbox');
-        const bulkActionBTN = document.querySelector('.bulk-action');
-
-        function updateSelection() {
-            const selected = document.querySelectorAll('.rowCheckbox:checked');
-            document.getElementById("bulkActionBTN-count").innerHTML = `(${selected.length})`;
-            if (selected.length > 0) {
-                bulkActionBTN.classList.remove('d-none');
-            } else {
-                bulkActionBTN.classList.add('d-none');
-            }
-        }
-
-        selectAll.addEventListener('change', () => {
-            rowCheckboxes.forEach(cb => cb.checked = selectAll.checked);
-            updateSelection();
-        });
-
-        rowCheckboxes.forEach(cb => {
-            cb.addEventListener('change', () => {
-                selectAll.checked = rowCheckboxes.length === document.querySelectorAll('.rowCheckbox:checked').length;
-                updateSelection();
-            });
-        });
-    }
-
-    function deleteItem(ItemID){
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-
-        var btnClass = 'btnDeleteItem-'+ItemID;
-
-        if(my_action_confirmation_btn !== ""){
-            var btn = document.querySelector('#model-my-action-confirmation-btn').innerHTML;
-
-            document.querySelector('#model-my-action-confirmation-btn').innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-            $.ajax({
-                type: 'POST',
-                url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                data: {action: "paymentLink-delete", csrf_token: csrf_token_default, ItemID: ItemID},
-                dataType: 'json',
-                success: function (response) {
-                    closeAllBootstrapModals();
-            
-                    document.querySelector("#my-action-confirmation-btn").value = '';
-
-                    document.querySelector('#model-my-action-confirmation-btn').innerHTML = btn;
-
-                    document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-                    document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-
-                    if (response.status === 'true') {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-
-                        load_data_list(1);
-                    } else {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                },
-                error: function (xhr, status, error) {
-                    createToast({
-                        title: 'Something Wrong!',
-                        description: 'For further assistance, please contact our support team.',
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-                }
-            });
-        }else{
-            show_action_confirmation_tab(btnClass, 'Delete Payment Link', 'Delete', 'btn-danger');
-        }
-    }
-
-    function load_data_list(page = 1){
-        currentPage = page;
-
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-        var search_input = $('.search_input').val();
-        var show_limit = $('.show_limit').val();
-
-        var filter_status = $('#filter-status').val();
-        var filter_start = $('#filter-created-from').val();
-        var filter_end = $('#filter-created-until').val();
-
-        let html = '';
-
-        $(".table-data-list").html('<tr><td colspan="7" class="text-center text-muted"><div class="spinner-border text-primary" style="margin: 50px;">  <span class="visually-hidden">Loading...</span></div></td></tr>');
-
-        $.ajax({
-            type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: {action: "paymentLink-list", csrf_token: csrf_token_default, search_input: search_input, show_limit: show_limit, page: page, filter_status: filter_status, filter_start: filter_start, filter_end: filter_end},
-            dataType: 'json',
             success: function (res) {
-                let html = '';
-
-                document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                    input.value = res.csrf_token;
-                });
-                document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                    input.value = res.csrf_token;
-                });
-
-                if (res.status === 'true') {
-                    res.response.forEach(item => {
-                        let badge = 'secondary';
-
-                        let allowEdit = <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role']) ? 'true' : 'false' ?>;
-                        let allowDelete = <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'delete', $global_user_response['response'][0]['role']) ? 'true' : 'false' ?>;
-
-                        let redirectEdit = '';
-                        let redirectDelete = '';
-                        let redirectChangeStatus = '';
-                        
-                        if (allowEdit) {
-                            redirectEdit = `style="cursor:pointer;" onclick="load_content('Edit Payment Link','<?php echo $site_url.$path_admin ?>/payment-link/edit?p_id=${item.id}','nav-item-payment-link')"`;
-                            redirectChangeStatus = `onclick="openChangeStatusModel('${item.id}', '${item.status}')"`;
-                        }
-
-                        if (allowDelete) {
-                            redirectDelete = `onclick="deleteItem('${item.id}')"`;
-                        }
-
-                        if (item.status === 'active') badge = 'primary';
-                        if (item.status === 'inactive') badge = 'danger';
-
-                        html += `
-                            <tr data-id="${item.id}">
-                                <td><input class="form-check-input m-0 align-middle table-selectable-check rowCheckbox" type="checkbox" aria-label="Select invoice"></td>
-                                <td ${redirectEdit}>
-                                    <div class="d-flex py-1 align-items-center">
-                                        <div class="flex-fill">
-                                            <div class="font-weight-medium">${item.title}</div>
-                                            <div class="text-secondary">${item.description}</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td ${redirectEdit}>${item.quantity}</td>
-                                <td ${redirectEdit}>${item.amount}</td>
-                                <td ${redirectEdit}>${item.created_date}</td>
-                                <td>
-                                    <span class="badge bg-${badge} me-1" ${redirectEdit}></span>
-                                    <span ${redirectEdit} style="${allowEdit ? 'cursor:pointer;' : ''}">${item.status.charAt(0).toUpperCase() + item.status.slice(1)}</span>
-                                    <button class="btn btn-sm btn-primary ms-2" onclick="copyContent('<?php echo $site_url.$path_payment_link ?>/${item.id}', 'Copied!', 'Payment Link copied successfully.')" title="Copy Link" style="border-radius: 4px;">
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" /><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" /></svg>
-                                        Copy Link
-                                    </button>
-                                </td>
-                                <td class="text-end">
-                                    <span class="dropdown" style="position: unset;">
-                                        <button class="btn dropdown-toggle align-text-top" data-bs-boundary="viewport" data-bs-toggle="dropdown" aria-expanded="false">Actions</button>
-                                        <div class="dropdown-menu dropdown-menu-end" style="">
-                                            <a class="dropdown-item" href="javascript:void(0)" onclick="copyContent('<?php echo $site_url.$path_payment_link ?>/${item.id}', 'Copied!', 'Payment Link copied successfully.')"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-copy"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" /><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" /></svg> Copy Link </a>
-                                            <a class="dropdown-item ${allowEdit ? '' : 'd-none'}" href="javascript:void(0)" ${redirectEdit}> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-edit"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1" /><path d="M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415" /><path d="M16 5l3 3" /></svg> Edit </a>
-                                            <a class="dropdown-item btnDeleteItem-${item.id} ${allowDelete ? '' : 'd-none'}" href="javascript:void(0)" ${redirectDelete}> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-trash"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0" /><path d="M10 11l0 6" /><path d="M14 11l0 6" /><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" /><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" /></svg> Delete </a>
-                                            <a class="dropdown-item ${allowEdit ? '' : 'd-none'}" href="javascript:void(0)" ${redirectChangeStatus}> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-status-change"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M16 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M6 12v-2a6 6 0 1 1 12 0v2" /><path d="M15 9l3 3l3 -3" /></svg> Change Status </a>
-                                        </div>
-                                    </span>
-                                </td>
-                            </tr>
-                        `;
-                    });
-
-                    $(".table-data-list").html(html);
-
-                    initCheckboxTable();
-
-                    document.querySelector(".table-data-list-entries").innerHTML = res.datatableInfo;
-
-                    $(".table-data-list-pagination").html(res.pagination);
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true' && Array.isArray(res.response) && res.response.length) {
+                    tbody.html(res.response.map(renderRow).join(''));
+                    $('#pl-summary').html(res.datatableInfo || '');
+                    $('#pl-pagination').html(res.pagination || '');
                 } else {
-                    html = `<td colspan="7" class="text-center text-muted"> <div style="margin: 50px;"> <center> <svg xmlns="http://www.w3.org/2000/svg" style=" width: 40px; height: 40px; " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-mood-cry"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 10l.01 0" /><path d="M15 10l.01 0" /><path d="M9.5 15.25a3.5 3.5 0 0 1 5 0" /><path d="M17.566 17.606a2 2 0 1 0 2.897 .03l-1.463 -1.636l-1.434 1.606z" /><path d="M20.865 13.517a8.937 8.937 0 0 0 .135 -1.517a9 9 0 1 0 -9 9c.69 0 1.36 -.076 2 -.222" /></svg> <p style=" font-weight: 600; font-size: 16px; margin-top: 7px; margin-bottom: 3px; ">`+res.title+`</p> <p style=" margin: 0; ">`+res.message+`</p> </center> </div> </td>`;
-                    $(".table-data-list").html(html);
-                    document.querySelector(".table-data-list-entries").innerHTML = 'Showing <strong>0 to 0</strong> of <strong>0 entries</strong>';
-
-                    $(".table-data-list-pagination").html('<ul class="pagination m-0 ms-auto"><li class="page-item disabled"> <button class="page-link"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1"> <path d="M15 6l-6 6l6 6"></path> </svg> </button> </li><li class="page-item active"> <button class="page-link disabled" data-page="1">1</button> </li><li class="page-item disabled"> <button class="page-link" data-page="2"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1"> <path d="M9 6l6 6l-6 6"></path> </svg> </button> </li> </ul>');
+                    tbody.html('<tr><td colspan="7"><div class="sms-empty"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px;color:#a1a1aa;margin-bottom:8px;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><strong>' + esc((res && res.title) || 'No payment links found') + '</strong><p class="m-0">' + esc((res && res.message) || 'Create a payment link or adjust your filters.') + '</p></div></td></tr>');
+                    $('#pl-summary').html('Showing <strong>0 to 0</strong> of <strong>0 entries</strong>');
+                    emptyPager();
                 }
-
-                DefaultchangeCurrency();
+                updateSelection();
             },
-            error: function (xhr, status, error) {
-                createToast({
-                    title: 'Something Wrong!',
-                    description: 'For further assistance, please contact our support team.',
-                    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                    timeout: 6000,
-                    top: 70
-                });
+            error: function () {
+                tbody.html('<tr><td colspan="7"><div class="sms-empty"><strong>Unable to load payment links</strong><p class="m-0">Please try again.</p></div></td></tr>');
+                notice('error');
             }
         });
     }
 
-    $(document).on('click', '.table-data-list-pagination button', function () {
-        let page = $(this).data('page');
-        load_data_list(page);
+    function openConfirm(mode, id, bulkAction) {
+        pendingMode = mode; pendingId = id || ''; pendingBulkAction = bulkAction || '';
+        var d = document.getElementById('pl-confirm'); if (!d) return;
+        var isDel = (mode === 'delete' || bulkAction === 'deleted');
+        $('#pl-confirm-title').text(mode === 'bulk' ? 'Confirm bulk action?' : 'Delete payment link?');
+        $('#pl-confirm-description').text(mode === 'bulk' ? 'Apply this action to all selected payment links?' : 'Permanently delete this payment link? This cannot be undone.');
+        $('#pl-confirm-submit').prop('disabled', false).text(isDel ? 'Delete' : 'Confirm').toggleClass('danger', isDel).toggleClass('primary', !isDel);
+        $('#pl-confirm-error').prop('hidden', true).text('');
+        d.showModal();
+    }
+    function closeConfirm() { var d = document.getElementById('pl-confirm'); if (d && d.open) d.close(); pendingMode = ''; pendingId = ''; pendingBulkAction = ''; }
+
+    $(document).on('shown.bs.modal.plPage', '#modal-createItem', renderQR);
+    $(document).on('input.plPage search.plPage', '#pl-workspace .search_input', function () { clearTimeout(searchTimer); searchTimer = setTimeout(function () { load_data_list(1); }, 260); });
+    $(document).on('change.plPage', '#pl-workspace .show_limit', function () { load_data_list(1); });
+    $(document).on('click.plPage', '#pl-pagination button[data-page]', function () { var p = $(this).data('page'); if (p) load_data_list(p); });
+    $(document).on('click.plPage', '#pl-apply-filters', function () { load_data_list(1); });
+    $(document).on('click.plPage', '#pl-reset-filters', function () { $('.filter-tab-data input').val(''); $('.filter-tab-data select').prop('selectedIndex', 0); load_data_list(1); });
+    $(document).on('change.plPage', '#pl-workspace .select-all', function () { var c = this.checked; document.querySelectorAll('#pl-workspace .rowCheckbox').forEach(function (cb) { cb.checked = c; }); updateSelection(); });
+    $(document).on('change.plPage', '#pl-workspace .rowCheckbox', updateSelection);
+
+    $(document).on('click.plPage', '#pl-workspace .pl-open-edit', function () { load_content('Edit Payment Link', ADMIN_URL + '/payment-link/edit?p_id=' + this.getAttribute('data-id'), 'nav-item-payment-link'); });
+    $(document).on('click.plPage', '#pl-workspace .pl-copy', function () { copyContent(PL_URL + this.getAttribute('data-id'), 'Copied!', 'Payment Link copied successfully.'); });
+    $(document).on('change.plPage', '#pl-workspace .pl-status-toggle', function () {
+        var el = this, id = el.getAttribute('data-id'), nextActive = el.checked;
+        var wrap = el.closest('.pl-switch');
+        el.disabled = true;
+        if (wrap) wrap.classList.add('is-disabled');
+        $.ajax({
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: { action: 'paymentLink-bulk-action', csrf_token: getCsrf(), actionID: nextActive ? 'activated' : 'inactivated', selected_ids: JSON.stringify([id]) },
+            success: function (res) {
+                el.disabled = false;
+                if (wrap) { wrap.classList.remove('is-disabled'); wrap.title = nextActive ? 'Active' : 'Inactive'; }
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true') { notice('success', res.title, res.message); }
+                else { el.checked = !nextActive; if (wrap) wrap.title = el.checked ? 'Active' : 'Inactive'; notice('error', res && res.title, res && res.message); }
+            },
+            error: function () {
+                el.disabled = false;
+                el.checked = !nextActive;
+                if (wrap) { wrap.classList.remove('is-disabled'); wrap.title = el.checked ? 'Active' : 'Inactive'; }
+                notice('error');
+            }
+        });
+    });
+    $(document).on('click.plPage', '#pl-workspace .pl-delete-btn', function () { openConfirm('delete', this.getAttribute('data-id')); });
+    $(document).on('click.plPage', '[data-action="close-pl-confirm"]', closeConfirm);
+
+    $(document).on('click.plPage', '#pl-columns-btn', function (e) {
+        e.stopPropagation();
+        var m = document.getElementById('pl-columns-menu'); if (!m) return;
+        if (m.hidden) { m.hidden = false; this.setAttribute('aria-expanded', 'true'); posColsMenu(); } else { closeColsMenu(); }
+    });
+    $(document).on('click.plPage', '#pl-columns-menu', function (e) { e.stopPropagation(); });
+    $(document).on('change.plPage', '#pl-columns-menu input[data-col-toggle]', function () {
+        var c = this.getAttribute('data-col-toggle');
+        var h = readHidden().filter(function (x) { return x !== c; });
+        if (!this.checked) h.push(c);
+        writeHidden(h); applyCols();
+    });
+    $(document).on('click.plPage', '#pl-columns-reset', function () { writeHidden([]); applyCols(); });
+    $(document).on('click.plPage', function (e) {
+        var m = document.getElementById('pl-columns-menu'), b = document.getElementById('pl-columns-btn');
+        if (m && !m.hidden && !m.contains(e.target) && (!b || !b.contains(e.target))) closeColsMenu();
+        var d = document.getElementById('pl-confirm');
+        if (d && d.open && e.target === d) closeConfirm();
+    });
+    $(document).on('keydown.plPage', function (e) { if (e.key === 'Escape') closeColsMenu(); });
+
+    $(document).on('click.plPage', '#model-bulkAction .plm-option', function () { setBulk(this.getAttribute('data-bulk-val')); });
+    $(document).on('click.plPage', '#pl-bulk-confirm', function () {
+        var act = $('#model-bulkActionID').val();
+        if (!act) { notice('error', 'Action Required', 'Please select an action to proceed.'); return; }
+        $('#model-bulkAction').modal('hide');
+        openConfirm('bulk', '', act);
     });
 
+    $(document).on('submit.plPage', '#pl-confirm-form', function (e) {
+        e.preventDefault();
+        if (!pendingMode) return;
+        var $err = $('#pl-confirm-error'), $btn = $('#pl-confirm-submit');
+        $err.prop('hidden', true); $btn.prop('disabled', true).text('Processing...');
+        var payload = pendingMode === 'bulk'
+            ? { action: 'paymentLink-bulk-action', csrf_token: getCsrf(), actionID: pendingBulkAction, selected_ids: JSON.stringify(Array.from(document.querySelectorAll('#pl-workspace .rowCheckbox:checked')).map(function (cb) { return cb.closest('tr').dataset.id; })) }
+            : { action: 'paymentLink-delete', csrf_token: getCsrf(), ItemID: pendingId };
+        $.ajax({
+            type: 'POST', url: ENDPOINT_URL, data: payload, dataType: 'json',
+            success: function (res) {
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true') { closeConfirm(); setBulk(''); notice('success', res.title, res.message); load_data_list(1); }
+                else { $err.text((res && res.message) || 'Action failed.').prop('hidden', false); $btn.prop('disabled', false).text('Confirm'); }
+            },
+            error: function () { $err.text('Network error. Please try again.').prop('hidden', false); $btn.prop('disabled', false).text('Confirm'); }
+        });
+    });
+
+    window.load_data_list = load_data_list;
+    window.deleteItem = function (id) { openConfirm('delete', id); };
+
+    applyCols();
+    renderQR();
     load_data_list(1);
-
-    function filter_hide_show_reset(className) {
-        const container = document.querySelector('.' + className);
-        if (!container) return;
-
-        // Reset inputs
-        container.querySelectorAll('input').forEach(input => {
-            input.value = '';
-        });
-
-        // Reset selects
-        container.querySelectorAll('select').forEach(select => {
-            select.selectedIndex = 0;
-        });
-
-        load_data_list(1);
-    }
-
-    document.querySelectorAll('.filter-tab-data input, .filter-tab-data select, .search_input, .show_limit').forEach(el => {
-        el.addEventListener('change', function () {
-            load_data_list(1);
-        });
-    });
-
-    //extra requirement 
-    //extra requirement 
-    //extra requirement 
-    function openChangeStatusModel(itemID, itemStatus){
-        // Get modal element
-        const modal = document.getElementById("model-manageStatus");
-
-        // Set input values
-        modal.querySelector('input[name="paymentLink-id"]').value = itemID || '';
-        const select = modal.querySelector('#paymentLink-status');
-
-        [...select.options].forEach(opt => {
-            opt.selected = (opt.value == itemStatus);
-        });
-
-        // Show modal
-        $('#model-manageStatus').modal('show');
-    }
-    //extra requirement 
-    //extra requirement 
-    //extra requirement 
+})(jQuery);
 </script>

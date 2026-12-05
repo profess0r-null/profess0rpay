@@ -34,9 +34,9 @@
                     'name'  => 'watermark_text',
                     'label' => 'Footer Branding Text',
                     'type'  => 'text',
-                    'value' => 'Powered by BillPax',
+                    'value' => 'Powered by Profess0rPay',
                     'required' => false,
-                    'placeholder' => 'e.g. Powered by BillPax'
+                    'placeholder' => 'e.g. Powered by Profess0rPay'
                 ],
                 [
                     'name'  => 'seo_title',
@@ -59,13 +59,7 @@
                     'required' => false,
                     'placeholder' => 'e.g. billing, invoicing, payments',
                 ],
-                [
-                    'name'  => 'analytics_code',
-                    'label' => 'Analytics & Tracking Code',
-                    'type'  => 'textarea',
-                    'required' => false,
-                    'placeholder' => 'Paste Google Analytics, GTM, or other tracking code',
-                ],
+
                 [
                     'name'  => 'primary_color',
                     'label' => 'Primary Color',
@@ -101,81 +95,81 @@
             return [
                 'payment_link' => [
                     'en' => 'Payment Link',
-                    'bn' => 'পেমেন্ট লিঙ্ক',        // Bengali
-                    'hi' => 'भुगतान लिंक',         // Hindi
-                    'ur' => 'ادائیگی کا لنک',       // Urdu
-                    'ar' => 'رابط الدفع',           // Arabic
+                    'bn' => 'পেমেন্ট লিঙ্ক',        
+                    'hi' => 'भुगतान लिंक',         
+                    'ur' => 'ادائیگی کا لنک',       
+                    'ar' => 'رابط الدفع',           
                 ],
 
                 'select_language' => [
                     'en' => 'Select your native language',
-                    'bn' => 'আপনার মাতৃভাষা নির্বাচন করুন',   // Bengali
-                    'hi' => 'अपनी मूल भाषा चुनें',            // Hindi
-                    'ur' => 'اپنی مادری زبان منتخب کریں',     // Urdu
-                    'ar' => 'اختر لغتك الأم',                // Arabic
+                    'bn' => 'আপনার মাতৃভাষা নির্বাচন করুন',   
+                    'hi' => 'अपनी मूल भाषा चुनें',            
+                    'ur' => 'اپنی مادری زبان منتخب کریں',     
+                    'ar' => 'اختر لغتك الأم',                
                 ],
 
                 'language' => [
                     'en' => 'Language',
-                    'bn' => 'ভাষা',                     // Bengali
-                    'hi' => 'भाषा',                      // Hindi
-                    'ur' => 'زبان',                       // Urdu
-                    'ar' => 'اللغة',                      // Arabic
+                    'bn' => 'ভাষা',                     
+                    'hi' => 'भाषा',                      
+                    'ur' => 'زبان',                       
+                    'ar' => 'اللغة',                      
                 ],
 
                 'select_a_language' => [
                     'en' => 'Select a language',
-                    'bn' => 'একটি ভাষা নির্বাচন করুন',       // Bengali
-                    'hi' => 'एक भाषा चुनें',                 // Hindi
-                    'ur' => 'ایک زبان منتخب کریں',           // Urdu
-                    'ar' => 'اختر لغة',                     // Arabic
+                    'bn' => 'একটি ভাষা নির্বাচন করুন',       
+                    'hi' => 'एक भाषा चुनें',                 
+                    'ur' => 'ایک زبان منتخب کریں',           
+                    'ar' => 'اختر لغة',                     
                 ],
 
                 'close' => [
                     'en' => 'Close',
-                    'bn' => 'বন্ধ করুন',                   // Bengali
-                    'hi' => 'बंद करें',                    // Hindi
-                    'ur' => 'بند کریں',                     // Urdu
-                    'ar' => 'إغلاق',                        // Arabic
+                    'bn' => 'বন্ধ করুন',                   
+                    'hi' => 'बंद करें',                    
+                    'ur' => 'بند کریں',                     
+                    'ar' => 'إغلاق',                        
                 ],
                 'full_name' => [
                     'en' => 'Full Name',
-                    'bn' => 'পূর্ণ নাম',             // Correct Bengali
-                    'hi' => 'पूरा नाम',             // Correct Hindi
-                    'ur' => 'پورا نام',             // Correct Urdu
-                    'ar' => 'الاسم الكامل',          // Correct Arabic
+                    'bn' => 'পূর্ণ নাম',             
+                    'hi' => 'पूरा नाम',             
+                    'ur' => 'پورا نام',             
+                    'ar' => 'الاسم الكامل',          
                 ],
 
                 'email_address' => [
                     'en' => 'Email Address',
-                    'bn' => 'ইমেইল ঠিকানা',         // Bengali
-                    'hi' => 'ईमेल पता',              // Hindi
-                    'ur' => 'ای میل پتہ',            // Urdu
-                    'ar' => 'عنوان البريد الإلكتروني', // Arabic
+                    'bn' => 'ইমেইল ঠিকানা',         
+                    'hi' => 'ईमेल पता',              
+                    'ur' => 'ای میل پتہ',            
+                    'ar' => 'عنوان البريد الإلكتروني', 
                 ],
 
                 'mobile_number' => [
                     'en' => 'Mobile Number',
-                    'bn' => 'মোবাইল নম্বর',          // Bengali
-                    'hi' => 'मोबाइल नंबर',           // Hindi
-                    'ur' => 'موبائل نمبر',           // Urdu
-                    'ar' => 'رقم الجوال',            // Arabic
+                    'bn' => 'মোবাইল নম্বর',          
+                    'hi' => 'मोबाइल नंबर',           
+                    'ur' => 'موبائل نمبر',           
+                    'ar' => 'رقم الجوال',            
                 ],
 
                 'amount' => [
                     'en' => 'Amount',
-                    'bn' => 'পরিমাণ',               // Bengali
-                    'hi' => 'राशि',                  // Hindi
-                    'ur' => 'رقم',                   // Urdu
-                    'ar' => 'المبلغ',                 // Arabic
+                    'bn' => 'পরিমাণ',               
+                    'hi' => 'राशि',                  
+                    'ur' => 'رقم',                   
+                    'ar' => 'المبلغ',                 
                 ],
 
                 'pay_now' => [
                     'en' => 'Pay Now',
-                    'bn' => 'এখনই পরিশোধ করুন',     // Bengali
-                    'hi' => 'अभी भुगतान करें',        // Hindi
-                    'ur' => 'ابھی ادائیگی کریں',      // Urdu
-                    'ar' => 'ادفع الآن',              // Arabic
+                    'bn' => 'এখনই পরিশোধ করুন',     
+                    'hi' => 'अभी भुगतान करें',        
+                    'ur' => 'ابھی ادائیگی کریں',      
+                    'ar' => 'ادفع الآن',              
                 ],
 
                 'invoice' => [
@@ -647,13 +641,189 @@
                     'ar' => 'لا يوجد محتوى للنسخ.',
                 ],
 
+                'payment_completed' => [
+                    'en' => 'Payment Completed',
+                    'bn' => 'পেমেন্ট সম্পন্ন হয়েছে',
+                    'hi' => 'भुगतान पूर्ण हुआ',
+                    'ur' => 'ادائیگی مکمل ہو گئی',
+                    'ar' => 'تم إتمام الدفع',
+                ],
 
+                'payment_completed_desc' => [
+                    'en' => 'Your payment has been verified and confirmed.',
+                    'bn' => 'আপনার পেমেন্ট যাচাই ও নিশ্চিত করা হয়েছে।',
+                    'hi' => 'आपका भुगतान सत्यापित और पुष्ट हो गया है।',
+                    'ur' => 'آپ کی ادائیگی کی تصدیق ہو چکی ہے۔',
+                    'ar' => 'تم التحقق من دفعتك وتأكيدها بنجاح.',
+                ],
 
+                'payment_pending' => [
+                    'en' => 'Payment Pending',
+                    'bn' => 'পেমেন্ট অপেক্ষমাণ',
+                    'hi' => 'भुगतान लंबित है',
+                    'ur' => 'ادائیگی زیر التواء ہے',
+                    'ar' => 'الدفع قيد الانتظار',
+                ],
 
+                'payment_pending_desc' => [
+                    'en' => 'Your payment details have been received. Waiting for verification.',
+                    'bn' => 'আপনার পেমেন্টের তথ্য পাওয়া গেছে। যাচাইয়ের অপেক্ষায় আছে।',
+                    'hi' => 'आपका भुगतान विवरण प्राप्त हो गया है। सत्यापन की प्रतीक्षा है।',
+                    'ur' => 'آپ کی ادائیگی کی تفصیلات موصول ہو گئی ہیں۔ تصدیق کا انتظار ہے۔',
+                    'ar' => 'تم استلام تفاصيل دفعتك. بانتظار التحقق.',
+                ],
 
+                'payment_canceled' => [
+                    'en' => 'Payment Canceled',
+                    'bn' => 'পেমেন্ট বাতিল হয়েছে',
+                    'hi' => 'भुगतान रद्द हुआ',
+                    'ur' => 'ادائیگی منسوخ ہو گئی',
+                    'ar' => 'تم إلغاء الدفع',
+                ],
 
+                'payment_canceled_desc' => [
+                    'en' => 'Your payment request has been canceled or rejected.',
+                    'bn' => 'আপনার পেমেন্ট অনুরোধটি বাতিল বা প্রত্যাখ্যাত হয়েছে।',
+                    'hi' => 'आपका भुगतान अनुरोध रद्द या अस्वीकार कर दिया गया है।',
+                    'ur' => 'آپ کی ادائیگی کی درخواست منسوخ یا مسترد کر دی گئی ہے۔',
+                    'ar' => 'تم إلغاء طلب الدفع الخاص بك أو رفضه.',
+                ],
 
+                'provider' => [
+                    'en' => 'Provider',
+                    'bn' => 'মাধ্যম',
+                    'hi' => 'प्रदाता',
+                    'ur' => 'ذریعہ',
+                    'ar' => 'مزود الخدمة',
+                ],
 
+                'transaction_id' => [
+                    'en' => 'Transaction ID',
+                    'bn' => 'ট্রানজেকশন আইডি',
+                    'hi' => 'लेनदेन आईडी',
+                    'ur' => 'ٹرانزیکشن آئی ڈی',
+                    'ar' => 'رقم المعاملة',
+                ],
+
+                'invoice_id' => [
+                    'en' => 'Invoice ID',
+                    'bn' => 'ইনভয়েস আইডি',
+                    'hi' => 'चालान आईडी',
+                    'ur' => 'انوائس آئی ڈی',
+                    'ar' => 'رقم الفاتورة',
+                ],
+
+                'status_label' => [
+                    'en' => 'Status',
+                    'bn' => 'অবস্থা',
+                    'hi' => 'स्थिति',
+                    'ur' => 'حالت',
+                    'ar' => 'الحالة',
+                ],
+
+                'approved' => [
+                    'en' => 'Approved',
+                    'bn' => 'অনুমোদিত',
+                    'hi' => 'स्वीकृत',
+                    'ur' => 'منظور شدہ',
+                    'ar' => 'مقبول',
+                ],
+
+                'pending_label' => [
+                    'en' => 'Pending',
+                    'bn' => 'অপেক্ষমাণ',
+                    'hi' => 'लंबित',
+                    'ur' => 'زیر التواء',
+                    'ar' => 'قيد الانتظار',
+                ],
+
+                'canceled_label' => [
+                    'en' => 'Canceled',
+                    'bn' => 'বাতিল',
+                    'hi' => 'रद्द',
+                    'ur' => 'منسوخ',
+                    'ar' => 'ملغي',
+                ],
+
+                'make_another_payment' => [
+                    'en' => 'Make Another Payment',
+                    'bn' => 'আরেকটি পেমেন্ট করুন',
+                    'hi' => 'एक और भुगतान करें',
+                    'ur' => 'ایک اور ادائیگی کریں',
+                    'ar' => 'إجراء دفعة أخرى',
+                ],
+
+                'return_to_merchant' => [
+                    'en' => 'Return to Merchant',
+                    'bn' => 'মার্চেন্টে ফিরে যান',
+                    'hi' => 'मर्चेंट पर वापस जाएं',
+                    'ur' => 'مرچنٹ پر واپس جائیں',
+                    'ar' => 'العودة إلى التاجر',
+                ],
+
+                'download_receipt_png' => [
+                    'en' => 'Download Receipt (PNG)',
+                    'bn' => 'রসিদ ডাউনলোড করুন (PNG)',
+                    'hi' => 'रसीद डाउनलोड करें (PNG)',
+                    'ur' => 'رسید ڈاؤن لوڈ کریں (PNG)',
+                    'ar' => 'تحميل الإيصال (PNG)',
+                ],
+
+                'redirecting_to_merchant' => [
+                    'en' => 'Redirecting to Merchant',
+                    'bn' => 'মার্চেন্ট সাইটে নিয়ে যাওয়া হচ্ছে',
+                    'hi' => 'मर्चेंट पर रीडायरेक्ट हो रहा है',
+                    'ur' => 'مرچنٹ پر ری ڈائریکٹ ہو رہا ہے',
+                    'ar' => 'جارٍ التحويل إلى التاجر',
+                ],
+
+                'contact_support' => [
+                    'en' => 'Contact Support',
+                    'bn' => 'সাপোর্টে যোগাযোগ করুন',
+                    'hi' => 'सहायता से संपर्क करें',
+                    'ur' => 'سپورٹ سے رابطہ کریں',
+                    'ar' => 'تواصل مع الدعم',
+                ],
+
+                'contact_support_desc' => [
+                    'en' => 'Need help with your payment? Contact us below:',
+                    'bn' => 'পেমেন্ট সংক্রান্ত সাহায্যের জন্য নিচে যোগাযোগ করুন:',
+                    'hi' => 'भुगतान में मदद चाहिए? नीचे संपर्क करें:',
+                    'ur' => 'ادائیگی میں مدد چاہیے؟ نیچے رابطہ کریں:',
+                    'ar' => 'هل تحتاج مساعدة بخصوص دفعتك؟ تواصل معنا أدناه:',
+                ],
+
+                'sender_account' => [
+                    'en' => 'Sender / Account',
+                    'bn' => 'প্রেরক / অ্যাকাউন্ট',
+                    'hi' => 'प्रेषक / खाता',
+                    'ur' => 'بھیجنے والا / اکاؤنٹ',
+                    'ar' => 'المرسل / الحساب',
+                ],
+
+                'processing_fee' => [
+                    'en' => 'Processing Fee',
+                    'bn' => 'প্রসেসিং ফি',
+                    'hi' => 'प्रोसेसिंग शुल्क',
+                    'ur' => 'پروسیسنگ فیس',
+                    'ar' => 'رسوم المعالجة',
+                ],
+
+                'total_paid' => [
+                    'en' => 'Total Paid',
+                    'bn' => 'মোট পরিশোধিত',
+                    'hi' => 'कुल भुगतान',
+                    'ur' => 'کل ادا شدہ',
+                    'ar' => 'إجمالي المدفوع',
+                ],
+
+                'verified_digital_receipt' => [
+                    'en' => 'Verified Digital Receipt',
+                    'bn' => 'যাচাইকৃত ডিজিটাল রসিদ',
+                    'hi' => 'सत्यापित डिजिटल रसीद',
+                    'ur' => 'تصدیق شدہ ڈیجیٹل رسید',
+                    'ar' => 'إيصال رقمي موثق',
+                ],
 
             ];
         }

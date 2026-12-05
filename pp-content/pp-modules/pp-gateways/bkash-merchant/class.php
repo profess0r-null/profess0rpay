@@ -4,7 +4,7 @@
         public function info()
         {
             return [
-                'title'       => 'Bkash Merchant',
+                'title'       => 'bKash Merchant',
                 'logo'        => 'assets/logo.jpg',
                 'currency'        => 'BDT',
                 'tab'        => 'mfs',
@@ -135,7 +135,6 @@
                     'text' => '7',
                     'copy' => false
                 ],
-
 
             ];
         }

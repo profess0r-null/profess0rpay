@@ -4,641 +4,584 @@ if (!defined('Profess0rPay_INIT')) {
     exit('Direct access not allowed');
 }
 
-    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
-        http_response_code(403);
-        exit('Access denied. You need permission to perform this action. Please contact the admin.');
-    }
-    
-    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'view_permission_list', $global_user_response['response'][0]['role'])) {
-        http_response_code(403);
-        exit('Access denied. You need permission to perform this action. Please contact the admin.');
-    }
+$smPerm = json_decode($global_response_permission['response'][0]['permission'], true);
+$smRole = $global_user_response['response'][0]['role'];
 
-    $params = json_decode($_POST['params'] ?? '{}', true);
+if (!canAccessPage($smPerm, 'staff_management', $smRole) || !hasPermission($smPerm, 'staff', 'view_permission_list', $smRole)) {
+    http_response_code(403);
+    exit('Access denied. You need permission to perform this action. Please contact the admin.');
+}
 
-    $staff_id = getParam($params, 'staff');
+$params = json_decode($_POST['params'] ?? '{}', true);
+$staff_id = getParam($params, 'staff');
 
-    if ($staff_id === null) {
-        http_response_code(403);
-        exit('Invalid staff id');
-    } else {
-        $staff_id = escape_string($staff_id);
-
-        $response_staff = json_decode(getData($db_prefix . 'admin', 'WHERE a_id = "' . $staff_id . '" AND role = "staff"'), true);
-        if ($response_staff['status'] == true) {
-            if ($global_user_response['response'][0]['id'] == $staff_id) {
-                http_response_code(403);
-                exit("You can't edit your info");
-            } else {
-
-            }
-        } else {
+if ($staff_id === null) {
+    http_response_code(403);
+    exit('Invalid staff id');
+} else {
+    $staff_id = escape_string($staff_id);
+    $response_staff = json_decode(getData($db_prefix . 'admin', 'WHERE a_id = "' . $staff_id . '" AND role = "staff"'), true);
+    if ($response_staff['status'] == true) {
+        if ($global_user_response['response'][0]['id'] == $staff_id) {
             http_response_code(403);
-            exit('Direct access not allowed');
+            exit("You can't edit your info");
         }
+    } else {
+        http_response_code(403);
+        exit('Direct access not allowed');
     }
-?>
+}
 
+$staffRow      = $response_staff['response'][0];
+$allowAssign   = hasPermission($smPerm, 'staff', 'assign_brand_to', $smRole);
+$allowEditPerm = hasPermission($smPerm, 'staff', 'edit_permission', $smRole);
+$allowDelPerm  = hasPermission($smPerm, 'staff', 'delete_permission_of', $smRole);
+?>
 <style>
-    .table-responsive table thead tr{
-        height: 46px;
-    }
-    .table-responsive table tbody tr{
-        height: 66px;
-    }
+<?php
+$smpStyles = file_get_contents(__DIR__ . '/../sms-data/style.css');
+echo str_replace(
+    ['#sms-workspace', '#sms-summary', '#sms-pagination', '#sms-filter-count'],
+    ['#smp-workspace', '#smp-summary', '#smp-pagination', '#smp-filter-count'],
+    $smpStyles
+);
+?>
+#smp-workspace{width:100%;max-width:none;margin-inline:0;padding:0 12px 28px;font-family:inherit}
+#smp-workspace>.container-xl{padding-inline:0;max-width:none;width:100%}
+#smp-workspace .sms-panel{width:100%;flex:1 1 auto}
+#smp-workspace .sms-filter-strip{display:flex;align-items:center;justify-content:flex-end;padding:12px 20px;border-bottom:1px solid var(--sms-line)}
+#smp-workspace .sms-toolbar{justify-content:space-between;gap:12px;padding:12px 20px}
+#smp-workspace .smp-toolbar-left{display:flex;align-items:center;gap:10px;min-height:34px;flex-wrap:wrap}
+#smp-workspace .smp-toolbar-right{display:flex;align-items:center;gap:10px;margin-left:auto}
+#smp-workspace .bulk-action{height:34px;padding:0 13px;font-size:13px;font-weight:600;border-radius:8px;display:inline-flex;align-items:center;gap:6px;background:#eff6ff;border:1px solid #bfdbfe;color:#2563eb;box-shadow:none}
+#smp-workspace .bulk-action:hover{background:#dbeafe;border-color:#93c5fd;color:#1d4ed8}
+#smp-workspace .smp-filter-badge{position:relative;display:inline-flex;align-items:center;justify-content:center}
+#smp-workspace #smp-filter-count{position:absolute;top:-7px;right:-9px;min-width:19px;height:19px;padding:0 5px;border-radius:9999px;background:#eff6ff;border:1px solid #bfdbfe;color:#2563eb;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+#smp-workspace #smp-filter-count.has-active{background:var(--sms-accent);border-color:var(--sms-accent);color:#fff}
+#smp-workspace table{width:100%;margin:0;min-width:0}
+#smp-workspace table th{text-transform:none;letter-spacing:normal;line-height:20px;font-size:14px;font-weight:600;color:#09090b;background:#fafafa;padding:12px 12px}
+#smp-workspace table td{font-size:15px;font-weight:400;box-shadow:none;vertical-align:middle;padding:13px 12px}
+#smp-workspace table tbody tr{height:auto}
+#smp-workspace .sms-check{padding-left:18px!important;padding-right:6px!important}
+#smp-workspace .sms-action-cell{padding-right:18px!important;text-align:right}
+#smp-workspace .sms-search input{box-shadow:none}
+
+.smp-staff-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;background:#eff6ff;border:1px solid #bfdbfe;color:#2563eb;font-size:12.5px;font-weight:600}
+#smp-workspace .smp-brand-name{font-size:15px;font-weight:600;color:var(--tblr-body-color,#182433)}
+#smp-workspace .smp-brand-sub{font-size:13px;color:var(--tblr-secondary,#667382)}
+#smp-workspace .smp-date{font-size:14px;color:var(--tblr-secondary,#667382);font-variant-numeric:tabular-nums;white-space:nowrap}
+#smp-workspace .smp-status{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;font-size:12.5px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+#smp-workspace .smp-status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#smp-workspace .smp-status.active{background:#ecfdf5;border-color:#bbf7d0;color:#047857}
+#smp-workspace .smp-status.suspend{background:#fff1f2;border-color:#fecdd3;color:#be123c}
+#smp-workspace .smp-status.other{background:#f4f4f5;border-color:#e4e4e7;color:#52525b}
+
+#smp-workspace .sms-inline-actions{display:inline-flex;align-items:center;justify-content:flex-end;gap:12px;white-space:nowrap}
+#smp-workspace .sms-inline-actions .sms-link{font-size:14px;display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;padding:0;cursor:pointer;font-weight:600;color:#2563eb}
+#smp-workspace .sms-inline-actions .sms-link:hover{color:#1d4ed8}
+#smp-workspace .sms-inline-actions .sms-link.danger{color:#dc2626}
+#smp-workspace .sms-inline-actions .sms-link.danger:hover{color:#b91c1c}
+#smp-workspace .sms-inline-actions .sms-link svg{width:17px;height:17px;fill:currentColor;stroke:none}
+#smp-workspace .sms-columns-menu{z-index:1060}
+#smp-workspace .sms-footer{border-radius:0 0 12px 12px}
+#smp-workspace #smp-pagination ul{list-style:none;display:flex;gap:4px;padding:0;margin:0}
+#smp-workspace #smp-pagination .page-link{border:0;border-radius:7px;min-width:30px;height:32px;font-size:13px;color:var(--sms-muted);background:transparent;box-shadow:none}
+#smp-workspace #smp-pagination .active .page-link{background:var(--sms-accent);color:#fff}
+#smp-workspace #smp-pagination .disabled{opacity:.55;pointer-events:none}
+#smp-workspace .sms-confirm p{margin:0;color:#52525b;line-height:1.5}
+#smp-workspace .sms-button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+#smp-workspace .sms-button.primary:hover{background:#1d4ed8;border-color:#1d4ed8}
+#smp-workspace.smp-hide-created [data-column="created"],
+#smp-workspace.smp-hide-status [data-column="status"]{display:none}
+#modal-createItem .modal-content{border-radius:14px;border:1px solid #e4e4e7;overflow:visible}
+#modal-createItem .modal-body{overflow:visible}
+
+[data-bs-theme="dark"] .smp-staff-pill{background:rgba(37,99,235,.16);border-color:rgba(96,165,250,.35);color:#60a5fa}
+[data-bs-theme="dark"] #smp-workspace table th{background:#18181b;color:#f4f4f5}
+[data-bs-theme="dark"] #smp-workspace .smp-status.active{background:rgba(16,185,129,.14);border-color:rgba(52,211,153,.3);color:#34d399}
+[data-bs-theme="dark"] #smp-workspace .smp-status.suspend{background:rgba(244,63,94,.14);border-color:rgba(251,113,133,.3);color:#ef4444}
 </style>
 
 <div class="page-header d-print-none" aria-label="Page header">
-    <div class="container-xl">
+    <div class="container-xl" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-            <!-- Page pre-title -->
                 <div class="page-pretitle">
                     <ol class="breadcrumb breadcrumb-arrow mb-0">
                         <li class="breadcrumb-item"><a href="javascript:void(0)" onclick="load_content('Staff Management','<?php echo $site_url.$path_admin ?>/staff-management','nav-item-staff-management')">Staff Management</a></li>
                         <li class="breadcrumb-item active"><a href="javascript:void(0)">Permission List</a></li>
                     </ol>
                 </div>
-                <h2 class="page-title">Permission List</h2>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h2 class="page-title mb-0">Permission List</h2>
+                    <span class="smp-staff-pill"><?= htmlspecialchars($staffRow['full_name'] ?: $staffRow['username'], ENT_QUOTES, 'UTF-8') ?></span>
+                </div>
             </div>
-
             <div class="col-auto ms-auto d-print-none">
-                <div class="btn-list align-items-center gap-3">
+                <div class="btn-list align-items-center gap-2">
                     <span class="global-loaderSpinner"></span>
-                   
-                    <span data-bs-target="#modal-createItem" data-bs-toggle="modal" class="<?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'assign_brand_to', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>">
-                        <a href="javascript:void(0)" class="btn btn-primary btn-5 d-none d-sm-inline-block">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-plus"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-                            Add Brand
-                        </a>
-                        <a href="javascript:void(0)" class="btn btn-primary btn-6 d-sm-none btn-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-plus"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-                        </a>
-                    </span>
+                    <button type="button" class="btn" onclick="load_content('Staff Management','<?php echo $site_url.$path_admin ?>/staff-management','nav-item-staff-management')" style="border-radius:8px;height:38px;font-weight:600;">Back</button>
+                    <?php if ($allowAssign): ?>
+                    <button type="button" class="btn btn-primary" data-bs-target="#modal-createItem" data-bs-toggle="modal" style="background:#2563eb;border-color:#2563eb;border-radius:8px;font-weight:600;height:38px;padding:0 15px;display:inline-flex;align-items:center;gap:6px;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                        Add Brand
+                    </button>
+                    <?php endif; ?>
                 </div>
-                <!-- BEGIN MODAL -->
-                <!-- END MODAL -->
             </div>
         </div>
     </div>
 </div>
 
-<div class="page-body">
+<div class="page-body" id="smp-workspace">
     <div class="container-xl">
-        <div class="row row-deck row-cards">
+        <div class="sms-tabs" id="statusTabs" role="tablist" aria-label="Brand permission status">
+            <button type="button" role="tab" data-status="" aria-pressed="true">
+                <svg class="sms-solid-status-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.127 3.502 5.25 3.5h9.5c.041 0 .082 0 .123.002A2.251 2.251 0 0 0 12.75 2h-5.5a2.25 2.25 0 0 0-2.123 1.502ZM1 10.25A2.25 2.25 0 0 1 3.25 8h13.5A2.25 2.25 0 0 1 19 10.25v5.5A2.25 2.25 0 0 1 16.75 18H3.25A2.25 2.25 0 0 1 1 15.75v-5.5ZM3.25 6.5c-.04 0-.082 0-.123.002A2.25 2.25 0 0 1 5.25 5h9.5c.98 0 1.814.627 2.123 1.502a3.819 3.819 0 0 0-.123-.002H3.25Z"/></svg>
+                All Brands
+            </button>
+            <button type="button" role="tab" data-status="active" aria-pressed="false">
+                <svg class="sms-solid-status-icon" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+                Active
+            </button>
+            <button type="button" role="tab" data-status="suspend" aria-pressed="false">
+                <svg class="sms-solid-status-icon" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM8.28 7.22a.75.75 0 0 0-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 1 0 1.06 1.06L10 11.06l1.72 1.72a.75.75 0 1 0 1.06-1.06L11.06 10l1.72-1.72a.75.75 0 0 0-1.06-1.06L10 8.94 8.28 7.22Z" clip-rule="evenodd"/></svg>
+                Suspended
+            </button>
+        </div>
+
+        <div class="row row-cards">
             <div class="col-12">
-                <div class="card">
-                    <div class="w-100" style="border-bottom: 1px solid #e8e7ec;">
-                        <div class="filter-tab-data p-4 d-none">
-                            <div class="d-flex justify-content-between">
-                                <h3 class="card-title">Filters</h3>
+                <div class="sms-panel">
+                    <div class="sms-filter-strip">
+                        <button type="button" class="sms-filter-icon smp-filter-badge" data-bs-toggle="offcanvas" data-bs-target="#smpFilterOffcanvas" aria-controls="smpFilterOffcanvas" title="Filter" aria-label="Filter permissions">
+                            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M2.628 1.601C5.028 1.206 7.49 1 10 1s4.973.206 7.372.601a.75.75 0 0 1 .628.74v2.288a2.25 2.25 0 0 1-.659 1.59l-4.682 4.683a2.25 2.25 0 0 0-.659 1.59v3.037c0 .684-.31 1.33-.844 1.757l-1.937 1.55A.75.75 0 0 1 8 18.25v-5.757a2.25 2.25 0 0 0-.659-1.591L2.659 6.22A2.25 2.25 0 0 1 2 4.629V2.34a.75.75 0 0 1 .628-.74Z" clip-rule="evenodd"/></svg>
+                            <span id="smp-filter-count">0</span>
+                        </button>
+                    </div>
 
-                                <h5 class="text-danger" style=" font-size: 14px; cursor: pointer; " onclick="filter_hide_show_reset('filter-tab-data')">Reset</h5>
-                            </div>
-
-                            <div class="row g-3" style=" margin-top: -10px; margin-bottom: -25px; ">
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="fullname" class="form-label">Status</label>
-                                        <div class="form-control-wrap">
-                                            <select class="form-select" id="filter-status">
-                                                <option value="">All</option>
-                                                <option value="active">Active</option>
-                                                <option value="suspend">Suspend</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="username" class="form-label">Created From</label>
-                                        <div class="form-control-wrap">
-                                            <input placeholder="dd/mm/yyyy" type="date" class="form-control" id="filter-created-from"> 
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="email-address" class="form-label">Created Until</label>
-                                        <div class="form-control-wrap">
-                                            <input placeholder="dd/mm/yyyy" type="date" class="form-control" id="filter-created-until"> 
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                    <div class="sms-toolbar">
+                        <div class="smp-toolbar-left">
+                            <?php if ($allowEditPerm || $allowDelPerm): ?>
+                            <button type="button" class="btn bulk-action d-none" id="smp-bulk-open">Selected <span id="bulkActionBTN-count">(0)</span></button>
+                            <?php endif; ?>
                         </div>
-                        <div style="display: flex; flex-direction: row-reverse; height: 53px; align-items: center; padding-right: 20px; font-size: 22px;">
-                           <svg onclick="filter_hide_show('filter-tab-data')" style="cursor: pointer;" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-filter"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z" /></svg>
+                        <div class="smp-toolbar-right">
+                            <label class="sms-search">
+                                <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clip-rule="evenodd"/></svg>
+                                <input type="search" class="search_input" placeholder="Search" aria-label="Search brand">
+                            </label>
+                            <div class="sms-tools">
+                                <button type="button" class="sms-column-icon" id="smp-columns-btn" aria-label="Toggle table columns" title="Columns" aria-expanded="false" aria-controls="smp-columns-menu">
+                                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2A1.5 1.5 0 0 1 7 4.5v11A1.5 1.5 0 0 1 5.5 17h-2A1.5 1.5 0 0 1 2 15.5v-11ZM8.5 4.5A1.5 1.5 0 0 1 10 3h2a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 12 17h-2a1.5 1.5 0 0 1-1.5-1.5v-11ZM15 4.5A1.5 1.5 0 0 1 16.5 3h.5A1.5 1.5 0 0 1 18.5 4.5v11A1.5 1.5 0 0 1 17 17h-.5a1.5 1.5 0 0 1-1.5-1.5v-11Z"/></svg>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
-                   <div class="card-body border-bottom py-3">
-                        <div class="row g-4">
-                            <div class="col-lg-6 col-md-6">
-                                <div class="text-secondary">
-                                    Show<div class="mx-2 d-inline-block"><input type="text" class="form-control form-control-sm show_limit" value="8" size="3" aria-label="count"></div>entries
-                                </div>
-                            </div>
-                            <div class="col-lg-6 col-md-6 d-flex align-items-center justify-content-right gap-2">
-                                <div class="ms-auto text-secondary">
-                                    Search:<div class="ms-2 d-inline-block"><input type="text" class="form-control form-control-sm search_input" aria-label="Search"></div>
-                                </div>
-
-                                <button class="btn btn-danger bulk-action d-none" data-bs-toggle="modal" data-bs-target="#model-bulkAction"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-square"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14" /></svg> <span id="bulkActionBTN-count">(0)</span></button>
-                            </div>
-                        </div>
-                  </div>
-                  <div class="table-responsive">
-                    <table class="table table-selectable card-table table-vcenter text-nowrap datatable">
-                      <thead>
-                        <tr>
-                            <th class="w-1"><input class="form-check-input m-0 align-middle select-all" type="checkbox" aria-label="Select all invoices"></th>
-                            <th>Brand</th>
-                            <th>Created Date</th>
-                            <th>Status</th>
-                            <th></th>
-                        </tr>
-                      </thead>
-                      <tbody class="table-data-list">
-
-                      </tbody>
-                    </table>
-                  </div>
-                  <div class="card-footer">
-                    <div class="row g-2 justify-content-center justify-content-sm-between">
-                      <div class="col-auto d-flex align-items-center">
-                        <p class="m-0 text-secondary table-data-list-entries"></p>
-                      </div>
-                      <div class="col-auto table-data-list-pagination">
-
-                      </div>
+                    <div class="table-responsive sms-table-scroll">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th class="w-1 sms-check"><input class="form-check-input m-0 align-middle select-all" type="checkbox" aria-label="Select all"></th>
+                                    <th data-column="brand">Brand</th>
+                                    <th data-column="created">Created Date</th>
+                                    <th data-column="status">Status</th>
+                                    <th class="sms-action-cell"><span class="visually-hidden">Actions</span></th>
+                                </tr>
+                            </thead>
+                            <tbody class="table-data-list"></tbody>
+                        </table>
                     </div>
-                  </div>
+
+                    <div class="sms-footer">
+                        <p class="m-0 table-data-list-entries" id="smp-summary" aria-live="polite"></p>
+                        <label class="sms-per-page">Per page <select class="show_limit" aria-label="Per page"><option value="10" selected>10</option><option value="25">25</option><option value="50">50</option><option value="">All</option></select></label>
+                        <div class="table-data-list-pagination" id="smp-pagination"></div>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
+
+    <div id="smp-columns-menu" class="sms-columns-menu" role="dialog" aria-label="Toggle columns" hidden>
+        <div class="sms-columns-head">
+            <span class="sms-columns-title">Columns</span>
+            <button type="button" class="sms-columns-reset" id="smp-columns-reset">Reset</button>
+        </div>
+        <div class="sms-columns-list">
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="created" checked> Created Date</label>
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="status" checked> Status</label>
+        </div>
+    </div>
+
+    <dialog id="smp-confirm" class="sms-dialog sms-confirm" aria-labelledby="smp-del-title">
+        <header><h3 id="smp-del-title">Remove brand access?</h3></header>
+        <div class="sms-dialog-body"><p id="smp-del-desc">Remove this brand's permissions from this staff member?</p></div>
+        <footer>
+            <button type="button" class="sms-button" id="smp-del-cancel">Cancel</button>
+            <button type="button" class="sms-button danger" id="smp-del-confirm">Remove</button>
+        </footer>
+    </dialog>
+
+    <dialog id="smp-bulk-dialog" class="sms-dialog sms-confirm" aria-labelledby="smp-bulk-title">
+        <header><h3 id="smp-bulk-title">Action for Selected Brands</h3></header>
+        <div class="sms-dialog-body">
+            <label for="model-bulkActionID" class="form-label fw-semibold">Action <span class="text-danger">*</span></label>
+            <select class="form-select" id="model-bulkActionID">
+                <option value="" selected>Select an action</option>
+                <?= $allowEditPerm ? '<option value="activated">Activate Selected</option>' : '' ?>
+                <?= $allowEditPerm ? '<option value="suspended">Suspend Selected</option>' : '' ?>
+                <?= $allowDelPerm ? '<option value="deleted">Delete Selected</option>' : '' ?>
+            </select>
+        </div>
+        <footer>
+            <button type="button" class="sms-button" id="smp-bulk-cancel">Cancel</button>
+            <button type="button" class="sms-button primary" id="smp-bulk-confirm">Confirm</button>
+        </footer>
+    </dialog>
 </div>
 
-<div class="modal fade" id="model-bulkAction" data-bs-keyboard="false" tabindex="-1" aria-labelledby="scrollableLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-top">
+<div class="offcanvas offcanvas-end" tabindex="-1" id="smpFilterOffcanvas" aria-labelledby="smpFilterLabel">
+    <div class="offcanvas-header border-bottom">
+        <h2 class="offcanvas-title" id="smpFilterLabel" style="font-size:16px;font-weight:600;">Filter Permissions</h2>
+        <button type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body filter-tab-data">
+        <div class="mb-3">
+            <label class="form-label">Status</label>
+            <select class="form-select" id="filter-status">
+                <option value="">All Statuses</option>
+                <option value="active">Active</option>
+                <option value="suspend">Suspended</option>
+            </select>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Created From</label>
+            <input type="date" class="form-control" id="filter-created-from">
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Created Until</label>
+            <input type="date" class="form-control" id="filter-created-until">
+        </div>
+        <div class="mt-4 d-grid gap-2">
+            <button type="button" class="btn btn-primary" id="smp-apply-filters" data-bs-dismiss="offcanvas" style="background:#2563eb;border-color:#2563eb;border-radius:8px;font-weight:600;">Apply Filters</button>
+            <button type="button" class="btn btn-light" id="smp-reset-filters" data-bs-dismiss="offcanvas" style="border-radius:8px;font-weight:600;">Reset</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal modal-blur fade" id="modal-createItem" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title model-bulkAction-title" id="scrollableLabel">Action for Selected Items</h5> 
+                <h5 class="modal-title fw-semibold">Assign Brand to <?= htmlspecialchars($staffRow['full_name'] ?: $staffRow['username'], ENT_QUOTES, 'UTF-8') ?></h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body"> 
-                <div class="form-group mt-1">
-                    <label for="model-bulkAction-name" class="form-label">Action <span class="text-danger">*</span></label>
-                    <div class="form-control-wrap">
-                        <select class="form-select" id="model-bulkActionID">
-                            <option value="" selected>Select a Action</option>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'delete_permission_of', $global_user_response['response'][0]['role']) ? '<option value="deleted">Delete Selected</option>' : '' ?>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'edit_permission', $global_user_response['response'][0]['role']) ? '<option value="activated">Activate Selected</option>' : '' ?>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'edit_permission', $global_user_response['response'][0]['role']) ? '<option value="suspended">Suspend Selected</option>' : '' ?>
-                        </select>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn me-auto" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary model-bulkAction-btn">Confirm</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-
-
-
-
-<!--extra requirement-->
-<!--extra requirement-->
-<!--extra requirement-->
-<div class="modal modal-blur fade" id="modal-createItem" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog modal-lg" role="document">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">Add Brand</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-
             <form action="" class="staff-brand-add">
                 <input type="hidden" name="action" value="staff-brand-add">
                 <input type="hidden" name="csrf_token" value="<?= $csrf_token; ?>">
-                <input type="hidden" name="staff_id" value="<?= $staff_id; ?>">
-
+                <input type="hidden" name="staff_id" value="<?= htmlspecialchars($staff_id, ENT_QUOTES, 'UTF-8'); ?>">
                 <div class="modal-body">
-                    <div class="row mb-3 g-3">
-                    <div class="col-lg-12">
-                        <label class="form-label">Brands <span class="text-danger">*</span></label>
-                        <select class="js-select" name="brands[]" multiple data-search="true" data-remove="true" data-placeholder="Select brands" required>
-                            <?php
-                                $response_brand = json_decode(getData($db_prefix . 'brands', ' ORDER BY 1 DESC'), true);
-                                if ($response_brand['status'] == true) {
-                                    foreach ($response_brand['response'] as $row) {
-                                        $response_permission = json_decode(getData($db_prefix . 'permission', ' WHERE a_id = "'.$response_staff['response'][0]['a_id'].'" AND brand_id = "'.$row['brand_id'].'"'), true);
-                                        
-                                        if($response_permission['status'] == true){
-
-                                        }else{
-                            ?>
-                                            <option value="<?php echo $row['brand_id'] ?>">
-                                                <?php echo $row['identify_name'] ?></option>
-                            <?php
-                                        }
+                    <label class="form-label fw-semibold">Select Brands <span class="text-danger">*</span></label>
+                    <select class="js-select" name="brands[]" multiple data-search="true" data-remove="true" data-placeholder="Select brands" required>
+                        <?php
+                            $response_brand = json_decode(getData($db_prefix . 'brands', ' ORDER BY 1 DESC'), true);
+                            if ($response_brand['status'] == true) {
+                                foreach ($response_brand['response'] as $row) {
+                                    $response_permission = json_decode(getData($db_prefix . 'permission', ' WHERE a_id = "'.$staffRow['a_id'].'" AND brand_id = "'.$row['brand_id'].'"'), true);
+                                    if ($response_permission['status'] != true) {
+                                        echo '<option value="'.htmlspecialchars($row['brand_id'], ENT_QUOTES, 'UTF-8').'">'.htmlspecialchars($row['identify_name'], ENT_QUOTES, 'UTF-8').'</option>';
                                     }
                                 }
-                            ?>
-                        </select>
-                    </div>
-                    </div>
+                            }
+                        ?>
+                    </select>
                 </div>
                 <div class="modal-footer">
-                    <a href="javascript:void(0)" class="btn btn-link link-secondary btn-3" data-bs-dismiss="modal"> Cancel </a>
-                    <button class="btn btn-primary btn-5 ms-auto modal-createItem-btn">Confirm</button>
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="border-radius:8px;">Cancel</button>
+                    <button type="submit" class="btn btn-primary modal-createItem-btn" style="background:#2563eb;border-color:#2563eb;border-radius:8px;font-weight:600;">Assign Brands</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
-<!--extra requirement-->
-<!--extra requirement-->
-<!--extra requirement-->
-
 
 <script data-cfasync="false">
-    $('.staff-brand-add').submit(function (e) {
-        e.preventDefault();
+(function ($) {
+    var ENDPOINT_URL  = <?= json_encode($site_url . $path_admin . '/dashboard', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var EDIT_PERM_URL = <?= json_encode($site_url . $path_admin . '/staff-management/edit-permissions?staff=', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var STAFF_ID = <?= json_encode((string)$staff_id, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var allowEdit = <?= $allowEditPerm ? 'true' : 'false' ?>;
+    var allowDelete = <?= $allowDelPerm ? 'true' : 'false' ?>;
+    var pendingDeleteId = '';
+    var searchTimer = null;
 
-        var formData = $(this).serialize();
+    function esc(v) { return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function syncCsrf(tok) {
+        if (!tok) return;
+        document.querySelectorAll('input[name="csrf_token"], input[name="csrf_token_default"]').forEach(function (i) { i.value = tok; });
+    }
+    function notice(ok, title, desc) {
+        if (typeof createToast !== 'function') return;
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + (ok ? '#2563eb' : '#dc2626') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/>' + (ok ? '<path d="M9 12l2 2l4 -4"/>' : '<path d="M12 9v4"/><path d="M12 16v.01"/>') + '</svg>';
+        createToast({ title: title || (ok ? 'Success' : 'Something Wrong!'), description: desc || 'For further assistance, please contact our support team.', svg: svg, timeout: 5500, top: 70 });
+    }
 
-        var btnClass = 'modal-createItem-btn';
+    function updateFilterBadge() {
+        var count = 0;
+        if ($('#filter-status').val()) count++;
+        if ($('#filter-created-from').val()) count++;
+        if ($('#filter-created-until').val()) count++;
+        var badge = document.getElementById('smp-filter-count');
+        if (badge) { badge.textContent = String(count); badge.classList.toggle('has-active', count > 0); }
+    }
 
-        var btn = document.querySelector('.'+btnClass).innerHTML;
+    function updateSelection() {
+        var selected = document.querySelectorAll('#smp-workspace .rowCheckbox:checked');
+        var allBoxes = document.querySelectorAll('#smp-workspace .rowCheckbox');
+        var selectAll = document.querySelector('#smp-workspace .select-all');
+        if (selectAll) selectAll.checked = allBoxes.length > 0 && selected.length === allBoxes.length;
+        var cnt = document.getElementById('bulkActionBTN-count');
+        if (cnt) cnt.textContent = '(' + selected.length + ')';
+        var bulkBtn = document.getElementById('smp-bulk-open');
+        if (bulkBtn) bulkBtn.classList.toggle('d-none', selected.length === 0);
+    }
 
-        document.querySelector('.'+btnClass).innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
+    function load_data_list(page) {
+        updateFilterBadge();
+        var tbody = $('#smp-workspace .table-data-list');
+        tbody.html('<tr><td colspan="5" class="text-center text-muted"><div class="spinner-border text-primary" style="margin:48px;"><span class="visually-hidden">Loading...</span></div></td></tr>');
 
         $.ajax({
-            type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: formData,
-            dataType: 'json',
-            success: function (response) {
-                closeAllBootstrapModals();
-
-                document.querySelector('.'+btnClass).innerHTML = btn;
-
-                document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                    input.value = response.csrf_token;
-                });
-                document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                    input.value = response.csrf_token;
-                });
-
-                if (response.status === 'true') {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-
-                    load_data_list(1);
-                } else {
-                    createToast({
-                        title: response.title,
-                        description: response.message,
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-                }
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: {
+                action: 'staff-permissions',
+                csrf_token: $('input[name="csrf_token_default"]').val() || '',
+                a_id: STAFF_ID,
+                search_input: $('#smp-workspace .search_input').val() || '',
+                show_limit: $('#smp-workspace .show_limit').val(),
+                page: page || 1,
+                filter_status: $('#filter-status').val() || '',
+                filter_start: $('#filter-created-from').val() || '',
+                filter_end: $('#filter-created-until').val() || ''
             },
-            error: function (xhr, status, error) {    console.error('AJAX Error');
-                createToast({
-                    title: 'Something Wrong!',
-                    description: 'For further assistance, please contact our support team.',
-                    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                    timeout: 6000,
-                    top: 70
-                });
-            }
-        });
-
-    });
-
-    $('.model-bulkAction-btn').click(function () {
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var actionID = document.querySelector("#model-bulkActionID").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-
-        if(actionID == ""){
-            createToast({
-                title: 'Action Required',
-                description: 'You haven’t selected any action. Please choose one to proceed.',
-                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                timeout: 6000,
-                top: 70
-            });
-        }else{
-            const selectedRows = Array.from(document.querySelectorAll('.rowCheckbox:checked')).map(cb => cb.closest('tr').dataset.id);
-
-            var loaderSpinner = 'global-loaderSpinner';
-
-            if(my_action_confirmation_btn !== ""){
-                document.querySelector('.'+loaderSpinner).innerHTML = '<div class="spinner-border spinner-border-md text-primary" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-                $.ajax({
-                    type: 'POST',
-                    url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                    data: {action: "staff-permission-bulk-action", csrf_token: csrf_token_default, actionID: actionID, selected_ids: JSON.stringify(selectedRows)},
-                    dataType: 'json',
-                    success: function (response) {
-                        closeAllBootstrapModals();
-                
-                        document.querySelector("#my-action-confirmation-btn").value = '';
-
-                        document.getElementById("model-bulkActionID").selectedIndex = 0;
-
-                        document.querySelector('.'+loaderSpinner).innerHTML = '';
-
-                        document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                            input.value = response.csrf_token;
-                        });
-                        document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                            input.value = response.csrf_token;
-                        });
-
-                        if (response.status === 'true') {
-                            document.querySelectorAll('.select-all').forEach(cb => {
-                                cb.checked = false;
-                            });
-
-                            document.querySelector('.bulk-action').classList.add('d-none');
-
-                            createToast({
-                                title: response.title,
-                                description: response.message,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-
-                            load_data_list(1);
-                        } else {
-                            createToast({
-                                title: response.title,
-                                description: response.message,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-                        }
-                    },
-                    error: function (xhr, status, error) {
-                        createToast({
-                            title: 'Something Wrong!',
-                            description: 'For further assistance, please contact our support team.',
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                });
-            }else{
-                show_action_confirmation_tab('model-bulkAction-btn', 'Confirm Action', 'Confirm', 'btn-danger');
-            }
-        }
-    });
-    
-    function initCheckboxTable() {
-        const selectAll = document.querySelector('.select-all');
-        const rowCheckboxes = document.querySelectorAll('.rowCheckbox');
-        const bulkActionBTN = document.querySelector('.bulk-action');
-
-        function updateSelection() {
-            const selected = document.querySelectorAll('.rowCheckbox:checked');
-            document.getElementById("bulkActionBTN-count").innerHTML = `(${selected.length})`;
-            if (selected.length > 0) {
-                bulkActionBTN.classList.remove('d-none');
-            } else {
-                bulkActionBTN.classList.add('d-none');
-            }
-        }
-
-        selectAll.addEventListener('change', () => {
-            rowCheckboxes.forEach(cb => cb.checked = selectAll.checked);
-            updateSelection();
-        });
-
-        rowCheckboxes.forEach(cb => {
-            cb.addEventListener('change', () => {
-                selectAll.checked = rowCheckboxes.length === document.querySelectorAll('.rowCheckbox:checked').length;
-                updateSelection();
-            });
-        });
-    }
-
-    function deleteItem(ItemID){
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-
-        var btnClass = 'btnDeleteItem-'+ItemID;
-
-        if(my_action_confirmation_btn !== ""){
-            var btn = document.querySelector('#model-my-action-confirmation-btn').innerHTML;
-
-            document.querySelector('#model-my-action-confirmation-btn').innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-            $.ajax({
-                type: 'POST',
-                url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                data: {action: "staff-permission-delete", csrf_token: csrf_token_default, ItemID: ItemID},
-                dataType: 'json',
-                success: function (response) {
-                    closeAllBootstrapModals();
-            
-                    document.querySelector("#my-action-confirmation-btn").value = '';
-
-                    document.querySelector('#model-my-action-confirmation-btn').innerHTML = btn;
-
-                    document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-                    document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-
-                    if (response.status === 'true') {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-
-                        load_data_list(1);
-                    } else {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                },
-                error: function (xhr, status, error) {
-                    createToast({
-                        title: 'Something Wrong!',
-                        description: 'For further assistance, please contact our support team.',
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-                }
-            });
-        }else{
-            show_action_confirmation_tab(btnClass, 'Delete Staff Permission', 'Delete', 'btn-danger');
-        }
-    }
-
-    function load_data_list(page = 1){
-        currentPage = page;
-
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-        var search_input = $('.search_input').val();
-        var show_limit = $('.show_limit').val();
-
-        var filter_status = $('#filter-status').val();
-        var filter_start = $('#filter-created-from').val();
-        var filter_end = $('#filter-created-until').val();
-
-        let html = '';
-
-        $(".table-data-list").html('<tr><td colspan="5" class="text-center text-muted"><div class="spinner-border text-primary" style="margin: 50px;">  <span class="visually-hidden">Loading...</span></div></td></tr>');
-
-        $.ajax({
-            type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: {action: "staff-permissions", csrf_token: csrf_token_default, a_id: "<?php echo $staff_id?>", search_input: search_input, show_limit: show_limit, page: page, filter_status: filter_status, filter_start: filter_start, filter_end: filter_end},
-            dataType: 'json',
             success: function (res) {
-                let html = '';
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true' && Array.isArray(res.response) && res.response.length) {
+                    var html = res.response.map(function (item) {
+                        var st = String(item.status || '').toLowerCase();
+                        var stCls = st === 'active' ? 'active' : (st === 'suspend' ? 'suspend' : 'other');
+                        var stLbl = st ? st.charAt(0).toUpperCase() + st.slice(1) : 'Unknown';
+                        var editUrl = EDIT_PERM_URL + encodeURIComponent(item.id);
+                        var rowClick = allowEdit ? ' style="cursor:pointer;" onclick="load_content(\'Edit Permission\',\'' + esc(editUrl) + '\',\'nav-item-staff-management\')"' : '';
 
-                document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                    input.value = res.csrf_token;
-                });
-                document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                    input.value = res.csrf_token;
-                });
-
-                if (res.status === 'true') {
-                    res.response.forEach(item => {
-                        let badge = 'secondary';
-
-                        let allowEdit = <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'edit_permission', $global_user_response['response'][0]['role']) ? 'true' : 'false' ?>;
-                        let allowDelete = <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'delete_permission_of', $global_user_response['response'][0]['role']) ? 'true' : 'false' ?>;
-
-                        let redirectEdit = '';
-                        let redirectDelete = '';
-
+                        var acts = '';
                         if (allowEdit) {
-                            redirectEdit = `style="cursor:pointer;" onclick="load_content('Edit Permission','<?php echo $site_url.$path_admin ?>/staff-management/edit-permissions?staff=${item.id}','nav-item-staff-management')"`;
+                            acts += '<button type="button" class="sms-link" onclick="load_content(\'Edit Permission\',\'' + esc(editUrl) + '\',\'nav-item-staff-management\')">' +
+                                '<svg viewBox="0 0 20 20"><path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z"/><path d="M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0 0 10 3H4.75A2.75 2.75 0 0 0 2 5.75v9.5A2.75 2.75 0 0 0 4.75 18h9.5A2.75 2.75 0 0 0 17 15.25V10a.75.75 0 0 0-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5Z"/></svg>Edit</button>';
                         }
-
                         if (allowDelete) {
-                            redirectDelete = `onclick="deleteItem('${item.id}')"`;
+                            acts += '<button type="button" class="sms-link danger smp-del-trigger" data-id="' + esc(item.id) + '" data-name="' + esc(item.identify_name) + '">' +
+                                '<svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clip-rule="evenodd"/></svg>Delete</button>';
                         }
 
-                        if (item.status === 'active') badge = 'primary';
-                        if (item.status === 'suspend') badge = 'danger';
-
-                        html += `
-                            <tr data-id="${item.id}">
-                                <td><input class="form-check-input m-0 align-middle table-selectable-check rowCheckbox" type="checkbox" aria-label="Select invoice"></td>
-                                <td ${redirectEdit}>
-                                    <div class="d-flex py-1 align-items-center">
-                                        <div class="flex-fill">
-                                            <div class="font-weight-medium">${item.identify_name}</div>
-                                            <div class="text-secondary">${item.brandname}</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td ${redirectEdit}>${item.created_date}</td>
-                                <td ${redirectEdit}><span class="badge bg-${badge} me-1"></span> ${item.status.charAt(0).toUpperCase() + item.status.slice(1)}</td>
-                                <td class="text-end">
-                                    <span class="dropdown" style="position: unset;">
-                                        <button class="btn dropdown-toggle align-text-top" data-bs-boundary="viewport" data-bs-toggle="dropdown" aria-expanded="false">Actions</button>
-                                        <div class="dropdown-menu dropdown-menu-end" style="">
-                                            <a class="dropdown-item ${allowEdit ? '' : 'd-none'}" href="javascript:void(0)" ${redirectEdit}> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-edit"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1" /><path d="M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415" /><path d="M16 5l3 3" /></svg> Edit </a>
-                                            <a class="dropdown-item btnDeleteItem-${item.id} ${allowDelete ? '' : 'd-none'}" href="javascript:void(0)" ${redirectDelete}> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-trash"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0" /><path d="M10 11l0 6" /><path d="M14 11l0 6" /><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" /><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" /></svg> Delete </a>
-                                        </div>
-                                    </span>
-                                </td>
-                            </tr>
-                        `;
-                    });
-
-                    $(".table-data-list").html(html);
-
-                    initCheckboxTable();
-
-                    document.querySelector(".table-data-list-entries").innerHTML = res.datatableInfo;
-
-                    $(".table-data-list-pagination").html(res.pagination);
+                        return '<tr data-id="' + esc(item.id) + '">' +
+                            '<td class="sms-check"><input class="form-check-input m-0 align-middle rowCheckbox" type="checkbox" aria-label="Select brand"></td>' +
+                            '<td data-column="brand"' + rowClick + '><div class="smp-brand-name">' + esc(item.identify_name) + '</div><div class="smp-brand-sub">' + esc(item.brandname) + '</div></td>' +
+                            '<td data-column="created"' + rowClick + ' class="smp-date">' + esc(item.created_date) + '</td>' +
+                            '<td data-column="status"' + rowClick + '><span class="smp-status ' + stCls + '">' + esc(stLbl) + '</span></td>' +
+                            '<td class="sms-action-cell"><div class="sms-inline-actions">' + acts + '</div></td>' +
+                        '</tr>';
+                    }).join('');
+                    tbody.html(html);
+                    $('#smp-summary').html(res.datatableInfo || '');
+                    $('#smp-pagination').html(res.pagination || '');
                 } else {
-                    html = `<td colspan="5" class="text-center text-muted"> <div style="margin: 50px;"> <center> <svg xmlns="http://www.w3.org/2000/svg" style=" width: 40px; height: 40px; " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-mood-cry"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 10l.01 0" /><path d="M15 10l.01 0" /><path d="M9.5 15.25a3.5 3.5 0 0 1 5 0" /><path d="M17.566 17.606a2 2 0 1 0 2.897 .03l-1.463 -1.636l-1.434 1.606z" /><path d="M20.865 13.517a8.937 8.937 0 0 0 .135 -1.517a9 9 0 1 0 -9 9c.69 0 1.36 -.076 2 -.222" /></svg> <p style=" font-weight: 600; font-size: 16px; margin-top: 7px; margin-bottom: 3px; ">`+res.title+`</p> <p style=" margin: 0; ">`+res.message+`</p> </center> </div> </td>`;
-                    $(".table-data-list").html(html);
-                    document.querySelector(".table-data-list-entries").innerHTML = 'Showing <strong>0 to 0</strong> of <strong>0 entries</strong>';
-
-                    $(".table-data-list-pagination").html('<ul class="pagination m-0 ms-auto"><li class="page-item disabled"> <button class="page-link"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1"> <path d="M15 6l-6 6l6 6"></path> </svg> </button> </li><li class="page-item active"> <button class="page-link disabled" data-page="1">1</button> </li><li class="page-item disabled"> <button class="page-link" data-page="2"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1"> <path d="M9 6l6 6l-6 6"></path> </svg> </button> </li> </ul>');
+                    tbody.html('<tr><td colspan="5"><div class="sms-empty"><strong>' + esc((res && res.title) || 'No brand permissions found') + '</strong><p class="m-0">' + esc((res && res.message) || 'Assign a brand to manage permissions.') + '</p></div></td></tr>');
+                    $('#smp-summary').html('Showing <strong>0 to 0</strong> of <strong>0 entries</strong>');
+                    $('#smp-pagination').html('');
                 }
+                updateSelection();
             },
-            error: function (xhr, status, error) {
-                createToast({
-                    title: 'Something Wrong!',
-                    description: 'For further assistance, please contact our support team.',
-                    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                    timeout: 6000,
-                    top: 70
-                });
+            error: function () {
+                tbody.html('<tr><td colspan="5"><div class="sms-empty"><strong>Unable to load permissions</strong><p class="m-0">Please try again.</p></div></td></tr>');
+                notice(false);
             }
         });
     }
 
-    $(document).on('click', '.table-data-list-pagination button', function () {
-        let page = $(this).data('page');
-        load_data_list(page);
-    });
-
-    load_data_list(1);
-
-    function filter_hide_show_reset(className) {
-        const container = document.querySelector('.' + className);
-        if (!container) return;
-
-        // Reset inputs
-        container.querySelectorAll('input').forEach(input => {
-            input.value = '';
+    // Columns Menu
+    var colBtn = document.getElementById('smp-columns-btn');
+    var colMenu = document.getElementById('smp-columns-menu');
+    var workspace = document.getElementById('smp-workspace');
+    if (colBtn && colMenu) {
+        colBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var isHidden = colMenu.hidden;
+            colMenu.hidden = !isHidden;
+            colBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+            if (isHidden) {
+                var r = colBtn.getBoundingClientRect();
+                colMenu.style.position = 'fixed';
+                colMenu.style.top = (r.bottom + 6) + 'px';
+                colMenu.style.right = (window.innerWidth - r.right) + 'px';
+            }
         });
-
-        // Reset selects
-        container.querySelectorAll('select').forEach(select => {
-            select.selectedIndex = 0;
+        jQuery(document).off('click.ppColMenu').on('click.ppColMenu', function (e) {
+            if (!colMenu.hidden && !colMenu.contains(e.target) && e.target !== colBtn) {
+                colMenu.hidden = true;
+                colBtn.setAttribute('aria-expanded', 'false');
+            }
         });
-
-        load_data_list(1);
+        colMenu.querySelectorAll('[data-col-toggle]').forEach(function (cb) {
+            cb.addEventListener('change', function () {
+                workspace.classList.toggle('smp-hide-' + this.dataset.colToggle, !this.checked);
+            });
+        });
+        document.getElementById('smp-columns-reset').addEventListener('click', function () {
+            colMenu.querySelectorAll('[data-col-toggle]').forEach(function (cb) {
+                cb.checked = true;
+                workspace.classList.remove('smp-hide-' + cb.dataset.colToggle);
+            });
+        });
     }
 
-    document.querySelectorAll('.filter-tab-data input, .filter-tab-data select, .search_input, .show_limit').forEach(el => {
-        el.addEventListener('change', function () {
-            load_data_list(1);
+    $('.staff-brand-add').on('submit', function (e) {
+        e.preventDefault();
+        var $btn = $('.modal-createItem-btn');
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm" role="status"></span> Assigning...');
+        $.ajax({
+            type: 'POST', url: ENDPOINT_URL, data: $(this).serialize(), dataType: 'json',
+            success: function (res) {
+                if (typeof closeAllBootstrapModals === 'function') closeAllBootstrapModals();
+                $btn.prop('disabled', false).html(origHtml);
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true') { notice(true, res.title, res.message); load_data_list(1); }
+                else notice(false, res && res.title, res && res.message);
+            },
+            error: function () { $btn.prop('disabled', false).html(origHtml); notice(false); }
         });
     });
+
+    function syncStatusTabs(val) {
+        document.querySelectorAll('#smp-workspace #statusTabs button').forEach(function (b) {
+            b.setAttribute('aria-pressed', (b.getAttribute('data-status') || '') === (val || '') ? 'true' : 'false');
+        });
+    }
+    $('#smp-workspace #statusTabs').on('click', 'button', function () {
+        var val = this.getAttribute('data-status') || '';
+        $('#filter-status').val(val);
+        syncStatusTabs(val);
+        load_data_list(1);
+    });
+
+    $('#smp-workspace .search_input').on('input', function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () { load_data_list(1); }, 250);
+    });
+    $('#smp-workspace .show_limit').on('change', function () { load_data_list(1); });
+    $('#smp-apply-filters').on('click', function () {
+        syncStatusTabs($('#filter-status').val() || '');
+        load_data_list(1);
+    });
+    $('#smp-reset-filters').on('click', function () {
+        $('#filter-status').val('');
+        $('#filter-created-from').val('');
+        $('#filter-created-until').val('');
+        syncStatusTabs('');
+        load_data_list(1);
+    });
+
+    $('#smp-workspace').on('change', '.select-all', function () {
+        var checked = this.checked;
+        document.querySelectorAll('#smp-workspace .rowCheckbox').forEach(function (cb) { cb.checked = checked; });
+        updateSelection();
+    });
+    $('#smp-workspace').on('change', '.rowCheckbox', updateSelection);
+    $('#smp-workspace').on('click', '#smp-pagination button', function () {
+        var p = $(this).data('page');
+        if (p) load_data_list(p);
+    });
+
+    var delDlg = document.getElementById('smp-confirm');
+    var delConfirm = document.getElementById('smp-del-confirm');
+    var delCancel = document.getElementById('smp-del-cancel');
+    $('#smp-workspace').on('click', '.smp-del-trigger', function () {
+        pendingDeleteId = $(this).data('id') || '';
+        var nm = $(this).data('name') || 'this brand';
+        document.getElementById('smp-del-desc').innerHTML = 'Remove brand permissions for <strong>' + esc(nm) + '</strong>?';
+        delDlg.showModal();
+    });
+    delCancel.addEventListener('click', function () { if (delDlg.open) delDlg.close(); });
+    delDlg.addEventListener('click', function (e) { if (e.target === delDlg && !delConfirm.disabled) delDlg.close(); });
+    delConfirm.addEventListener('click', function () {
+        if (!pendingDeleteId) return;
+        var orig = delConfirm.textContent;
+        delConfirm.disabled = delCancel.disabled = true;
+        delConfirm.textContent = 'Removing...';
+        $.ajax({
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: { action: 'staff-permission-delete', csrf_token: $('input[name="csrf_token_default"]').val() || '', ItemID: pendingDeleteId },
+            success: function (res) {
+                delConfirm.disabled = delCancel.disabled = false;
+                delConfirm.textContent = orig;
+                syncCsrf(res && res.csrf_token);
+                if (delDlg.open) delDlg.close();
+                if (res && res.status === 'true') { notice(true, res.title, res.message); load_data_list(1); }
+                else notice(false, res && res.title, res && res.message);
+            },
+            error: function () {
+                delConfirm.disabled = delCancel.disabled = false;
+                delConfirm.textContent = orig;
+                if (delDlg.open) delDlg.close();
+                notice(false);
+            }
+        });
+    });
+
+    var bulkDlg = document.getElementById('smp-bulk-dialog');
+    var bulkConfirm = document.getElementById('smp-bulk-confirm');
+    var bulkCancel = document.getElementById('smp-bulk-cancel');
+    var bulkOpen = document.getElementById('smp-bulk-open');
+    if (bulkOpen && bulkDlg) {
+        bulkOpen.addEventListener('click', function () {
+            document.getElementById('model-bulkActionID').selectedIndex = 0;
+            bulkDlg.showModal();
+        });
+        bulkCancel.addEventListener('click', function () { if (bulkDlg.open) bulkDlg.close(); });
+        bulkDlg.addEventListener('click', function (e) { if (e.target === bulkDlg && !bulkConfirm.disabled) bulkDlg.close(); });
+        bulkConfirm.addEventListener('click', function () {
+            var actionID = document.getElementById('model-bulkActionID').value;
+            if (!actionID) { notice(false, 'Action Required', 'Please select an action to proceed.'); return; }
+            var selectedRows = Array.from(document.querySelectorAll('#smp-workspace .rowCheckbox:checked')).map(function (cb) { return cb.closest('tr').dataset.id; });
+            if (!selectedRows.length) return;
+            var orig = bulkConfirm.textContent;
+            bulkConfirm.disabled = bulkCancel.disabled = true;
+            bulkConfirm.textContent = 'Applying...';
+            $.ajax({
+                type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+                data: { action: 'staff-permission-bulk-action', csrf_token: $('input[name="csrf_token_default"]').val() || '', actionID: actionID, selected_ids: JSON.stringify(selectedRows) },
+                success: function (res) {
+                    bulkConfirm.disabled = bulkCancel.disabled = false;
+                    bulkConfirm.textContent = orig;
+                    syncCsrf(res && res.csrf_token);
+                    if (bulkDlg.open) bulkDlg.close();
+                    if (res && res.status === 'true') { notice(true, res.title, res.message); load_data_list(1); }
+                    else notice(false, res && res.title, res && res.message);
+                },
+                error: function () {
+                    bulkConfirm.disabled = bulkCancel.disabled = false;
+                    bulkConfirm.textContent = orig;
+                    if (bulkDlg.open) bulkDlg.close();
+                    notice(false);
+                }
+            });
+        });
+    }
+
+    window.load_data_list = load_data_list;
+    load_data_list(1);
+})(jQuery);
 </script>

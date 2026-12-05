@@ -1,0 +1,979 @@
+
+#sms-workspace {
+    --sms-accent: #2563eb;
+    --sms-accent-hover: #1d4ed8;
+    --sms-ink: #09090b;
+    --sms-text-2: #374151;
+    --sms-muted: #71717a;
+    --sms-line: #e4e4e7;
+    --sms-surface: #ffffff;
+    --sms-soft: #fafafa;
+    font-family: var(--tblr-font-sans-serif, Inter Var, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    color: var(--sms-ink);
+    font-size: 14px;
+    line-height: 1.5;
+    max-width: 1380px;
+    margin-inline: auto;
+    padding: 8px 12px 24px;
+}
+#sms-workspace [hidden] { display: none !important; }
+#sms-workspace * { box-sizing: border-box; }
+#sms-workspace button,
+#sms-workspace input,
+#sms-workspace select,
+#sms-workspace textarea {
+    font-family: inherit;
+    line-height: 1.5;
+}
+#sms-workspace button { cursor: pointer; }
+#sms-workspace button:disabled { opacity: 0.55; cursor: wait; }
+#sms-workspace :is(button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--pp-dark-blue-line, #93c5fd);
+    outline-offset: 2px;
+}
+#sms-workspace svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+}
+
+#sms-workspace .sms-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--pp-dark-muted, #71717a);
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 2px;
+}
+#sms-workspace .sms-breadcrumb-sep {
+    width: 13px;
+    height: 13px;
+    color: #a1a1aa;
+    stroke-width: 2;
+}
+#sms-workspace .sms-breadcrumb-current {
+    color: var(--pp-dark-muted, #71717a);
+}
+#sms-workspace .sms-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin: 0 0 18px;
+}
+#sms-workspace .sms-heading h2 {
+    color: var(--sms-ink);
+    font-size: 26px;
+    line-height: 32px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    margin: 0;
+}
+#sms-workspace .sms-heading-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+#sms-workspace .sms-button {
+    border: 1px solid var(--pp-dark-line-strong, #d4d4d8);
+    border-radius: 8px;
+    background: var(--sms-surface);
+    color: var(--sms-ink);
+    min-height: 34px;
+    height: 34px;
+    padding: 6px 13px;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+#sms-workspace .sms-button:hover {
+    background: var(--pp-dark-soft, #f4f4f5);
+    border-color: #a1a1aa;
+}
+#sms-workspace .sms-button svg {
+    width: 15px;
+    height: 15px;
+    stroke-width: 2.2;
+}
+#sms-workspace .sms-button.primary {
+    background: var(--sms-accent);
+    border-color: var(--sms-accent);
+    color: #ffffff;
+}
+#sms-workspace .sms-button.primary:hover {
+    background: var(--sms-accent-hover);
+    border-color: var(--sms-accent-hover);
+}
+#sms-workspace .sms-button.danger {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
+}
+#sms-workspace .icon-only {
+    padding: 6px;
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+}
+#sms-workspace .sms-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sms-accent);
+    text-align: left;
+}
+
+#sms-workspace .sms-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    width: max-content;
+    max-width: 100%;
+    margin: 0 auto 22px;
+    padding: 8px 10px;
+    background: var(--sms-surface);
+    border: 1px solid var(--sms-line);
+    border-radius: 14px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    scrollbar-width: none;
+}
+#sms-workspace .sms-tabs::-webkit-scrollbar { display: none; }
+#sms-workspace .sms-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    white-space: nowrap;
+    background: transparent;
+    border: 0;
+    border-radius: 10px;
+    height: 40px;
+    padding: 8px 16px;
+    font-size: 14.5px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--pp-dark-muted, #71717a);
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+#sms-workspace .sms-tabs button:hover {
+    background: var(--pp-dark-soft, #fafafa);
+    color: var(--pp-dark-ink, #18181b);
+}
+#sms-workspace .sms-tabs button[aria-pressed="true"] {
+    background: var(--pp-dark-soft, #f4f4f5);
+    color: var(--sms-accent);
+    font-weight: 600;
+}
+#sms-workspace .sms-tabs svg.sms-solid-status-icon {
+    width: 21px;
+    height: 21px;
+    fill: currentColor;
+    stroke: none;
+    color: var(--pp-dark-muted, #9ca3af);
+}
+#sms-workspace .sms-tabs svg.sms-outline-status-icon {
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    color: var(--pp-dark-muted, #9ca3af);
+}
+#sms-workspace .sms-tabs [aria-pressed="true"] svg.sms-solid-status-icon,
+#sms-workspace .sms-tabs [aria-pressed="true"] svg.sms-outline-status-icon {
+    color: var(--sms-accent);
+}
+
+#sms-workspace .sms-panel {
+    background: var(--sms-surface);
+    border: 1px solid var(--sms-line);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+#sms-workspace .sms-filter-strip {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--sms-line);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    background: var(--sms-surface);
+}
+#sms-workspace .sms-filter-icon,
+#sms-workspace .sms-column-icon {
+    position: relative;
+    border: 0;
+    background: transparent;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    color: var(--pp-dark-muted, #71717a);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: color 0.15s ease;
+}
+#sms-workspace .sms-filter-icon:hover,
+#sms-workspace .sms-column-icon:hover {
+    color: var(--pp-dark-ink, #18181b);
+}
+#sms-workspace .sms-filter-icon svg,
+#sms-workspace .sms-column-icon svg {
+    fill: currentColor;
+    stroke: none;
+    width: 18px;
+    height: 18px;
+}
+#sms-workspace #sms-filter-count {
+    position: absolute;
+    top: -8px;
+    right: -10px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 5px;
+    background: var(--pp-dark-blue-bg, #eff6ff);
+    border: 1px solid var(--pp-dark-blue-line, #bfdbfe);
+    color: var(--sms-accent);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+}
+
+#sms-workspace .sms-toolbar {
+    padding: 12px 24px;
+    margin: 0;
+    border-bottom: 1px solid var(--sms-line);
+    background: var(--sms-surface);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+}
+#sms-workspace .sms-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 242px;
+    max-width: 100%;
+    height: 36px;
+    border: 1px solid var(--pp-dark-line-strong, #d4d4d8);
+    border-radius: 8px;
+    background: var(--sms-surface);
+    padding: 0 12px;
+    margin: 0;
+    color: #a1a1aa;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#sms-workspace .sms-search:focus-within {
+    border-color: var(--sms-accent);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+#sms-workspace .sms-search svg {
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+    stroke: none;
+    color: var(--pp-dark-muted, #9ca3af);
+}
+#sms-workspace .sms-search input {
+    width: 100%;
+    height: 34px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--sms-ink);
+    font-size: 14px;
+    min-width: 0;
+    padding: 0;
+}
+#sms-workspace .sms-search input::placeholder {
+    color: var(--pp-dark-muted, #9ca3af);
+    font-size: 14px;
+}
+#sms-workspace .sms-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+#sms-workspace [data-action="refresh"] {
+    display: none;
+}
+
+#sms-workspace select,
+#sms-workspace input:not([type="checkbox"]):not([type="hidden"]),
+#sms-workspace textarea {
+    color: var(--sms-ink);
+}
+#sms-workspace select {
+    background: var(--sms-surface);
+    border: 1px solid var(--pp-dark-line-strong, #d4d4d8);
+    border-radius: 8px;
+    min-height: 38px;
+    padding: 7px 10px;
+}
+#sms-workspace #sms-filters {
+    background: var(--sms-soft);
+    border-bottom: 1px solid var(--sms-line);
+    padding: 16px 20px;
+}
+#sms-workspace .sms-filter-fields {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+#sms-workspace .sms-filter-fields label,
+#sms-workspace .sms-form-grid label,
+#sms-workspace fieldset > label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+}
+#sms-workspace .sms-filter-fields input,
+#sms-workspace .sms-form-grid input,
+#sms-workspace textarea {
+    width: 100%;
+    border: 1px solid var(--pp-dark-line-strong, #d4d4d8);
+    border-radius: 8px;
+    background: var(--sms-surface);
+    padding: 8px 11px;
+    min-height: 38px;
+    font-size: 13.5px;
+}
+#sms-workspace .sms-filter-footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+}
+#sms-workspace .sms-presets {
+    display: flex;
+    gap: 10px;
+    flex: 1;
+}
+#sms-workspace .sms-presets button,
+#sms-workspace .sms-chips button {
+    border: 0;
+    background: transparent;
+    color: var(--sms-accent);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 4px;
+}
+#sms-workspace .sms-chips {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--sms-line);
+}
+#sms-workspace .sms-chips button {
+    background: var(--pp-dark-blue-bg, #eff6ff);
+    border: 1px solid var(--pp-dark-blue-line, #bfdbfe);
+    border-radius: 6px;
+    padding: 3px 9px;
+    color: var(--sms-accent);
+}
+#sms-workspace .sms-selection {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 10px 20px;
+    background: var(--pp-dark-blue-bg, #eff6ff);
+    border-bottom: 1px solid var(--pp-dark-blue-line, #dbeafe);
+    font-size: 13px;
+}
+#sms-workspace .sms-selection small {
+    margin-left: auto;
+    color: var(--sms-muted);
+}
+#sms-workspace .sms-notice {
+    padding: 10px 14px;
+    background: var(--pp-dark-green-bg, #f0fdf4);
+    border: 1px solid var(--pp-dark-green-line, #bbf7d0);
+    color: var(--pp-dark-green, #15803d);
+    border-radius: 8px;
+    margin: 12px 20px;
+    font-size: 13.5px;
+}
+#sms-workspace .sms-notice.error {
+    background: var(--pp-dark-red-bg, #fff1f2);
+    border-color: var(--pp-dark-red-line, #fecdd3);
+    color: var(--pp-dark-red, #be123c);
+}
+
+#sms-workspace .sms-table-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+#sms-workspace table {
+    width: 100%;
+    min-width: 960px;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 14px;
+    line-height: 20px;
+}
+#sms-workspace th {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--pp-dark-ink, #09090b);
+    background: var(--pp-dark-soft, #fafafa);
+    padding: 14px 14px;
+    border-bottom: 1px solid var(--sms-line);
+    white-space: nowrap;
+}
+#sms-workspace td {
+    padding: 14px 14px;
+    background: var(--sms-surface);
+    color: var(--pp-dark-ink, #18181b);
+    border-bottom: 1px solid var(--sms-line);
+    vertical-align: middle;
+    white-space: nowrap;
+}
+#sms-workspace tbody tr:last-child td { border-bottom: 0; }
+#sms-workspace tbody tr {
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+#sms-workspace tbody tr:hover td {
+    background: var(--pp-dark-soft, #fafafa);
+}
+#sms-workspace tbody tr.selected td {
+    background: var(--pp-dark-blue-bg, #eff6ff);
+}
+#sms-workspace .sms-check {
+    width: 48px;
+    padding-left: 24px;
+    padding-right: 0;
+}
+#sms-workspace input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 15px;
+    height: 15px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 4px;
+    background: var(--pp-dark-surface, #ffffff);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    vertical-align: middle;
+    cursor: pointer;
+    margin: 0;
+}
+#sms-workspace input[type="checkbox"]:checked {
+    appearance: auto;
+    -webkit-appearance: checkbox;
+    accent-color: var(--sms-accent);
+}
+#sms-workspace .sms-secondary-text {
+    display: block;
+    font-size: 11px;
+    color: var(--sms-muted);
+    margin-top: 2px;
+}
+#sms-workspace .sms-money {
+    font-weight: 400;
+    color: var(--pp-dark-ink, #18181b);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+#sms-workspace .sms-date {
+    font-size: 12.5px;
+    color: var(--pp-dark-muted, #52525b);
+}
+#sms-workspace .sms-copy {
+    border: 0;
+    background: none;
+    color: #a1a1aa;
+    padding: 2px 4px;
+    vertical-align: middle;
+    display: inline-flex;
+}
+#sms-workspace .sms-copy:hover { color: var(--sms-accent); }
+#sms-workspace .sms-copy svg { width: 14px; height: 14px; }
+#sms-workspace td[data-column="transaction"] .sms-link {
+    color: var(--pp-dark-ink, #18181b);
+    font-weight: 400;
+}
+#sms-workspace td[data-column="transaction"] .sms-copy {
+    display: none;
+}
+#sms-workspace.sms-hide-id [data-column="id"],
+#sms-workspace.sms-hide-device [data-column="device"],
+#sms-workspace.sms-hide-provider [data-column="provider"],
+#sms-workspace.sms-hide-type [data-column="type"],
+#sms-workspace.sms-hide-number [data-column="number"],
+#sms-workspace.sms-hide-transaction [data-column="transaction"],
+#sms-workspace.sms-hide-amount [data-column="amount"],
+#sms-workspace.sms-hide-balance [data-column="balance"],
+#sms-workspace.sms-hide-status [data-column="status"],
+#sms-workspace.sms-hide-date [data-column="date"] {
+    display: none;
+}
+
+#sms-workspace .sms-columns-menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: 236px;
+    padding: 14px 16px;
+    background: var(--sms-surface);
+    border: 1px solid var(--sms-line);
+    border-radius: 12px;
+    box-shadow: 0 12px 30px -6px rgba(0, 0, 0, 0.14), 0 4px 10px -4px rgba(0, 0, 0, 0.06);
+    color: var(--sms-ink);
+}
+#sms-workspace .sms-columns-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+#sms-workspace .sms-columns-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--sms-ink);
+}
+#sms-workspace .sms-columns-reset {
+    border: 0;
+    background: none;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--pp-dark-red, #dc2626);
+}
+#sms-workspace .sms-columns-reset:hover {
+    text-decoration: underline;
+}
+#sms-workspace .sms-columns-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 360px;
+    overflow-y: auto;
+}
+#sms-workspace .sms-column-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--sms-ink);
+    cursor: pointer;
+    user-select: none;
+}
+#sms-workspace .sms-column-option input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+
+#sms-workspace .sms-field-tag {
+    display: inline-flex;
+    align-items: center;
+    text-transform: uppercase;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 16px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--pp-dark-blue-bg, #eff6ff);
+    border: 1px solid var(--pp-dark-blue-line, #bfdbfe);
+    color: var(--pp-dark-blue, #2563eb);
+    letter-spacing: 0.015em;
+}
+#sms-workspace .sms-field-tag.is-bank {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #dc2626;
+}
+#sms-workspace .sms-field-tag.is-merchant {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #059669;
+}
+#sms-workspace .sms-status {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    padding: 2px 8px;
+    border: 1px solid;
+    border-radius: 6px;
+}
+#sms-workspace .sms-status.approved {
+    background: var(--pp-dark-blue-bg, #eff6ff);
+    border-color: var(--pp-dark-blue-line, #bfdbfe);
+    color: var(--pp-dark-blue, #2563eb);
+}
+#sms-workspace .sms-status.used {
+    background: var(--pp-dark-green-bg, #f0fdf4);
+    border-color: var(--pp-dark-green-line, #bbf7d0);
+    color: var(--pp-dark-green, #16a34a);
+}
+#sms-workspace .sms-status.awaiting-review {
+    background: var(--pp-dark-amber-bg, #fffbeb);
+    border-color: var(--pp-dark-amber-line, #fde68a);
+    color: var(--pp-dark-amber, #d97706);
+}
+#sms-workspace .sms-status.error {
+    background: var(--pp-dark-red-bg, #fff1f2);
+    border-color: var(--pp-dark-red-line, #fecdd3);
+    color: var(--pp-dark-red, #e11d48);
+}
+#sms-workspace .sms-status.deleted {
+    background: #f4f4f5;
+    border-color: #d4d4d8;
+    color: #52525b;
+}
+
+#sms-workspace .sms-action-cell {
+    text-align: right;
+    padding-right: 24px;
+}
+#sms-workspace .sms-inline-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+    white-space: nowrap;
+}
+#sms-workspace .sms-inline-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--pp-dark-blue, #2563eb);
+}
+#sms-workspace .sms-inline-actions button:hover {
+    text-decoration: underline;
+}
+#sms-workspace .sms-inline-actions svg {
+    width: 15px;
+    height: 15px;
+}
+#sms-workspace .sms-inline-actions .sms-edit-icon {
+    fill: currentColor;
+    stroke: none;
+}
+#sms-workspace .sms-inline-actions .sms-delete-link {
+    color: var(--pp-dark-red, #dc2626);
+}
+#sms-workspace .sms-inline-actions .sms-delete-icon {
+    fill: currentColor;
+    stroke: none;
+}
+@media (min-width: 701px) {
+    #sms-workspace .sms-action-cell {
+        position: sticky;
+        right: 0;
+        z-index: 1;
+        background: var(--sms-surface);
+    }
+    #sms-workspace th.sms-action-cell {
+        background: var(--pp-dark-soft, #f9fafb);
+    }
+    #sms-workspace tbody tr:hover td.sms-action-cell {
+        background: var(--pp-dark-soft, #fafafa);
+    }
+    #sms-workspace tbody tr.selected td.sms-action-cell {
+        background: var(--pp-dark-blue-bg, #eff6ff);
+    }
+}
+
+#sms-workspace .sms-empty {
+    text-align: center;
+    padding: 44px 20px;
+    color: var(--sms-muted);
+}
+#sms-workspace .sms-empty strong {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--sms-ink);
+}
+#sms-workspace .sms-empty p {
+    margin: 5px 0 0;
+    font-size: 13px;
+}
+
+#sms-workspace .sms-footer {
+    position: relative;
+    min-height: 58px;
+    padding: 12px 24px;
+    border-top: 1px solid var(--sms-line);
+    background: var(--sms-surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+}
+#sms-workspace #sms-summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+#sms-workspace .sms-per-page {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    padding-left: 12px;
+    border: 1px solid var(--pp-dark-line-strong, #d4d4d8);
+    border-radius: 8px;
+    background: var(--sms-surface);
+    color: var(--pp-dark-muted, #71717a);
+    font-size: 13.5px;
+    font-weight: 500;
+    margin: 0;
+    white-space: nowrap;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+#sms-workspace .sms-per-page select {
+    border: 0;
+    border-left: 1px solid var(--pp-dark-line, #e4e4e7);
+    border-radius: 0 8px 8px 0;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 26px 0 10px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--sms-ink);
+    background: transparent;
+}
+#sms-workspace #sms-pagination {
+    position: absolute;
+    right: 20px;
+    display: flex;
+    gap: 4px;
+}
+#sms-workspace #sms-pagination button {
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    min-width: 30px;
+    height: 32px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--sms-muted);
+}
+#sms-workspace #sms-pagination button:hover:not(:disabled) {
+    background: var(--pp-dark-soft, #f4f4f5);
+    color: var(--sms-ink);
+}
+#sms-workspace #sms-pagination [aria-current="page"] {
+    background: var(--sms-accent);
+    color: #ffffff;
+}
+#sms-workspace [aria-busy="true"] {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+#sms-workspace .sms-dialog {
+    border: 1px solid var(--sms-line);
+    border-radius: 14px;
+    padding: 0;
+    width: min(600px, calc(100vw - 32px));
+    max-height: 90dvh;
+    overflow: auto;
+    color: var(--sms-ink);
+    background: var(--sms-surface);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.18);
+}
+#sms-workspace .sms-dialog::backdrop { background: rgba(9, 9, 11, 0.45); }
+#sms-workspace .sms-dialog header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--sms-line);
+    gap: 14px;
+}
+#sms-workspace .sms-dialog h3 { margin: 0; font-size: 18px; font-weight: 600; }
+#sms-workspace .sms-dialog small { font-size: 12px; color: var(--sms-muted); font-weight: 400; }
+#sms-workspace .sms-dialog-body { padding: 20px 22px; }
+#sms-workspace .sms-dialog footer {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    border-top: 1px solid var(--sms-line);
+    padding: 14px 22px;
+}
+#sms-workspace .sms-dialog .sms-notice { margin: 0 0 16px; }
+#sms-workspace .sms-form-grid,
+#sms-workspace .sms-detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+#sms-workspace fieldset { padding: 0; border: 0; margin: 16px 0 0; }
+#sms-workspace textarea { resize: vertical; min-height: 120px; }
+#sms-workspace .sms-detail-hero {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 18px;
+}
+#sms-workspace .sms-detail-hero strong { display: block; font-size: 26px; letter-spacing: -0.02em; }
+#sms-workspace .sms-detail-grid { margin: 0 0 20px; }
+#sms-workspace dt { font-size: 12px; color: var(--sms-muted); font-weight: 500; margin-bottom: 3px; }
+#sms-workspace dd { margin: 0; overflow-wrap: anywhere; }
+#sms-workspace .sms-message-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 18px 0 8px;
+    font-weight: 600;
+}
+#sms-workspace .sms-message {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--sms-soft);
+    border: 1px solid var(--sms-line);
+    border-radius: 8px;
+    padding: 14px;
+    line-height: 1.7;
+    font-size: 13.5px;
+}
+#sms-workspace .sms-confirm { max-width: 440px; }
+
+@media (max-width: 1100px) {
+    #sms-workspace .sms-filter-fields { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 767.98px) {
+    #sms-workspace { padding-top: 0; }
+    #sms-workspace .sms-heading { align-items: flex-start; gap: 12px; }
+    #sms-workspace .sms-heading h2 { font-size: 22px; }
+    #sms-workspace .sms-tabs { max-width: 100%; justify-content: flex-start; margin-inline: auto; padding: 4px 5px; gap: 2px; margin-bottom: 24px !important; border-radius: 10px; }
+    #sms-workspace .sms-tabs button { height: 30px; padding: 4px 8px; font-size: 12px; gap: 5px; border-radius: 7px; }
+    #sms-workspace .sms-tabs svg.sms-solid-status-icon,
+    #sms-workspace .sms-tabs svg.sms-outline-status-icon { width: 15px !important; height: 15px !important; }
+    #sms-workspace .sms-filter-strip { padding: 10px 14px; }
+    #sms-workspace .sms-toolbar { padding: 10px 12px; flex-wrap: nowrap; gap: 10px; }
+    #sms-workspace .sms-search { flex: 1 1 auto; width: auto; min-width: 0; }
+    #sms-workspace .sms-tools { flex-shrink: 0; }
+    #sms-workspace .sms-filter-fields { grid-template-columns: 1fr; }
+    #sms-workspace .sms-filter-footer { flex-wrap: wrap; }
+    #sms-workspace .sms-presets { flex-basis: 100%; }
+    #sms-workspace table { width: auto; min-width: 100% !important; font-size: 13px; }
+    #sms-workspace th,
+    #sms-workspace td { padding: 10px 8px !important; font-size: 13px; }
+    #sms-workspace .sms-check { width: 32px !important; padding-left: 10px !important; padding-right: 4px !important; }
+    #sms-workspace .sms-footer { padding: 10px 12px; justify-content: center; flex-wrap: wrap; gap: 10px; }
+    #sms-workspace .sms-per-page { padding-left: 0; gap: 0; font-size: 0; height: 32px; width: auto; }
+    #sms-workspace .sms-per-page span { display: none; }
+    #sms-workspace .sms-per-page select { border-left: 0; border-radius: 8px; font-size: 13px; height: 30px; min-height: 30px; width: 54px; min-width: 0; padding: 0 20px 0 8px !important; appearance: none; -webkit-appearance: none; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E") right 5px center / 14px no-repeat !important; }
+    #sms-workspace #sms-pagination { position: static; }
+    #sms-workspace .sms-form-grid,
+    #sms-workspace .sms-detail-grid { grid-template-columns: 1fr; }
+}
+
+[data-bs-theme="dark"] #sms-workspace {
+    --sms-ink: #f4f4f5;
+    --sms-text-2: #d4d4d8;
+    --sms-muted: #a1a1aa;
+    --sms-line: #27272a;
+    --sms-surface: #18181b;
+    --sms-soft: #141417;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-heading h2,
+[data-bs-theme="dark"] #sms-workspace th,
+[data-bs-theme="dark"] #sms-workspace td,
+[data-bs-theme="dark"] #sms-workspace .sms-money,
+[data-bs-theme="dark"] #sms-workspace td[data-column="transaction"] .sms-link {
+    color: #f4f4f5;
+}
+[data-bs-theme="dark"] #sms-workspace th,
+[data-bs-theme="dark"] #sms-workspace th.sms-action-cell,
+[data-bs-theme="dark"] #sms-workspace tbody tr:hover td,
+[data-bs-theme="dark"] #sms-workspace tbody tr:hover td.sms-action-cell {
+    background: #1f1f23;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-tabs button[aria-pressed="true"],
+[data-bs-theme="dark"] #sms-workspace .sms-tabs button:hover {
+    background: #27272a;
+}
+[data-bs-theme="dark"] #sms-workspace input[type="checkbox"] {
+    background: #27272a;
+    border-color: #3f3f46;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-search,
+[data-bs-theme="dark"] #sms-workspace .sms-per-page,
+[data-bs-theme="dark"] #sms-workspace .sms-button:not(.primary):not(.danger),
+[data-bs-theme="dark"] #sms-workspace select,
+[data-bs-theme="dark"] #sms-workspace .sms-filter-fields input,
+[data-bs-theme="dark"] #sms-workspace .sms-form-grid input,
+[data-bs-theme="dark"] #sms-workspace textarea {
+    background: #18181b;
+    border-color: #3f3f46;
+    color: #f4f4f5;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-field-tag,
+[data-bs-theme="dark"] #sms-workspace .sms-status.approved,
+[data-bs-theme="dark"] #sms-workspace #sms-filter-count {
+    background: rgba(37, 99, 235, 0.16);
+    border-color: rgba(59, 130, 246, 0.35);
+    color: #60a5fa;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-field-tag.is-bank {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(248, 113, 113, 0.35);
+    color: #f87171;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-field-tag.is-merchant {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(52, 211, 153, 0.35);
+    color: #34d399;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-status.used {
+    background: rgba(22, 163, 74, 0.16);
+    border-color: rgba(34, 197, 94, 0.35);
+    color: #4ade80;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-status.awaiting-review {
+    background: rgba(217, 119, 6, 0.16);
+    border-color: rgba(245, 158, 11, 0.35);
+    color: #fbbf24;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-status.error {
+    background: rgba(225, 29, 72, 0.16);
+    border-color: rgba(244, 63, 94, 0.35);
+    color: #fb7185;
+}
+[data-bs-theme="dark"] #sms-workspace .sms-status.deleted {
+    background: rgba(113, 113, 122, 0.18);
+    border-color: rgba(161, 161, 170, 0.32);
+    color: #a1a1aa;
+}

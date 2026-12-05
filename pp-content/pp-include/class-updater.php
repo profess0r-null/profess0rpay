@@ -1,170 +1,175 @@
 <?php
+declare(strict_types=1);
+
 if (!defined('Profess0rPay_INIT')) {
     http_response_code(403);
-    exit('Direct access not allowed');
+    exit;
 }
 
-class Profess0rPayUpdater {
-    private $githubRepo = 'profess0r-null/profess0rpay';
-    private $basePath;
-    private $tmpPath;
-    private $ignoreList = [
-        'pp-config.php',
-        '.env',
-        'pp-media/',
-        'pp-content/tmp/',
-        'pp-content/backups/',
-        'update.lock',
-        'update_debug.txt'
-    ];
+final class Profess0rPayUpdater
+{
+    private const REPOSITORY = 'profess0r-null/profess0rpay';
 
-    public function __construct() {
-        $this->basePath = realpath(__DIR__ . '/../../');
-        $this->tmpPath = $this->basePath . '/pp-content/tmp';
-
-        if (!is_dir($this->tmpPath)) mkdir($this->tmpPath, 0755, true);
-    }
-
-    public function checkPreflight() {
+    public function checkPreflight(): array
+    {
         $errors = [];
-        if (version_compare(PHP_VERSION, '8.0.0', '<')) $errors[] = "PHP 8.0+ is required.";
-        if (!class_exists('ZipArchive')) $errors[] = "ZipArchive PHP extension is missing.";
-        if (!function_exists('curl_init')) $errors[] = "cURL PHP extension is missing.";
-        if (!is_writable($this->basePath)) $errors[] = "Root directory is not writable.";
-        if (!is_writable($this->tmpPath)) $errors[] = "pp-content/tmp/ directory is not writable.";
+        if (!class_exists(ZipArchive::class)) $errors[] = 'ZipArchive is required.';
+        if (!function_exists('curl_init')) $errors[] = 'cURL is required.';
+        if (!is_writable(dirname(__DIR__, 2))) $errors[] = 'The application directory is not writable.';
+        if (!getenv('PP_UPDATE_PUBLIC_KEY')) $errors[] = 'Configure the trusted release signing key first.';
         return $errors;
     }
 
-    public function lock() {
-        if (file_exists($this->basePath . '/update.lock')) {
-            throw new \Exception('An update is already in progress.');
-        }
-        file_put_contents($this->basePath . '/update.lock', time());
+    public function getLatestRelease(): ?array
+    {
+        $handle = curl_init('https://api.github.com/repos/'.self::REPOSITORY.'/releases/latest');
+        if (!$handle) return null;
+        curl_setopt_array($handle, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_USERAGENT => 'Profess0rPay-Updater',
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ]);
+        $response = curl_exec($handle);
+        $status = curl_getinfo($handle, CURLINFO_HTTP_CODE);
+        curl_close($handle);
+        $release = $status === 200 && is_string($response) ? json_decode($response, true) : null;
+        return is_array($release) ? $release : null;
     }
 
-    public function unlock() {
-        if (file_exists($this->basePath . '/update.lock')) {
-            @unlink($this->basePath . '/update.lock');
-        }
-    }
+    public function applyLatest(string $currentVersion): string
+    {
+        $errors = $this->checkPreflight();
+        if ($errors) throw new InvalidArgumentException(implode(' ', $errors));
+        $release = $this->getLatestRelease();
+        $version = ltrim((string) ($release['tag_name'] ?? ''), 'vV');
+        if (!preg_match('/\A[0-9]+(?:\.[0-9]+){1,3}\z/', $version)) throw new InvalidArgumentException('The release version could not be verified.');
+        if (version_compare($version, $currentVersion, '<=')) throw new InvalidArgumentException('The system is already up to date.');
 
-    public function getLatestRelease() {
-        $url = "https://api.github.com/repos/{$this->githubRepo}/releases/latest";
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_USERAGENT, 'Profess0rPay-Updater');
-        $response = curl_exec($ch);
-        curl_close($ch);
-        return json_decode($response, true);
-    }
-
-    // Step 1: Download
-    public function stepDownload($url) {
-        $tmpFile = $this->tmpPath . '/update.zip';
-        $fp = fopen($tmpFile, 'w+');
-        $ch = curl_init($url);
-        curl_setopt($ch, CURLOPT_FILE, $fp);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_USERAGENT, 'Profess0rPay-Updater');
-        curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        fclose($fp);
-
-        if ($httpCode >= 400) {
-            @unlink($tmpFile);
-            throw new \Exception("Failed to download update file. HTTP Code: $httpCode");
-        }
-        return true;
-    }
-
-    // Step 2: Extract
-    public function stepExtract() {
-        $zipFile = $this->tmpPath . '/update.zip';
-        if (!file_exists($zipFile)) {
-            throw new \Exception("Update zip file not found.");
-        }
-
-        $extractPath = $this->tmpPath . '/extract';
-        if (is_dir($extractPath)) $this->deleteDir($extractPath);
-        mkdir($extractPath, 0755, true);
-
-        $zip = new \ZipArchive();
-        if ($zip->open($zipFile) === true) {
-            $zip->extractTo($extractPath);
-            $zip->close();
-        } else {
-            throw new \Exception("Failed to extract update zip.");
-        }
-        return true;
-    }
-
-    // Step 3: Install (Copy files)
-    public function stepInstall() {
-        $extractPath = $this->tmpPath . '/extract';
-        if (!is_dir($extractPath)) {
-            throw new \Exception("Extraction folder not found.");
-        }
-
-        $files = array_diff(scandir($extractPath), array('.','..'));
-        $sourceDir = $extractPath;
-        if (count($files) === 1) {
-            $firstItem = reset($files);
-            if (is_dir($extractPath . '/' . $firstItem)) {
-                $sourceDir = $extractPath . '/' . $firstItem;
+        $url = null;
+        $prefix = 'https://github.com/'.self::REPOSITORY.'/releases/download/';
+        foreach ($release['assets'] ?? [] as $asset) {
+            $candidate = $asset['browser_download_url'] ?? '';
+            if (str_ends_with((string) ($asset['name'] ?? ''), '.zip') && str_starts_with($candidate, $prefix)) {
+                $url = $candidate;
+                break;
             }
         }
+        if ($url === null) throw new InvalidArgumentException('The release has no downloadable ZIP package.');
 
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($sourceDir, \RecursiveDirectoryIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-
-        foreach ($iterator as $item) {
-            $subPath = $iterator->getSubPathName();
-            $skip = false;
-            foreach ($this->ignoreList as $ignore) {
-                if (str_starts_with(str_replace('\\', '/', $subPath), trim($ignore, '/'))) {
-                    $skip = true;
-                    break;
-                }
-            }
-            if ($skip) continue;
-
-            $destPath = $this->basePath . '/' . $subPath;
-            if ($item->isDir()) {
-                if (!is_dir($destPath)) {
-                    if (!mkdir($destPath, 0755, true) && !is_dir($destPath)) {
-                        throw new \Exception("Failed to create directory: " . $subPath . " (Check server permissions)");
-                    }
-                }
-            } else {
-                if (!copy($item, $destPath)) {
-                    throw new \Exception("Failed to copy file: " . $subPath . " (Check server permissions)");
-                }
-            }
+        $root = dirname(__DIR__, 2);
+        $lock = fopen(sys_get_temp_dir().'/profess0rpay-update-'.hash('sha256', $root).'.lock', 'c');
+        if (!$lock) throw new RuntimeException('Could not initialize the update lock.');
+        $staging = null;
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) throw new InvalidArgumentException('An update is already running.');
+            $staging = ppPrivateUpdateDirectory();
+            $archive = $staging.'/release.zip';
+            mkdir($staging.'/files', 0700);
+            mkdir($staging.'/originals', 0700);
+            $this->download($url, $archive);
+            ppExtractSignedUpdate($archive, $staging.'/files', $root);
+            $versionFile = $staging.'/files/update.json';
+            $details = is_file($versionFile) ? json_decode(file_get_contents($versionFile), true) : null;
+            if (($details['version'] ?? null) !== $version) throw new InvalidArgumentException('The signed package version differs from the release version.');
+            $this->install($staging, $root);
+            return $version;
+        } finally {
+            if ($staging !== null) deleteFolder($staging);
+            fclose($lock);
         }
-        return true;
     }
 
-    // Step 4: Cleanup
-    public function stepCleanup() {
-        $extractPath = $this->tmpPath . '/extract';
-        $zipFile = $this->tmpPath . '/update.zip';
-
-        if (is_dir($extractPath)) $this->deleteDir($extractPath);
-        if (file_exists($zipFile)) @unlink($zipFile);
-        $this->unlock();
-        return true;
+    private function download(string $url, string $destination): void
+    {
+        $handle = curl_init($url);
+        $file = fopen($destination, 'xb');
+        if (!$handle || !$file) throw new RuntimeException('Could not prepare the release download.');
+        $received = 0;
+        try {
+            curl_setopt_array($handle, [
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 3,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_USERAGENT => 'Profess0rPay-Updater',
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 120,
+                CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use ($file, &$received): int {
+                    $received += strlen($chunk);
+                    return $received > 100 * 1024 * 1024 ? 0 : (int) fwrite($file, $chunk);
+                },
+            ]);
+            if (curl_exec($handle) === false || curl_getinfo($handle, CURLINFO_HTTP_CODE) !== 200 || $received === 0) {
+                throw new RuntimeException('The release download failed.');
+            }
+        } finally {
+            curl_close($handle);
+            fclose($file);
+        }
     }
 
-    private function deleteDir($dirPath) {
-        if (!is_dir($dirPath)) return;
-        $files = array_diff(scandir($dirPath), array('.','..'));
-        foreach ($files as $file) {
-            (is_dir("$dirPath/$file")) ? $this->deleteDir("$dirPath/$file") : @unlink("$dirPath/$file");
+    private function install(string $staging, string $root): void
+    {
+        $source = $staging.'/files';
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS));
+        $applied = [];
+        try {
+            foreach ($iterator as $item) {
+                $relative = str_replace('\\', '/', substr($item->getPathname(), strlen($source) + 1));
+                if (in_array($relative, ['update.json', 'update.sql'], true)) continue;
+                if (preg_match('~^(?:pp-config\.php$|pp-media/|pp-content/(?:tmp|backups)/|install/install\.lock$)~i', $relative)) {
+                    throw new RuntimeException('The release contains a protected application file.');
+                }
+                $target = $root.'/'.$relative;
+                $backup = null;
+                if (is_file($target)) {
+                    $backup = $staging.'/originals/'.count($applied);
+                    if (!copy($target, $backup)) throw new RuntimeException('Could not back up an application file.');
+                }
+                $parent = dirname($target);
+                if (!is_dir($parent) && !mkdir($parent, 0755, true)) throw new RuntimeException('Could not create an application directory.');
+                $applied[$target] = $backup;
+                if (!copy($item->getPathname(), $target)) throw new RuntimeException('Could not install an application file.');
+            }
+            if (is_file($source.'/update.sql')) runSql($source.'/update.sql');
+        } catch (Throwable $error) {
+            foreach (array_reverse($applied, true) as $target => $backup) {
+                if ($backup !== null) {
+                    if (!copy($backup, $target)) error_log('An update file could not be restored.');
+                } elseif (is_file($target)) {
+                    unlink($target);
+                }
+            }
+            throw $error;
         }
-        @rmdir($dirPath);
+    }
+}
+
+function ppRunSystemUpdate(array $user, array $permission): array
+{
+    global $db_prefix;
+    $role = $user['role'] ?? '';
+    if (!canAccessPage($permission, 'system_settings', $role) || !hasPermission($permission, 'system_settings', 'manage_update', $role)) {
+        return ['status' => 'error', 'message' => 'You do not have permission to update the system.'];
+    }
+    try {
+        ignore_user_abort(true);
+        set_time_limit(300);
+        $current = ltrim((string) (get_env('pp_version') ?: '0'), 'vV');
+        $version = (new Profess0rPayUpdater())->applyLatest($current);
+        set_env('pp_version', $version, 'both');
+        $log = connectDatabase()->prepare("INSERT INTO `{$db_prefix}update_logs` (version, status, log, created_at) VALUES (?, 'Success', ?, ?)");
+        $log->execute([$version, 'Signed release installed.', getCurrentDatetime('Y-m-d H:i:s')]);
+        return ['status' => 'success', 'version' => $version];
+    } catch (InvalidArgumentException $error) {
+        return ['status' => 'error', 'message' => $error->getMessage()];
+    } catch (Throwable $error) {
+        error_log('System update failed.');
+        return ['status' => 'error', 'message' => 'The signed update could not be verified or installed.'];
     }
 }

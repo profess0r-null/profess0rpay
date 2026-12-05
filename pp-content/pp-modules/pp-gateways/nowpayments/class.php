@@ -1,15 +1,5 @@
-/**
- * Piprapay NowPayments Module
- *
- * @category  Payment_Gateway
- * @package   Piprapay
- * @author    Obaidullah Rion <support@webfuran.com>
- * @copyright 2026 WebFuran
- * @license   MIT (https://opensource.org/licenses/MIT)
- * @link      https://github.com/obaidullahrion
- */
-
 <?php
+
     class NowpaymentsGateway
     {
         public function info()
@@ -40,11 +30,13 @@
                     'name'  => 'api_key',
                     'label' => 'NOWPayments API Key',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'ipn_secret_key',
                     'label' => 'IPN Secret Key',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'    => 'mode',
@@ -61,8 +53,6 @@
             ];
         }
 
-        // NOWPayments requires keys sorted recursively before HMAC signing.
-        // A flat ksort breaks on nested fields like "fee" — this handles that.
         private function tksort(array $arr): array
         {
             ksort($arr);
@@ -147,9 +137,6 @@
             return $decoded;
         }
 
-        // Two-step flow:
-        // First load renders the coin picker. When the user picks a coin and submits,
-        // we create a NOWPayments invoice and redirect them to it.
         function process_payment($data = [])
         {
             $api_key        = $data['options']['api_key'] ?? '';
@@ -159,7 +146,6 @@
             $amount         = $data['transaction']['local_net_amount'];
             $price_currency = strtolower($data['transaction']['local_currency'] ?? 'usd');
 
-            // User picked a coin and submitted — create the invoice and send them over
             if (!empty($_POST['nowpay_currency'])) {
                 $chosen  = strtolower(trim($_POST['nowpay_currency']));
 
@@ -182,13 +168,7 @@
                 }
 
                 if (isset($decoded['invoice_url'])) {
-                    // The invoice response contains both "id" (used for status checks later)
-                    // and "invoice_url" (where the customer pays). We must store the id now
-                    // because by the time callback() runs there's no other way to look it up.
-                    //
-                    // Guard: if NOWPayments returns a blank id for some reason, fall back to
-                    // storing the invoice_url itself so callback() has *something* to work with
-                    // rather than silently writing an empty string and breaking the flow.
+
                     $invoice_id = !empty($decoded['id']) ? (string)$decoded['id'] : '';
 
                     if (empty($invoice_id)) {
@@ -197,7 +177,10 @@
                         return;
                     }
 
-                    set_env('nowpayments-invoice-' . $ref, $invoice_id);
+                    if (!ppStoreGatewayIntent($data, $invoice_id)) {
+                        echo '<div class="alert alert-danger">Could not bind the NOWPayments invoice to this payment.</div>';
+                        return;
+                    }
                     echo '<script>location.href="' . htmlspecialchars($decoded['invoice_url'], ENT_QUOTES) . '";</script>';
                 } else {
                     $msg = $decoded['message'] ?? json_encode($decoded);
@@ -206,7 +189,6 @@
                 return;
             }
 
-            // No coin chosen yet — pull the available currencies and show the picker
             $resp       = $this->api_get($base . '/currencies', $api_key);
             $currencies = ($resp !== null) ? ($resp['currencies'] ?? []) : [];
 
@@ -216,13 +198,14 @@
                 return;
             }
 
-            // Sort alphabetically for easier browsing
             sort($currencies);
 
-            $current_url = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http')
-                         . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'];
+            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
+                || ((int) ($_SERVER['SERVER_PORT'] ?? 80) === 443);
+            $current_url = ($isHttps ? 'https' : 'http')
+                         . '://' . ($_SERVER['HTTP_HOST'] ?? '') . ($_SERVER['REQUEST_URI'] ?? '');
 
-            // Pretty names for the coins we know about — everything else just shows the ticker
             $known_names = [
                 'btc'=>'Bitcoin','eth'=>'Ethereum','usdt'=>'Tether','usdttrc20'=>'Tether (TRC-20)',
                 'usdterc20'=>'Tether (ERC-20)','usdtbsc'=>'Tether (BSC)','usdtmatic'=>'Tether (Polygon)',
@@ -451,11 +434,9 @@
                     btn.disabled = false;
                     btn.textContent = 'Pay with ' + ticker + ' →';
 
-                    // Scroll into view on mobile
                     btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 };
 
-                // filter coins as the user types
                 var searchEl  = document.getElementById('np-search');
                 var countEl   = document.getElementById('np-count');
                 var noResult  = document.getElementById('np-no-result');
@@ -475,7 +456,6 @@
                     countEl.textContent = visible + ' coins';
                 });
 
-                // don't let the form submit if nothing is selected
                 document.getElementById('np-form').addEventListener('submit', function(e){
                     if (!selected) {
                         e.preventDefault();
@@ -491,87 +471,27 @@
             <?php
         }
 
-        // Called when the customer lands back from the NOWPayments payment page.
-        // We check the invoice status and mark the transaction done if it cleared.
         function callback($data = [])
         {
-            echo '<center><div class="spinner-border text-primary m-3 loading-nowpay" role="status">
-                <span class="visually-hidden">Loading...</span></div></center>';
-
-            $api_key = $data['options']['api_key'] ?? '';
-            $mode    = $data['options']['mode']    ?? 'live';
-            $ref     = $data['transaction']['ref'];
-            $base    = $this->base_url($mode);
-
-            if (isset($_GET['pp_status']) && $_GET['pp_status'] === 'cancel') {
-                echo '<div class="alert alert-warning">Payment was cancelled. Please try again.</div>';
-                echo '<style>.loading-nowpay{display:none;}</style>';
+            $ref = (string) ($data['transaction']['ref'] ?? '');
+            if (strtolower((string) ($_GET['pp_status'] ?? '')) === 'cancel') {
+                echo '<script>location.href='.json_encode(pp_checkout_address($ref), JSON_HEX_TAG).';</script>';
                 return;
             }
-
-            $invoice_id = get_env('nowpayments-invoice-' . $ref);
-
-            // get_env returns '--' when the key doesn't exist in some frameworks,
-            // and an empty string if set_env was called with a blank value.
-            // Either way we can't do a status check without a real id.
-            if (empty($invoice_id) || $invoice_id === '--') {
-                // Log enough context to diagnose whether the issue is a missing
-                // set_env call, a framework storage failure, or a session mismatch.
-                error_log('NOWPayments: missing invoice id for ref=' . $ref);
-                echo '<div class="alert alert-danger">Could not retrieve payment reference. Please contact support.</div>';
-                echo '<style>.loading-nowpay{display:none;}</style>';
+            $payment = ppGatewayPayment($ref, $data);
+            if ($payment && in_array($payment['status'], ['completed','refunded'], true)) {
+                echo '<script>location.href='.json_encode(pp_checkout_address($ref), JSON_HEX_TAG).';</script>';
                 return;
             }
-
-            $decoded = $this->api_get($base . '/invoice/' . $invoice_id, $api_key);
-
-            if ($decoded === null) {
-                echo '<div class="alert alert-danger">Could not reach NOWPayments to verify your payment. Please refresh in a moment.</div>';
-                echo '<style>.loading-nowpay{display:none;}</style>';
-                return;
-            }
-
-            $status  = $decoded['status'] ?? '';
-
-            if (in_array($status, ['finished', 'confirmed'])) {
-                $trx_id = (string)($decoded['id'] ?? $invoice_id);
-
-                if (pp_check_transaction_id($trx_id)) {
-                    echo '<div class="alert alert-warning">Transaction already processed.</div>';
-                    echo '<style>.loading-nowpay{display:none;}</style>';
-                    return;
-                }
-
-                pp_set_transaction_status($ref, 'completed', $data['gateway']['gateway_id'], $trx_id, [
-                    ['label' => 'NOWPayments Invoice ID', 'value' => $invoice_id],
-                    ['label' => 'Status',                 'value' => $status],
-                ]);
-
-                echo '<script>location.reload();</script>';
-
-            } elseif (in_array($status, ['waiting', 'confirming', 'sending', 'partially_paid'])) {
-                echo '<div class="alert alert-info">
-                    <strong>Payment Pending</strong> — Status: <strong>' . htmlspecialchars($status) . '</strong>.
-                    <br>Please wait and refresh this page shortly.
-                </div>';
-                echo '<style>.loading-nowpay{display:none;}</style>';
-            } else {
-                echo '<div class="alert alert-danger">Payment not completed. Status: <strong>'
-                    . htmlspecialchars($status ?: 'unknown') . '</strong>. Please try again.</div>';
-                echo '<style>.loading-nowpay{display:none;}</style>';
-            }
+            echo '<div class="alert alert-info">Waiting for the final NOWPayments notification. Refresh the checkout to check again.</div>';
         }
 
-        // Server-to-server webhook from NOWPayments whenever a payment status changes.
-        // We verify the HMAC signature first, then complete the order on finished/confirmed.
-        // Possible statuses: waiting → confirming → confirmed → sending → finished
-        // (also: partially_paid, failed, refunded, expired)
         function ipn($data = [])
         {
-            $raw_post  = file_get_contents('php://input');
-            $post_data = json_decode($raw_post, true);
+            $raw_post = file_get_contents('php://input', false, null, 0, 65537);
+            $post_data = is_string($raw_post) && strlen($raw_post) <= 65536 && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' ? json_decode($raw_post, true) : null;
 
-            if (empty($post_data)) {
+            if (!is_array($post_data) || !$post_data) {
                 http_response_code(400);
                 echo 'Invalid payload';
                 return;
@@ -580,8 +500,7 @@
             $ipn_secret   = $data['gateway']['options']['ipn_secret_key'] ?? '';
             $received_sig = $_SERVER['HTTP_X_NOWPAYMENTS_SIG'] ?? '';
 
-            // Both the secret and the incoming signature must be present — no exceptions
-            if (empty($ipn_secret)) {
+            if (!is_string($ipn_secret) || $ipn_secret === '' || $ipn_secret === '--') {
                 http_response_code(500);
                 echo 'IPN secret key not configured';
                 return;
@@ -593,7 +512,6 @@
                 return;
             }
 
-            // Sort keys recursively before hashing — NOWPayments signs it this way too
             $sorted_data  = $this->tksort($post_data);
             $sorted_json  = json_encode($sorted_data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             $expected_sig = hash_hmac('sha512', $sorted_json, $ipn_secret);
@@ -604,33 +522,25 @@
                 return;
             }
 
-            $payment_status = $post_data['payment_status'] ?? '';
-            $order_id       = (string)($post_data['order_id']   ?? '');
-            $payment_id     = (string)($post_data['payment_id'] ?? '');
-            $pay_address    = $post_data['pay_address']          ?? '';
-            $pay_currency   = strtoupper($post_data['pay_currency'] ?? '');
-            $actually_paid  = $post_data['actually_paid']        ?? '';
-
-            // only mark the order complete when payment is fully done
-            if (in_array($payment_status, ['finished', 'confirmed'])) {
-                if (!pp_check_transaction($order_id)) {
-                    http_response_code(400);
-                    echo 'Transaction not found';
+            if (($post_data['payment_status'] ?? '') === 'finished') {
+                $ref = (string) ($post_data['order_id'] ?? '');
+                $invoice = (string) ($post_data['invoice_id'] ?? '');
+                $transfer = (string) ($post_data['payment_id'] ?? '');
+                $payment = ppFindGatewayIntent($ref, $invoice, $data);
+                if (!$payment || $transfer === '' || !is_numeric($post_data['actually_paid'] ?? null) || (float) $post_data['actually_paid'] <= 0
+                    || !ppSettlementAmountMatches($payment, $post_data['price_amount'] ?? null, $post_data['price_currency'] ?? null)) {
+                    http_response_code(409);
+                    echo 'NOWPayments does not match the expected invoice.';
                     return;
                 }
-
-                if (pp_check_transaction_id($payment_id)) {
-                    http_response_code(200);
-                    echo 'Already processed';
-                    return;
+                if (!in_array($payment['status'], ['completed','refunded'], true) || (string) $payment['trx_id'] !== $transfer) {
+                    $details = [['label' => 'NOWPayments Invoice ID', 'value' => $invoice]];
+                    if (!pp_set_transaction_status($ref, 'completed', $data['gateway']['gateway_id'], $transfer, $details, [$invoice], $payment)) {
+                        http_response_code(409);
+                        echo 'NOWPayments transfer could not be applied.';
+                        return;
+                    }
                 }
-
-                pp_set_transaction_status($order_id, 'completed', $data['gateway']['gateway_id'], $payment_id, [
-                    ['label' => 'NOWPayments Payment ID', 'value' => $payment_id],
-                    ['label' => 'Paid With',              'value' => $pay_currency],
-                    ['label' => 'Amount Paid',            'value' => $actually_paid . ' ' . $pay_currency],
-                    ['label' => 'Pay Address',            'value' => $pay_address],
-                ]);
             }
 
             http_response_code(200);

@@ -4,499 +4,530 @@
         exit('Direct access not allowed');
     }
 
-    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'staff_management', $global_user_response['response'][0]['role'])) {
+    $smPerm = json_decode($global_response_permission['response'][0]['permission'], true);
+    $smRole = $global_user_response['response'][0]['role'];
+
+    if (!canAccessPage($smPerm, 'staff_management', $smRole)) {
         http_response_code(403);
         exit('Access denied. You need permission to perform this action. Please contact the admin.');
     }
-?>
 
+    $allowCreate     = hasPermission($smPerm, 'staff', 'create', $smRole);
+    $allowEdit       = hasPermission($smPerm, 'staff', 'edit', $smRole);
+    $allowDelete     = hasPermission($smPerm, 'staff', 'delete', $smRole);
+    $allowPermission = hasPermission($smPerm, 'staff', 'view_permission_list', $smRole);
+?>
 <style>
-    .table-responsive table thead tr{
-        height: 46px;
-    }
-    .table-responsive table tbody tr{
-        height: 66px;
-    }
+<?php
+$smStyles = file_get_contents(__DIR__ . '/../sms-data/style.css');
+echo str_replace(
+    ['#sms-workspace', '#sms-summary', '#sms-pagination', '#sms-filter-count'],
+    ['#sm-workspace', '#sm-summary', '#sm-pagination', '#sm-filter-count'],
+    $smStyles
+);
+?>
+#sm-workspace{width:100%;max-width:none;margin-inline:0;padding:0 12px 28px;font-family:inherit}
+#sm-workspace>.container-xl{padding-inline:0;max-width:none;width:100%}
+#sm-workspace .sms-panel{width:100%;flex:1 1 auto}
+#sm-workspace .sms-filter-strip{display:flex;align-items:center;justify-content:flex-end;padding:12px 20px;border-bottom:1px solid var(--sms-line)}
+#sm-workspace .sms-toolbar{justify-content:space-between;gap:12px;padding:12px 20px}
+#sm-workspace .sm-toolbar-left{display:flex;align-items:center;gap:10px;min-height:34px;flex-wrap:wrap}
+#sm-workspace .sm-toolbar-right{display:flex;align-items:center;gap:10px;margin-left:auto}
+#sm-workspace .bulk-action{height:34px;padding:0 13px;font-size:13px;font-weight:600;border-radius:8px;display:inline-flex;align-items:center;gap:6px;background:#eff6ff;border:1px solid #bfdbfe;color:#2563eb;box-shadow:none}
+#sm-workspace .bulk-action:hover{background:#dbeafe;border-color:#93c5fd;color:#1d4ed8}
+#sm-workspace .sm-filter-badge{position:relative;display:inline-flex;align-items:center;justify-content:center}
+#sm-workspace #sm-filter-count{position:absolute;top:-7px;right:-9px;min-width:19px;height:19px;padding:0 5px;border-radius:9999px;background:#eff6ff;border:1px solid #bfdbfe;color:#2563eb;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+#sm-workspace #sm-filter-count.has-active{background:var(--sms-accent);border-color:var(--sms-accent);color:#fff}
+#sm-workspace table{width:100%;margin:0;min-width:0}
+#sm-workspace table th{text-transform:none;letter-spacing:normal;line-height:20px;font-size:14px;font-weight:600;color:#09090b;background:#fafafa;padding:12px 12px}
+#sm-workspace table td{font-size:15px;font-weight:400;box-shadow:none;vertical-align:middle;padding:13px 12px}
+#sm-workspace table tbody tr{height:auto}
+#sm-workspace .sms-check{padding-left:18px!important;padding-right:6px!important}
+#sm-workspace .sms-action-cell{padding-right:18px!important;text-align:right}
+#sm-workspace .sms-search input{box-shadow:none}
+
+#sm-workspace .sm-staff-cell{display:flex;align-items:center;gap:10px;min-width:180px}
+#sm-workspace .sm-avatar{width:34px;height:34px;border-radius:9px;background:#eff6ff;border:1px solid #bfdbfe;color:#2563eb;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none;text-transform:uppercase}
+#sm-workspace .sm-name{font-size:15px;font-weight:600;line-height:1.35;color:var(--tblr-body-color,#182433)}
+#sm-workspace .sm-email{font-size:13px;color:var(--tblr-secondary,#667382)}
+#sm-workspace .sm-code{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:#fafafa;border:1px solid #e4e4e7;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px;color:#3f3f46}
+#sm-workspace .sm-role-pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:9999px;background:#f4f4f5;border:1px solid #e4e4e7;color:#3f3f46;font-size:12.5px;font-weight:600;text-transform:capitalize}
+#sm-workspace .sm-date{font-size:14px;color:var(--tblr-secondary,#667382);font-variant-numeric:tabular-nums;white-space:nowrap}
+#sm-workspace .sm-status{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;font-size:12.5px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+#sm-workspace .sm-status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#sm-workspace .sm-status.active{background:#ecfdf5;border-color:#bbf7d0;color:#047857}
+#sm-workspace .sm-status.suspend{background:#fff1f2;border-color:#fecdd3;color:#be123c}
+#sm-workspace .sm-status.other{background:#f4f4f5;border-color:#e4e4e7;color:#52525b}
+
+#sm-workspace .sms-inline-actions{display:inline-flex;align-items:center;justify-content:flex-end;gap:12px;white-space:nowrap}
+#sm-workspace .sms-inline-actions .sms-link{font-size:14px;display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;padding:0;cursor:pointer;font-weight:600;color:#2563eb}
+#sm-workspace .sms-inline-actions .sms-link:hover{color:#1d4ed8}
+#sm-workspace .sms-inline-actions .sms-link.danger{color:#dc2626}
+#sm-workspace .sms-inline-actions .sms-link.danger:hover{color:#b91c1c}
+#sm-workspace .sms-inline-actions .sms-link svg{width:17px;height:17px;fill:currentColor;stroke:none}
+#sm-workspace .sms-columns-menu{z-index:1060}
+#sm-workspace .sms-footer{border-radius:0 0 12px 12px}
+#sm-workspace #sm-pagination ul{list-style:none;display:flex;gap:4px;padding:0;margin:0}
+#sm-workspace #sm-pagination .page-link{border:0;border-radius:7px;min-width:30px;height:32px;font-size:13px;color:var(--sms-muted);background:transparent;box-shadow:none}
+#sm-workspace #sm-pagination .active .page-link{background:var(--sms-accent);color:#fff}
+#sm-workspace #sm-pagination .disabled{opacity:.55;pointer-events:none}
+#sm-workspace .sms-confirm p{margin:0;color:#52525b;line-height:1.5}
+#sm-workspace .sms-button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+#sm-workspace .sms-button.primary:hover{background:#1d4ed8;border-color:#1d4ed8}
+
+#sm-workspace.sm-hide-username [data-column="username"],
+#sm-workspace.sm-hide-role [data-column="role"],
+#sm-workspace.sm-hide-created [data-column="created"],
+#sm-workspace.sm-hide-status [data-column="status"]{display:none}
+
+[data-bs-theme="dark"] #sm-workspace table th{background:#18181b;color:#f4f4f5}
+[data-bs-theme="dark"] #sm-workspace .sm-avatar{background:rgba(37,99,235,.16);border-color:rgba(96,165,250,.35);color:#60a5fa}
+[data-bs-theme="dark"] #sm-workspace .sm-code,
+[data-bs-theme="dark"] #sm-workspace .sm-role-pill{background:#111114;border-color:#27272a;color:#a1a1aa}
+[data-bs-theme="dark"] #sm-workspace .sm-status.active{background:rgba(16,185,129,.14);border-color:rgba(52,211,153,.3);color:#34d399}
+[data-bs-theme="dark"] #sm-workspace .sm-status.suspend{background:rgba(244,63,94,.14);border-color:rgba(251,113,133,.3);color:#ef4444}
 </style>
 
 <div class="page-header d-print-none" aria-label="Page header">
-    <div class="container-xl">
+    <div class="container-xl" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-            <!-- Page pre-title -->
-                <div class="page-pretitle">Staff Management</div>
+                <div class="page-pretitle">Administration / Staff Management</div>
                 <h2 class="page-title">Staff Management</h2>
             </div>
-
             <div class="col-auto ms-auto d-print-none">
                 <div class="btn-list align-items-center gap-3">
                     <span class="global-loaderSpinner"></span>
-                   
-                    <span onclick="load_content('Create Staff','<?php echo $site_url.$path_admin ?>/staff-management/create','nav-item-staff-management')" class="<?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'create', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>">
-                        <a href="javascript:void(0)" class="btn btn-primary btn-5 d-none d-sm-inline-block">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-plus"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-                            Create Staff
-                        </a>
-                        <a href="javascript:void(0)" class="btn btn-primary btn-6 d-sm-none btn-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-plus"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-                        </a>
-                    </span>
+                    <?php if ($allowCreate): ?>
+                    <button type="button" class="btn btn-primary" onclick="load_content('Create Staff','<?php echo $site_url.$path_admin ?>/staff-management/create','nav-item-staff-management')" style="background:#2563eb;border-color:#2563eb;border-radius:8px;font-weight:600;height:38px;padding:0 15px;display:inline-flex;align-items:center;gap:6px;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                        Create Staff
+                    </button>
+                    <?php endif; ?>
                 </div>
-                <!-- BEGIN MODAL -->
-                <!-- END MODAL -->
             </div>
         </div>
     </div>
 </div>
 
-<div class="page-body">
+<div class="page-body" id="sm-workspace">
     <div class="container-xl">
-        <div class="row row-deck row-cards">
+        <div class="sms-tabs" id="statusTabs" role="tablist" aria-label="Staff status">
+            <button type="button" role="tab" data-status="" aria-pressed="true">
+                <svg class="sms-solid-status-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.127 3.502 5.25 3.5h9.5c.041 0 .082 0 .123.002A2.251 2.251 0 0 0 12.75 2h-5.5a2.25 2.25 0 0 0-2.123 1.502ZM1 10.25A2.25 2.25 0 0 1 3.25 8h13.5A2.25 2.25 0 0 1 19 10.25v5.5A2.25 2.25 0 0 1 16.75 18H3.25A2.25 2.25 0 0 1 1 15.75v-5.5ZM3.25 6.5c-.04 0-.082 0-.123.002A2.25 2.25 0 0 1 5.25 5h9.5c.98 0 1.814.627 2.123 1.502a3.819 3.819 0 0 0-.123-.002H3.25Z"/></svg>
+                All Staff
+            </button>
+            <button type="button" role="tab" data-status="active" aria-pressed="false">
+                <svg class="sms-solid-status-icon" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+                Active
+            </button>
+            <button type="button" role="tab" data-status="suspend" aria-pressed="false">
+                <svg class="sms-solid-status-icon" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM8.28 7.22a.75.75 0 0 0-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 1 0 1.06 1.06L10 11.06l1.72 1.72a.75.75 0 1 0 1.06-1.06L11.06 10l1.72-1.72a.75.75 0 0 0-1.06-1.06L10 8.94 8.28 7.22Z" clip-rule="evenodd"/></svg>
+                Suspended
+            </button>
+        </div>
+
+        <div class="row row-cards">
             <div class="col-12">
-                <div class="card">
-                    <div class="w-100" style="border-bottom: 1px solid #e8e7ec;">
-                        <div class="filter-tab-data p-4 d-none">
-                            <div class="d-flex justify-content-between">
-                                <h3 class="card-title">Filters</h3>
+                <div class="sms-panel">
+                    <div class="sms-filter-strip">
+                        <button type="button" class="sms-filter-icon sm-filter-badge" data-bs-toggle="offcanvas" data-bs-target="#smFilterOffcanvas" aria-controls="smFilterOffcanvas" title="Filter" aria-label="Filter staff">
+                            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M2.628 1.601C5.028 1.206 7.49 1 10 1s4.973.206 7.372.601a.75.75 0 0 1 .628.74v2.288a2.25 2.25 0 0 1-.659 1.59l-4.682 4.683a2.25 2.25 0 0 0-.659 1.59v3.037c0 .684-.31 1.33-.844 1.757l-1.937 1.55A.75.75 0 0 1 8 18.25v-5.757a2.25 2.25 0 0 0-.659-1.591L2.659 6.22A2.25 2.25 0 0 1 2 4.629V2.34a.75.75 0 0 1 .628-.74Z" clip-rule="evenodd"/></svg>
+                            <span id="sm-filter-count">0</span>
+                        </button>
+                    </div>
 
-                                <h5 class="text-danger" style=" font-size: 14px; cursor: pointer; " onclick="filter_hide_show_reset('filter-tab-data')">Reset</h5>
-                            </div>
-
-                            <div class="row g-3" style=" margin-top: -10px; margin-bottom: -25px; ">
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="fullname" class="form-label">Status</label>
-                                        <div class="form-control-wrap">
-                                            <select class="form-select" id="filter-status">
-                                                <option value="">All</option>
-                                                <option value="active">Active</option>
-                                                <option value="suspend">Suspend</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="username" class="form-label">Created From</label>
-                                        <div class="form-control-wrap">
-                                            <input placeholder="dd/mm/yyyy" type="date" class="form-control" id="filter-created-from"> 
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="col-lg-3">
-                                    <div class="form-group">
-                                        <label for="email-address" class="form-label">Created Until</label>
-                                        <div class="form-control-wrap">
-                                            <input placeholder="dd/mm/yyyy" type="date" class="form-control" id="filter-created-until"> 
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                    <div class="sms-toolbar">
+                        <div class="sm-toolbar-left">
+                            <?php if ($allowEdit || $allowDelete): ?>
+                            <button type="button" class="btn bulk-action d-none" id="sm-bulk-open">Selected <span id="bulkActionBTN-count">(0)</span></button>
+                            <?php endif; ?>
                         </div>
-                        <div style="display: flex; flex-direction: row-reverse; height: 53px; align-items: center; padding-right: 20px; font-size: 22px;">
-                           <svg onclick="filter_hide_show('filter-tab-data')" style="cursor: pointer;" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-filter"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z" /></svg>
+                        <div class="sm-toolbar-right">
+                            <label class="sms-search">
+                                <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clip-rule="evenodd"/></svg>
+                                <input type="search" class="search_input" placeholder="Search" aria-label="Search staff">
+                            </label>
+                            <div class="sms-tools">
+                                <button type="button" class="sms-column-icon" id="sm-columns-btn" aria-label="Toggle table columns" title="Columns" aria-expanded="false" aria-controls="sm-columns-menu">
+                                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2A1.5 1.5 0 0 1 7 4.5v11A1.5 1.5 0 0 1 5.5 17h-2A1.5 1.5 0 0 1 2 15.5v-11ZM8.5 4.5A1.5 1.5 0 0 1 10 3h2a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 12 17h-2a1.5 1.5 0 0 1-1.5-1.5v-11ZM15 4.5A1.5 1.5 0 0 1 16.5 3h.5A1.5 1.5 0 0 1 18.5 4.5v11A1.5 1.5 0 0 1 17 17h-.5a1.5 1.5 0 0 1-1.5-1.5v-11Z"/></svg>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
-                   <div class="card-body border-bottom py-3">
-                        <div class="row g-4">
-                            <div class="col-lg-6 col-md-6">
-                                <div class="text-secondary">
-                                    Show<div class="mx-2 d-inline-block"><input type="text" class="form-control form-control-sm show_limit" value="8" size="3" aria-label="count"></div>entries
-                                </div>
-                            </div>
-                            <div class="col-lg-6 col-md-6 d-flex align-items-center justify-content-right gap-2">
-                                <div class="ms-auto text-secondary">
-                                    Search:<div class="ms-2 d-inline-block"><input type="text" class="form-control form-control-sm search_input" aria-label="Search"></div>
-                                </div>
-
-                                <button class="btn btn-danger bulk-action d-none" data-bs-toggle="modal" data-bs-target="#model-bulkAction"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-square"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14" /></svg> <span id="bulkActionBTN-count">(0)</span></button>
-                            </div>
-                        </div>
-                  </div>
-                  <div class="table-responsive">
-                    <table class="table table-selectable card-table table-vcenter text-nowrap datatable">
-                      <thead>
-                        <tr>
-                            <th class="w-1"><input class="form-check-input m-0 align-middle select-all" type="checkbox" aria-label="Select all invoices"></th>
-                            <th>Staff</th>
-                            <th>Username</th>
-                            <th>Role</th>
-                            <th>Created Date</th>
-                            <th>Status</th>
-                            <th></th>
-                        </tr>
-                      </thead>
-                      <tbody class="table-data-list">
-
-                      </tbody>
-                    </table>
-                  </div>
-                  <div class="card-footer">
-                    <div class="row g-2 justify-content-center justify-content-sm-between">
-                      <div class="col-auto d-flex align-items-center">
-                        <p class="m-0 text-secondary table-data-list-entries"></p>
-                      </div>
-                      <div class="col-auto table-data-list-pagination">
-
-                      </div>
+                    <div class="table-responsive sms-table-scroll">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th class="w-1 sms-check"><input class="form-check-input m-0 align-middle select-all" type="checkbox" aria-label="Select all staff"></th>
+                                    <th data-column="staff">Staff</th>
+                                    <th data-column="username">Username</th>
+                                    <th data-column="role">Role</th>
+                                    <th data-column="created">Created Date</th>
+                                    <th data-column="status">Status</th>
+                                    <th class="sms-action-cell"><span class="visually-hidden">Actions</span></th>
+                                </tr>
+                            </thead>
+                            <tbody class="table-data-list"></tbody>
+                        </table>
                     </div>
-                  </div>
+
+                    <div class="sms-footer">
+                        <p class="m-0 table-data-list-entries" id="sm-summary" aria-live="polite"></p>
+                        <label class="sms-per-page">Per page <select class="show_limit" aria-label="Staff per page"><option value="10" selected>10</option><option value="25">25</option><option value="50">50</option><option value="">All</option></select></label>
+                        <div class="table-data-list-pagination" id="sm-pagination"></div>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
+
+    <div id="sm-columns-menu" class="sms-columns-menu" role="dialog" aria-label="Toggle columns" hidden>
+        <div class="sms-columns-head">
+            <span class="sms-columns-title">Columns</span>
+            <button type="button" class="sms-columns-reset" id="sm-columns-reset">Reset</button>
+        </div>
+        <div class="sms-columns-list">
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="username" checked> Username</label>
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="role" checked> Role</label>
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="created" checked> Created Date</label>
+            <label class="sms-column-option"><input type="checkbox" data-col-toggle="status" checked> Status</label>
+        </div>
+    </div>
+
+    <dialog id="sm-confirm" class="sms-dialog sms-confirm" aria-labelledby="sm-confirm-title">
+        <header><h3 id="sm-confirm-title">Delete staff member?</h3></header>
+        <div class="sms-dialog-body">
+            <p id="sm-confirm-description">Permanently delete this staff account? This cannot be undone.</p>
+        </div>
+        <footer>
+            <button type="button" class="sms-button" id="sm-del-cancel">Cancel</button>
+            <button type="button" class="sms-button danger" id="sm-del-confirm">Delete</button>
+        </footer>
+    </dialog>
+
+    <dialog id="sm-bulk-dialog" class="sms-dialog sms-confirm" aria-labelledby="sm-bulk-title">
+        <header><h3 id="sm-bulk-title">Action for Selected Staff</h3></header>
+        <div class="sms-dialog-body">
+            <label for="model-bulkActionID" class="form-label fw-semibold">Action <span class="text-danger">*</span></label>
+            <select class="form-select" id="model-bulkActionID">
+                <option value="" selected>Select an action</option>
+                <?= $allowEdit ? '<option value="activated">Activate Selected</option>' : '' ?>
+                <?= $allowEdit ? '<option value="suspended">Suspend Selected</option>' : '' ?>
+                <?= $allowDelete ? '<option value="deleted">Delete Selected</option>' : '' ?>
+            </select>
+        </div>
+        <footer>
+            <button type="button" class="sms-button" id="sm-bulk-cancel">Cancel</button>
+            <button type="button" class="sms-button primary" id="sm-bulk-confirm">Confirm</button>
+        </footer>
+    </dialog>
 </div>
 
-<div class="modal fade" id="model-bulkAction" data-bs-keyboard="false" tabindex="-1" aria-labelledby="scrollableLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-top">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title model-bulkAction-title" id="scrollableLabel">Action for Selected Items</h5> 
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body"> 
-                <div class="form-group mt-1">
-                    <label for="model-bulkAction-name" class="form-label">Action <span class="text-danger">*</span></label>
-                    <div class="form-control-wrap">
-                        <select class="form-select" id="model-bulkActionID">
-                            <option value="" selected>Select a Action</option>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'delete', $global_user_response['response'][0]['role']) ? '<option value="deleted">Delete Selected</option>' : '' ?>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'edit', $global_user_response['response'][0]['role']) ? '<option value="activated">Activate Selected</option>' : '' ?>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'edit', $global_user_response['response'][0]['role']) ? '<option value="suspended">Suspend Selected</option>' : '' ?>
-                        </select>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn me-auto" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary model-bulkAction-btn">Confirm</button>
-            </div>
+<div class="offcanvas offcanvas-end" tabindex="-1" id="smFilterOffcanvas" aria-labelledby="smFilterLabel">
+    <div class="offcanvas-header border-bottom">
+        <h2 class="offcanvas-title" id="smFilterLabel" style="font-size:16px;font-weight:600;">Filter Staff</h2>
+        <button type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body filter-tab-data">
+        <div class="mb-3">
+            <label class="form-label">Status</label>
+            <select class="form-select" id="filter-status">
+                <option value="">All Statuses</option>
+                <option value="active">Active</option>
+                <option value="suspend">Suspended</option>
+            </select>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Created From</label>
+            <input type="date" class="form-control" id="filter-created-from">
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Created Until</label>
+            <input type="date" class="form-control" id="filter-created-until">
+        </div>
+        <div class="mt-4 d-grid gap-2">
+            <button type="button" class="btn btn-primary" id="sm-apply-filters" data-bs-dismiss="offcanvas" style="background:#2563eb;border-color:#2563eb;border-radius:8px;font-weight:600;">Apply Filters</button>
+            <button type="button" class="btn btn-light" id="sm-reset-filters" data-bs-dismiss="offcanvas" style="border-radius:8px;font-weight:600;">Reset</button>
         </div>
     </div>
 </div>
-
 
 <script data-cfasync="false">
-    $('.model-bulkAction-btn').click(function () {
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var actionID = document.querySelector("#model-bulkActionID").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
+(function ($) {
+    var ENDPOINT_URL = <?= json_encode($site_url . $path_admin . '/dashboard', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var BASE_URL     = <?= json_encode($site_url . $path_admin . '/staff-management', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var allowEdit       = <?= $allowEdit ? 'true' : 'false' ?>;
+    var allowDelete     = <?= $allowDelete ? 'true' : 'false' ?>;
+    var allowPermission = <?= $allowPermission ? 'true' : 'false' ?>;
+    var pendingDeleteId = '';
+    var searchTimer = null;
 
-        if(actionID == ""){
-            createToast({
-                title: 'Action Required',
-                description: 'You haven’t selected any action. Please choose one to proceed.',
-                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                timeout: 6000,
-                top: 70
-            });
-        }else{
-            const selectedRows = Array.from(document.querySelectorAll('.rowCheckbox:checked')).map(cb => cb.closest('tr').dataset.id);
-
-            var loaderSpinner = 'global-loaderSpinner';
-
-            if(my_action_confirmation_btn !== ""){
-                document.querySelector('.'+loaderSpinner).innerHTML = '<div class="spinner-border spinner-border-md text-primary" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-                $.ajax({
-                    type: 'POST',
-                    url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                    data: {action: "staff-bulk-action", csrf_token: csrf_token_default, actionID: actionID, selected_ids: JSON.stringify(selectedRows)},
-                    dataType: 'json',
-                    success: function (response) {
-                        closeAllBootstrapModals();
-                
-                        document.querySelector("#my-action-confirmation-btn").value = '';
-
-                        document.getElementById("model-bulkActionID").selectedIndex = 0;
-
-                        document.querySelector('.'+loaderSpinner).innerHTML = '';
-
-                        document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                            input.value = response.csrf_token;
-                        });
-                        document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                            input.value = response.csrf_token;
-                        });
-
-                        if (response.status === 'true') {
-                            document.querySelectorAll('.select-all').forEach(cb => {
-                                cb.checked = false;
-                            });
-
-                            document.querySelector('.bulk-action').classList.add('d-none');
-
-                            createToast({
-                                title: response.title,
-                                description: response.message,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-
-                            load_data_list(1);
-                        } else {
-                            createToast({
-                                title: response.title,
-                                description: response.message,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-                        }
-                    },
-                    error: function (xhr, status, error) {
-                        createToast({
-                            title: 'Something Wrong!',
-                            description: 'For further assistance, please contact our support team.',
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                });
-            }else{
-                show_action_confirmation_tab('model-bulkAction-btn', 'Confirm Action', 'Confirm', 'btn-danger');
-            }
-        }
-    });
-    
-    function initCheckboxTable() {
-        const selectAll = document.querySelector('.select-all');
-        const rowCheckboxes = document.querySelectorAll('.rowCheckbox');
-        const bulkActionBTN = document.querySelector('.bulk-action');
-
-        function updateSelection() {
-            const selected = document.querySelectorAll('.rowCheckbox:checked');
-            document.getElementById("bulkActionBTN-count").innerHTML = `(${selected.length})`;
-            if (selected.length > 0) {
-                bulkActionBTN.classList.remove('d-none');
-            } else {
-                bulkActionBTN.classList.add('d-none');
-            }
-        }
-
-        selectAll.addEventListener('change', () => {
-            rowCheckboxes.forEach(cb => cb.checked = selectAll.checked);
-            updateSelection();
-        });
-
-        rowCheckboxes.forEach(cb => {
-            cb.addEventListener('change', () => {
-                selectAll.checked = rowCheckboxes.length === document.querySelectorAll('.rowCheckbox:checked').length;
-                updateSelection();
-            });
-        });
+    function esc(v) { return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function initials(name) { return (String(name || '?').trim().slice(0, 2) || '?').toUpperCase(); }
+    function syncCsrf(tok) {
+        if (!tok) return;
+        document.querySelectorAll('input[name="csrf_token"], input[name="csrf_token_default"]').forEach(function (i) { i.value = tok; });
+    }
+    function notice(ok, title, desc) {
+        if (typeof createToast !== 'function') return;
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + (ok ? '#2563eb' : '#dc2626') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/>' + (ok ? '<path d="M9 12l2 2l4 -4"/>' : '<path d="M12 9v4"/><path d="M12 16v.01"/>') + '</svg>';
+        createToast({ title: title || (ok ? 'Success' : 'Something Wrong!'), description: desc || 'For further assistance, please contact our support team.', svg: svg, timeout: 5500, top: 70 });
     }
 
-    function deleteItem(ItemID){
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-
-        var btnClass = 'btnDeleteItem-'+ItemID;
-
-        if(my_action_confirmation_btn !== ""){
-            var btn = document.querySelector('#model-my-action-confirmation-btn').innerHTML;
-
-            document.querySelector('#model-my-action-confirmation-btn').innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-            $.ajax({
-                type: 'POST',
-                url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                data: {action: "staff-delete", csrf_token: csrf_token_default, ItemID: ItemID},
-                dataType: 'json',
-                success: function (response) {
-                    closeAllBootstrapModals();
-            
-                    document.querySelector("#my-action-confirmation-btn").value = '';
-
-                    document.querySelector('#model-my-action-confirmation-btn').innerHTML = btn;
-
-                    document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-                    document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-
-                    if (response.status === 'true') {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-
-                        load_data_list(1);
-                    } else {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                },
-                error: function (xhr, status, error) {
-                    createToast({
-                        title: 'Something Wrong!',
-                        description: 'For further assistance, please contact our support team.',
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
-                }
-            });
-        }else{
-            show_action_confirmation_tab(btnClass, 'Delete Staff', 'Delete', 'btn-danger');
+    function updateFilterBadge() {
+        var count = 0;
+        if ($('#filter-status').val()) count++;
+        if ($('#filter-created-from').val()) count++;
+        if ($('#filter-created-until').val()) count++;
+        var badge = document.getElementById('sm-filter-count');
+        if (badge) {
+            badge.textContent = String(count);
+            badge.classList.toggle('has-active', count > 0);
         }
     }
 
-    function load_data_list(page = 1){
-        currentPage = page;
+    function updateSelection() {
+        var selected = document.querySelectorAll('#sm-workspace .rowCheckbox:checked');
+        var allBoxes = document.querySelectorAll('#sm-workspace .rowCheckbox');
+        var selectAll = document.querySelector('#sm-workspace .select-all');
+        if (selectAll) selectAll.checked = allBoxes.length > 0 && selected.length === allBoxes.length;
+        var cnt = document.getElementById('bulkActionBTN-count');
+        if (cnt) cnt.textContent = '(' + selected.length + ')';
+        var bulkBtn = document.getElementById('sm-bulk-open');
+        if (bulkBtn) bulkBtn.classList.toggle('d-none', selected.length === 0);
+    }
 
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
-        var search_input = $('.search_input').val();
-        var show_limit = $('.show_limit').val();
-
-        var filter_status = $('#filter-status').val();
-        var filter_start = $('#filter-created-from').val();
-        var filter_end = $('#filter-created-until').val();
-
-        let html = '';
-
-        $(".table-data-list").html('<tr><td colspan="5" class="text-center text-muted"><div class="spinner-border text-primary" style="margin: 50px;">  <span class="visually-hidden">Loading...</span></div></td></tr>');
+    function load_data_list(page) {
+        updateFilterBadge();
+        var tbody = $('#sm-workspace .table-data-list');
+        tbody.html('<tr><td colspan="7" class="text-center text-muted"><div class="spinner-border text-primary" style="margin:48px;"><span class="visually-hidden">Loading...</span></div></td></tr>');
 
         $.ajax({
-            type: 'POST',
-            url: '<?php echo $site_url.$path_admin ?>/dashboard',
-            data: {action: "staff-management-list", csrf_token: csrf_token_default, search_input: search_input, show_limit: show_limit, page: page, filter_status: filter_status, filter_start: filter_start, filter_end: filter_end},
-            dataType: 'json',
-            success: function (res) {
-                let html = '';
-
-                document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                    input.value = res.csrf_token;
-                });
-                document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                    input.value = res.csrf_token;
-                });
-
-                if (res.status === 'true') {
-                    res.response.forEach(item => {
-                        let badge = 'secondary';
-
-                        let allowEdit = <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'edit', $global_user_response['response'][0]['role']) ? 'true' : 'false' ?>;
-                        let allowDelete = <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'delete', $global_user_response['response'][0]['role']) ? 'true' : 'false' ?>;
-                        let allowPermission = <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'view_permission_list', $global_user_response['response'][0]['role']) ? 'true' : 'false' ?>;
-                        
-                        let redirectEdit = '';
-                        let redirectDelete = '';
-                        let redirectPermission = '';
-                        
-                        if (allowEdit) {
-                            redirectEdit = `style="cursor:pointer;" onclick="load_content('Edit Staff','<?php echo $site_url.$path_admin ?>/staff-management/edit?staff=${item.id}','nav-item-staff-management')"`;
-                        }
-
-                        if (allowPermission) {
-                            redirectPermission = `style="cursor:pointer;" onclick="load_content('Permissions List','<?php echo $site_url.$path_admin ?>/staff-management/permissions-list?staff=${item.id}','nav-item-staff-management')"`;
-                        }
-
-                        if (allowDelete) {
-                            redirectDelete = `onclick="deleteItem('${item.id}')"`;
-                        }
-
-                        if (item.status === 'active') badge = 'primary';
-                        if (item.status === 'suspend') badge = 'danger';
-
-                        html += `
-                            <tr data-id="${item.id}">
-                                <td><input class="form-check-input m-0 align-middle table-selectable-check rowCheckbox" type="checkbox" aria-label="Select invoice"></td>
-                                <td ${redirectEdit}>
-                                    <div class="d-flex py-1 align-items-center">
-                                        <div class="flex-fill">
-                                            <div class="font-weight-medium">${item.name}</div>
-                                            <div class="text-secondary">${item.email}</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td ${redirectEdit}>${item.username}</td>
-                                <td ${redirectEdit}>${item.role.charAt(0).toUpperCase() + item.role.slice(1)}</td>
-                                <td ${redirectEdit}>${item.created_date}</td>
-                                <td ${redirectEdit}><span class="badge bg-${badge} me-1"></span> ${item.status.charAt(0).toUpperCase() + item.status.slice(1)}</td>
-                                <td class="text-end">
-                                    <span class="dropdown" style="position: unset;">
-                                        <button class="btn dropdown-toggle align-text-top" data-bs-boundary="viewport" data-bs-toggle="dropdown" aria-expanded="false">Actions</button>
-                                        <div class="dropdown-menu dropdown-menu-end" style="">
-                                            <a class="dropdown-item ${allowEdit ? '' : 'd-none'}" href="javascript:void(0)" ${redirectEdit}> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-edit"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1" /><path d="M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415" /><path d="M16 5l3 3" /></svg> Edit </a>
-                                            <a class="dropdown-item btnDeleteItem-${item.id} ${allowDelete ? '' : 'd-none'}" href="javascript:void(0)" ${redirectDelete}> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-trash"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0" /><path d="M10 11l0 6" /><path d="M14 11l0 6" /><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" /><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" /></svg> Delete </a>
-                                            <a class="dropdown-item btnDeleteItem-${item.id} ${allowPermission ? '' : 'd-none'}" href="javascript:void(0)" ${redirectPermission}> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-prison"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 4v16" /><path d="M14 4v16" /><path d="M6 4v5" /><path d="M6 15v5" /><path d="M10 4v5" /><path d="M11 9h-6v6h6l0 -6" /><path d="M10 15v5" /><path d="M8 12h-.01" /></svg> Permissions </a>
-                                        </div>
-                                    </span>
-                                </td>
-                            </tr>
-                        `;
-                    });
-
-                    $(".table-data-list").html(html);
-
-                    initCheckboxTable();
-
-                    document.querySelector(".table-data-list-entries").innerHTML = res.datatableInfo;
-
-                    $(".table-data-list-pagination").html(res.pagination);
-                } else {
-                    html = `<td colspan="7" class="text-center text-muted"> <div style="margin: 50px;"> <center> <svg xmlns="http://www.w3.org/2000/svg" style=" width: 40px; height: 40px; " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-mood-cry"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 10l.01 0" /><path d="M15 10l.01 0" /><path d="M9.5 15.25a3.5 3.5 0 0 1 5 0" /><path d="M17.566 17.606a2 2 0 1 0 2.897 .03l-1.463 -1.636l-1.434 1.606z" /><path d="M20.865 13.517a8.937 8.937 0 0 0 .135 -1.517a9 9 0 1 0 -9 9c.69 0 1.36 -.076 2 -.222" /></svg> <p style=" font-weight: 600; font-size: 16px; margin-top: 7px; margin-bottom: 3px; ">`+res.title+`</p> <p style=" margin: 0; ">`+res.message+`</p> </center> </div> </td>`;
-                    $(".table-data-list").html(html);
-                    document.querySelector(".table-data-list-entries").innerHTML = 'Showing <strong>0 to 0</strong> of <strong>0 entries</strong>';
-
-                    $(".table-data-list-pagination").html('<ul class="pagination m-0 ms-auto"><li class="page-item disabled"> <button class="page-link"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1"> <path d="M15 6l-6 6l6 6"></path> </svg> </button> </li><li class="page-item active"> <button class="page-link disabled" data-page="1">1</button> </li><li class="page-item disabled"> <button class="page-link" data-page="2"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-1"> <path d="M9 6l6 6l-6 6"></path> </svg> </button> </li> </ul>');
-                }
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: {
+                action: 'staff-management-list',
+                csrf_token: $('input[name="csrf_token_default"]').val() || '',
+                search_input: $('#sm-workspace .search_input').val() || '',
+                show_limit: $('#sm-workspace .show_limit').val(),
+                page: page || 1,
+                filter_status: $('#filter-status').val() || '',
+                filter_start: $('#filter-created-from').val() || '',
+                filter_end: $('#filter-created-until').val() || ''
             },
-            error: function (xhr, status, error) {
-                createToast({
-                    title: 'Something Wrong!',
-                    description: 'For further assistance, please contact our support team.',
-                    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                    timeout: 6000,
-                    top: 70
-                });
+            success: function (res) {
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true' && Array.isArray(res.response) && res.response.length) {
+                    var html = res.response.map(function (item) {
+                        var st = String(item.status || '').toLowerCase();
+                        var stCls = st === 'active' ? 'active' : (st === 'suspend' ? 'suspend' : 'other');
+                        var stLbl = st ? st.charAt(0).toUpperCase() + st.slice(1) : 'Unknown';
+                        var editUrl = BASE_URL + '/edit?staff=' + encodeURIComponent(item.id);
+                        var permUrl = BASE_URL + '/permissions-list?staff=' + encodeURIComponent(item.id);
+                        var rowClick = allowEdit ? ' style="cursor:pointer;" onclick="load_content(\'Edit Staff\',\'' + esc(editUrl) + '\',\'nav-item-staff-management\')"' : '';
+
+                        var acts = '';
+                        if (allowPermission) {
+                            acts += '<button type="button" class="sms-link" onclick="load_content(\'Permissions List\',\'' + esc(permUrl) + '\',\'nav-item-staff-management\')">' +
+                                '<svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M9.661 2.237a.531.531 0 0 1 .678 0 11.947 11.947 0 0 0 7.078 2.749.5.5 0 0 1 .479.425c.069.52.104 1.05.104 1.59 0 5.162-3.26 9.563-7.834 11.256a.48.48 0 0 1-.332 0C5.26 16.564 2 12.163 2 7c0-.538.035-1.069.104-1.589a.5.5 0 0 1 .48-.425 11.947 11.947 0 0 0 7.077-2.75Zm4.196 5.954a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>Permissions</button>';
+                        }
+                        if (allowEdit) {
+                            acts += '<button type="button" class="sms-link" onclick="load_content(\'Edit Staff\',\'' + esc(editUrl) + '\',\'nav-item-staff-management\')">' +
+                                '<svg viewBox="0 0 20 20"><path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z"/><path d="M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0 0 10 3H4.75A2.75 2.75 0 0 0 2 5.75v9.5A2.75 2.75 0 0 0 4.75 18h9.5A2.75 2.75 0 0 0 17 15.25V10a.75.75 0 0 0-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5Z"/></svg>Edit</button>';
+                        }
+                        if (allowDelete) {
+                            acts += '<button type="button" class="sms-link danger sm-del-trigger" data-id="' + esc(item.id) + '" data-name="' + esc(item.name) + '">' +
+                                '<svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clip-rule="evenodd"/></svg>Delete</button>';
+                        }
+
+                        return '<tr data-id="' + esc(item.id) + '">' +
+                            '<td class="sms-check"><input class="form-check-input m-0 align-middle rowCheckbox" type="checkbox" aria-label="Select staff"></td>' +
+                            '<td data-column="staff"' + rowClick + '><div class="sm-staff-cell"><span class="sm-avatar">' + esc(initials(item.name)) + '</span><div><div class="sm-name">' + esc(item.name) + '</div><div class="sm-email">' + esc(item.email) + '</div></div></div></td>' +
+                            '<td data-column="username"' + rowClick + '><span class="sm-code">' + esc(item.username) + '</span></td>' +
+                            '<td data-column="role"' + rowClick + '><span class="sm-role-pill">' + esc(item.role) + '</span></td>' +
+                            '<td data-column="created"' + rowClick + ' class="sm-date">' + esc(item.created_date) + '</td>' +
+                            '<td data-column="status"' + rowClick + '><span class="sm-status ' + stCls + '">' + esc(stLbl) + '</span></td>' +
+                            '<td class="sms-action-cell"><div class="sms-inline-actions">' + acts + '</div></td>' +
+                        '</tr>';
+                    }).join('');
+                    tbody.html(html);
+                    $('#sm-summary').html(res.datatableInfo || '');
+                    $('#sm-pagination').html(res.pagination || '');
+                } else {
+                    tbody.html('<tr><td colspan="7"><div class="sms-empty">' +
+                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px;color:#a1a1aa;margin-bottom:8px;"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>' +
+                        '<strong>' + esc((res && res.title) || 'No staff found') + '</strong><p class="m-0">' + esc((res && res.message) || 'Try another search query or create a new staff member.') + '</p></div></td></tr>');
+                    $('#sm-summary').html('Showing <strong>0 to 0</strong> of <strong>0 entries</strong>');
+                    $('#sm-pagination').html('');
+                }
+                updateSelection();
+            },
+            error: function () {
+                tbody.html('<tr><td colspan="7"><div class="sms-empty"><strong>Unable to load staff</strong><p class="m-0">Please try again.</p></div></td></tr>');
+                notice(false);
             }
         });
     }
 
-    $(document).on('click', '.table-data-list-pagination button', function () {
-        let page = $(this).data('page');
-        load_data_list(page);
-    });
-
-    load_data_list(1);
-
-    function filter_hide_show_reset(className) {
-        const container = document.querySelector('.' + className);
-        if (!container) return;
-
-        // Reset inputs
-        container.querySelectorAll('input').forEach(input => {
-            input.value = '';
+    // Columns Menu
+    var colBtn = document.getElementById('sm-columns-btn');
+    var colMenu = document.getElementById('sm-columns-menu');
+    var workspace = document.getElementById('sm-workspace');
+    if (colBtn && colMenu) {
+        colBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var isHidden = colMenu.hidden;
+            colMenu.hidden = !isHidden;
+            colBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+            if (isHidden) {
+                var r = colBtn.getBoundingClientRect();
+                colMenu.style.position = 'fixed';
+                colMenu.style.top = (r.bottom + 6) + 'px';
+                colMenu.style.right = (window.innerWidth - r.right) + 'px';
+            }
         });
-
-        // Reset selects
-        container.querySelectorAll('select').forEach(select => {
-            select.selectedIndex = 0;
+        jQuery(document).off('click.ppColMenu').on('click.ppColMenu', function (e) {
+            if (!colMenu.hidden && !colMenu.contains(e.target) && e.target !== colBtn) {
+                colMenu.hidden = true;
+                colBtn.setAttribute('aria-expanded', 'false');
+            }
         });
-
-        load_data_list(1);
+        colMenu.querySelectorAll('[data-col-toggle]').forEach(function (cb) {
+            cb.addEventListener('change', function () {
+                workspace.classList.toggle('sm-hide-' + this.dataset.colToggle, !this.checked);
+            });
+        });
+        document.getElementById('sm-columns-reset').addEventListener('click', function () {
+            colMenu.querySelectorAll('[data-col-toggle]').forEach(function (cb) {
+                cb.checked = true;
+                workspace.classList.remove('sm-hide-' + cb.dataset.colToggle);
+            });
+        });
     }
 
-    document.querySelectorAll('.filter-tab-data input, .filter-tab-data select, .search_input, .show_limit').forEach(el => {
-        el.addEventListener('change', function () {
-            load_data_list(1);
+    // Status Tabs synced with Offcanvas Status Select
+    function syncStatusTabs(val) {
+        document.querySelectorAll('#sm-workspace #statusTabs button').forEach(function (b) {
+            b.setAttribute('aria-pressed', (b.getAttribute('data-status') || '') === (val || '') ? 'true' : 'false');
+        });
+    }
+    $('#sm-workspace #statusTabs').on('click', 'button', function () {
+        var val = this.getAttribute('data-status') || '';
+        $('#filter-status').val(val);
+        syncStatusTabs(val);
+        load_data_list(1);
+    });
+
+    // Search, Per Page, Offcanvas Filters
+    $('#sm-workspace .search_input').on('input', function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () { load_data_list(1); }, 250);
+    });
+    $('#sm-workspace .show_limit').on('change', function () { load_data_list(1); });
+    $('#sm-apply-filters').on('click', function () {
+        syncStatusTabs($('#filter-status').val() || '');
+        load_data_list(1);
+    });
+    $('#sm-reset-filters').on('click', function () {
+        $('#filter-status').val('');
+        $('#filter-created-from').val('');
+        $('#filter-created-until').val('');
+        syncStatusTabs('');
+        load_data_list(1);
+    });
+
+    // Checkboxes & Pagination
+    $('#sm-workspace').on('change', '.select-all', function () {
+        var checked = this.checked;
+        document.querySelectorAll('#sm-workspace .rowCheckbox').forEach(function (cb) { cb.checked = checked; });
+        updateSelection();
+    });
+    $('#sm-workspace').on('change', '.rowCheckbox', updateSelection);
+    $('#sm-workspace').on('click', '#sm-pagination button', function () {
+        var p = $(this).data('page');
+        if (p) load_data_list(p);
+    });
+
+    // Delete Confirm Dialog
+    var delDlg = document.getElementById('sm-confirm');
+    var delConfirm = document.getElementById('sm-del-confirm');
+    var delCancel = document.getElementById('sm-del-cancel');
+    $('#sm-workspace').on('click', '.sm-del-trigger', function () {
+        pendingDeleteId = $(this).data('id') || '';
+        var nm = $(this).data('name') || 'this staff account';
+        document.getElementById('sm-confirm-description').innerHTML = 'Permanently delete <strong>' + esc(nm) + '</strong>? This action cannot be undone.';
+        delDlg.showModal();
+    });
+    delCancel.addEventListener('click', function () { if (delDlg.open) delDlg.close(); });
+    delDlg.addEventListener('click', function (e) { if (e.target === delDlg && !delConfirm.disabled) delDlg.close(); });
+    delConfirm.addEventListener('click', function () {
+        if (!pendingDeleteId) return;
+        var orig = delConfirm.textContent;
+        delConfirm.disabled = delCancel.disabled = true;
+        delConfirm.textContent = 'Deleting...';
+        $.ajax({
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: { action: 'staff-delete', csrf_token: $('input[name="csrf_token_default"]').val() || '', ItemID: pendingDeleteId },
+            success: function (res) {
+                delConfirm.disabled = delCancel.disabled = false;
+                delConfirm.textContent = orig;
+                syncCsrf(res && res.csrf_token);
+                if (delDlg.open) delDlg.close();
+                if (res && res.status === 'true') { notice(true, res.title, res.message); load_data_list(1); }
+                else notice(false, res && res.title, res && res.message);
+            },
+            error: function () {
+                delConfirm.disabled = delCancel.disabled = false;
+                delConfirm.textContent = orig;
+                if (delDlg.open) delDlg.close();
+                notice(false);
+            }
         });
     });
+
+    // Bulk Dialog
+    var bulkDlg = document.getElementById('sm-bulk-dialog');
+    var bulkConfirm = document.getElementById('sm-bulk-confirm');
+    var bulkCancel = document.getElementById('sm-bulk-cancel');
+    var bulkOpen = document.getElementById('sm-bulk-open');
+    if (bulkOpen && bulkDlg) {
+        bulkOpen.addEventListener('click', function () {
+            document.getElementById('model-bulkActionID').selectedIndex = 0;
+            bulkDlg.showModal();
+        });
+        bulkCancel.addEventListener('click', function () { if (bulkDlg.open) bulkDlg.close(); });
+        bulkDlg.addEventListener('click', function (e) { if (e.target === bulkDlg && !bulkConfirm.disabled) bulkDlg.close(); });
+        bulkConfirm.addEventListener('click', function () {
+            var actionID = document.getElementById('model-bulkActionID').value;
+            if (!actionID) { notice(false, 'Action Required', 'Please select an action to proceed.'); return; }
+            var selectedRows = Array.from(document.querySelectorAll('#sm-workspace .rowCheckbox:checked')).map(function (cb) { return cb.closest('tr').dataset.id; });
+            if (!selectedRows.length) return;
+            var orig = bulkConfirm.textContent;
+            bulkConfirm.disabled = bulkCancel.disabled = true;
+            bulkConfirm.textContent = 'Applying...';
+            $.ajax({
+                type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+                data: { action: 'staff-bulk-action', csrf_token: $('input[name="csrf_token_default"]').val() || '', actionID: actionID, selected_ids: JSON.stringify(selectedRows) },
+                success: function (res) {
+                    bulkConfirm.disabled = bulkCancel.disabled = false;
+                    bulkConfirm.textContent = orig;
+                    syncCsrf(res && res.csrf_token);
+                    if (bulkDlg.open) bulkDlg.close();
+                    if (res && res.status === 'true') { notice(true, res.title, res.message); load_data_list(1); }
+                    else notice(false, res && res.title, res && res.message);
+                },
+                error: function () {
+                    bulkConfirm.disabled = bulkCancel.disabled = false;
+                    bulkConfirm.textContent = orig;
+                    if (bulkDlg.open) bulkDlg.close();
+                    notice(false);
+                }
+            });
+        });
+    }
+
+    window.load_data_list = load_data_list;
+    load_data_list(1);
+})(jQuery);
 </script>

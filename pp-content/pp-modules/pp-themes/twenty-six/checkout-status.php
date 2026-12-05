@@ -23,8 +23,6 @@
 
     $status = strtolower($data['transaction']['status'] ?? 'pending');
 
-    // If the transaction is canceled, always show the clean cancel UI from checkout.php
-    // This handles the case where the user refreshes the cancel page.
     if ($status === 'canceled' || $status === 'rejected') {
         if (!isset($_GET['cancel'])) {
             $_GET['cancel'] = '1';
@@ -33,26 +31,18 @@
         exit();
     }
 
-    // SIMPLE: Only use return_url (merchant's site) for redirect after completion
-    // For canceled: already handled by checkout.php — if user lands here somehow, just show status
     $return_url = $data['transaction']['return_url'] ?? '';
     $redirect_url = (!empty($return_url) && $return_url !== '--') ? $return_url : '';
 
-
-    // Parse support settings from brand data
     $support = [];
     if (isset($data['brand']['support'])) {
         $support = is_string($data['brand']['support']) ? json_decode($data['brand']['support'], true) : $data['brand']['support'];
     }
 
-    // AJAX status check is handled by the payment route in index.php
-
-    // Completed: do NOT auto-redirect, serve the page normally and JS will handle UI update
-
     $gateway_color = '#e2136e'; 
     $gateway_logo = '';
     $gateway_slug = '';
-    
+
     global $db_prefix;
 
     if(in_array($status, ['completed', 'pending', 'canceled', 'rejected'])){
@@ -72,26 +62,27 @@
                 $gateway_color = $response_gateway_temp['response'][0]['primary_color'] ?? '#e2136e';
                 $gateway_logo = $response_gateway_temp['response'][0]['logo'] ?? '';
                 $gateway_slug = $response_gateway_temp['response'][0]['slug'] ?? '';
-                if ($gateway_slug == 'bkash-personal') {
+                if (strpos(strtolower($gateway_slug), 'bkash') !== false) {
                     $gateway_logo = pp_site_address() . 'assets/images/bkash.png';
                 }
             }
         }
     }
 
-    $cartBg = '#fff3e0';
+    $cartBg = 'var(--pp-dark-amber-bg, #fff3e0)';
     $cartColor = $gateway_color;
-    if ($gateway_slug == 'bkash-personal') {
-        $gateway_color = '#e2136e';
-        $cartBg = '#fce4ec';
-        $cartColor = '#e2136e';
-    } elseif ($gateway_slug == 'rocket-personal') {
+    $gwSlugLower = strtolower($gateway_slug);
+    if (strpos($gwSlugLower, 'bkash') !== false) {
+        $gateway_color = '#E1146D';
+        $cartBg = 'var(--pp-dark-red-bg, #fce4ec)';
+        $cartColor = '#E1146D';
+    } elseif (strpos($gwSlugLower, 'rocket') !== false) {
         $gateway_color = '#7b2382';
-        $cartBg = '#f4e7f7';
+        $cartBg = 'var(--pp-dark-purple-bg, #f4e7f7)';
         $cartColor = '#7b2382';
-    } elseif ($gateway_slug == 'nagad-personal') {
+    } elseif (strpos($gwSlugLower, 'nagad') !== false) {
         $gateway_color = '#f76b2a';
-        $cartBg = '#fff1e6';
+        $cartBg = 'var(--pp-dark-amber-bg, #fff1e6)';
         $cartColor = '#f76b2a';
     }
 
@@ -111,438 +102,651 @@
     $invoice = $data['transaction']['ref'];
 
     $cartIconSVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h2l2.1 9.2a2 2 0 0 0 1.9 1.4h9.2a2 2 0 0 0 1.9-1.4L22 6H7"></path><path d="M9 20a1 1 0 1 0 0 -2 1 1 0 0 0 0 2z"></path><path d="M20 20a1 1 0 1 0 0 -2 1 1 0 0 0 0 2z"></path></svg>';
+    $L = $data['lang'] ?? [];
+    $pageLang = $data['brand']['locale']['language'] ?? ($_SESSION['ui_language'] ?? 'en');
+    $pageDir  = pp_lang_dir($pageLang);
 ?>
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= htmlspecialchars($pageLang, ENT_QUOTES, 'UTF-8') ?>" dir="<?= $pageDir ?>">
 <head>
+    <?php pp_browser_error_script('checkout-status'); ?>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title>Status - <?php echo $data['brand']['name'];?></title>
+    <title><?= htmlspecialchars($L['status_label'] ?? 'Status', ENT_QUOTES, 'UTF-8') ?> - <?php echo $data['brand']['name'];?></title>
     <link rel="shortcut icon" href="<?php echo $data['brand']['favicon'] ?? ''; ?>">
     <?php echo pp_assets('head'); ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anek+Bangla:wght@400;500;600;700&display=swap" rel="stylesheet">    
     <style>
+        *, *::before, *::after { box-sizing: border-box; }
         body {
-            font-family: 'Inter', sans-serif;
-            background-color: #f4f7fe;
+            font-family: 'Inter', 'Anek Bangla', sans-serif;
+            background-color: var(--pp-dark-soft, #f1f5f9);
             margin: 0;
-            padding: 20px 12px 32px;
+            padding: 20px 14px;
             min-height: 100vh;
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
             overflow-x: hidden;
             overflow-y: auto;
+            -webkit-font-smoothing: antialiased;
         }
 
-        .completed-wrapper {
+        .pp-status-shell {
             width: 100%;
             max-width: 420px;
-            margin: 0 auto;
-            background: #fff;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
-            min-height: auto;
-            border-radius: 16px;
+            margin: auto;
+        }
+
+        .pp-receipt-card {
+            background: var(--pp-dark-surface, #ffffff);
+            border-radius: 20px;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
+            border: 1px solid var(--pp-dark-line, rgba(15, 23, 42, 0.06));
             overflow: hidden;
+            position: relative;
+        }
+
+        /* Compact Top Bar */
+        .pp-rc-topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 14px 18px;
+            background: var(--pp-dark-surface, #ffffff);
+            border-bottom: 1px solid var(--pp-dark-line, #f1f5f9);
+        }
+        .pp-rc-merchant {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            flex: 1;
+        }
+        .pp-rc-merchant-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 12px;
+            background: <?= $cartBg ?>;
+            color: <?= $cartColor ?>;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .pp-rc-merchant-icon svg { width: 20px; height: 20px; }
+        .pp-rc-merchant-meta { min-width: 0; flex: 1; }
+        .pp-rc-shop-name {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--pp-dark-ink, #0f172a);
+            line-height: 1.25;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-family: 'Anek Bangla', 'Inter', sans-serif;
+        }
+        .pp-rc-inv-row {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 4px;
+            margin-top: 2px;
+            font-size: 11px;
+            color: var(--pp-dark-muted, #64748b);
+            line-height: 1.35;
+        }
+        .pp-rc-inv-code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            word-break: break-all;
+            white-space: normal;
+        }
+        .pp-rc-copy-mini {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: <?= $gateway_color ?>;
+            cursor: pointer;
+            padding: 2px;
+            border-radius: 4px;
+            flex-shrink: 0;
+            transition: opacity 0.15s;
+        }
+        .pp-rc-copy-mini:hover { opacity: 0.75; }
+
+        .pp-rc-top-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .pp-rc-icon-btn {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            border: 1px solid var(--pp-dark-line, #e2e8f0);
+            background: var(--pp-dark-soft, #f8fafc);
+            color: var(--pp-dark-muted, #475569);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.15s, transform 0.12s;
+            padding: 0;
+        }
+        .pp-rc-icon-btn:active { transform: scale(0.94); }
+        .pp-rc-icon-btn.wa { color: #16a34a; border-color: var(--pp-dark-green-line, #bbf7d0); background: var(--pp-dark-green-bg, #f0fdf4); }
+        .pp-rc-icon-btn.help { color: #2563eb; border-color: var(--pp-dark-blue-line, #bfdbfe); background: var(--pp-dark-blue-bg, #eff6ff); }
+
+        /* Hero Section */
+        .pp-rc-hero {
+            padding: 24px 20px 18px;
+            text-align: center;
+        }
+        .pp-rc-badge-icon {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 12px;
+            animation: ppPopIn 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes ppPopIn {
+            0% { transform: scale(0.75); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .pp-rc-title {
+            font-size: 20px;
+            font-weight: 800;
+            margin: 0 0 6px;
+            letter-spacing: -0.02em;
+        }
+        .pp-rc-desc {
+            font-size: 13px;
+            color: var(--pp-dark-muted, #64748b);
+            line-height: 1.45;
+            margin: 0 auto 14px;
+            max-width: 300px;
+        }
+        .pp-rc-amount-pill {
+            display: inline-flex;
+            align-items: baseline;
+            justify-content: center;
+            gap: 6px;
+            padding: 8px 18px;
+            border-radius: 999px;
+            background: var(--pp-dark-soft, #f8fafc);
+            border: 1px solid var(--pp-dark-line, #e2e8f0);
+        }
+        .pp-rc-amount-val {
+            font-size: 26px;
+            font-weight: 700;
+            color: var(--pp-dark-ink, #0f172a);
+            letter-spacing: -0.02em;
+            line-height: 1.1;
+            font-variant-numeric: tabular-nums;
+        }
+        .pp-rc-taka {
+            font-family: 'Anek Bangla', sans-serif;
+            font-weight: 500;
+            font-size: 0.92em;
+            margin-right: 2px;
+            letter-spacing: 0;
+        }
+        .pp-rc-amount-cur {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--pp-dark-muted, #64748b);
+            text-transform: uppercase;
+        }
+
+        /* Ticket Perforated Divider */
+        .pp-rc-divider {
+            position: relative;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            margin: 2px 0;
+        }
+        .pp-rc-divider::before {
+            content: '';
+            position: absolute;
+            left: -10px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--pp-dark-soft, #f1f5f9);
+            border-right: 1px solid var(--pp-dark-line, rgba(15, 23, 42, 0.06));
+        }
+        .pp-rc-divider::after {
+            content: '';
+            position: absolute;
+            right: -10px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--pp-dark-soft, #f1f5f9);
+            border-left: 1px solid var(--pp-dark-line, rgba(15, 23, 42, 0.06));
+        }
+        .pp-rc-divider-line {
+            width: 100%;
+            margin: 0 18px;
+            border-top: 1.5px dashed var(--pp-dark-line, #e2e8f0);
+        }
+
+        /* Details List */
+        .pp-rc-details {
+            padding: 8px 20px 18px;
+        }
+        .pp-rc-detail-box {
+            background: var(--pp-dark-soft, #f8fafc);
+            border: 1px solid var(--pp-dark-line, #eef2f6);
+            border-radius: 14px;
+            padding: 6px 14px;
+        }
+        .pp-rc-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 9px 0;
+            border-bottom: 1px solid var(--pp-dark-line, rgba(15, 23, 42, 0.05));
+            font-size: 13px;
+        }
+        .pp-rc-row:last-child { border-bottom: none; }
+        .pp-rc-label {
+            color: var(--pp-dark-muted, #64748b);
+            font-weight: 500;
+            flex-shrink: 0;
+        }
+        .pp-rc-val {
+            color: var(--pp-dark-ink, #0f172a);
+            font-weight: 600;
+            text-align: right;
+            word-break: break-all;
+            display: inline-flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 6px;
+        }
+        .pp-rc-val.mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12.5px;
+        }
+        .pp-rc-gw-mini {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .pp-rc-gw-mini img {
+            height: 18px;
+            max-width: 72px;
+            object-fit: contain;
+            border-radius: 3px;
+        }
+        .pp-rc-status-pill {
+            font-size: 12px;
+            font-weight: 700;
+            padding: 3px 10px;
+            border-radius: 999px;
+            line-height: 1.2;
+        }
+
+        /* Action Buttons */
+        .pp-rc-actions {
+            padding: 0 20px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .pp-rc-btn {
+            width: 100%;
+            min-height: 46px;
+            padding: 12px 16px;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 700;
+            text-decoration: none !important;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+            transition: transform 0.12s, opacity 0.15s, box-shadow 0.15s;
+            border: none;
+        }
+        .pp-rc-btn:hover, .pp-rc-btn:focus { text-decoration: none !important; }
+        .pp-rc-btn:active { transform: scale(0.985); }
+        .pp-rc-btn-primary {
+            background: <?= $gateway_color ?>;
+            color: #ffffff;
+            box-shadow: 0 6px 16px <?= $gateway_color ?>33;
+        }
+        .pp-rc-btn-primary:hover { opacity: 0.94; color: #ffffff; }
+        .pp-rc-btn-secondary {
+            background: var(--pp-dark-surface, #ffffff);
+            color: var(--pp-dark-ink, #1e293b);
+            border: 1.5px solid var(--pp-dark-line, #e2e8f0);
+        }
+        .pp-rc-btn-secondary:hover { background: var(--pp-dark-soft, #f8fafc); color: var(--pp-dark-ink, #0f172a); }
+
+        .pp-rc-redirect-card {
+            background: var(--pp-dark-soft, #f8fafc);
+            border: 1px solid var(--pp-dark-line, #e2e8f0);
+            border-radius: 12px;
+            padding: 12px 14px;
+            text-align: left;
         }
 
         .zini-toast {
             position: fixed;
-            top: 20px;
+            top: 16px;
             left: 50%;
             transform: translateX(-50%);
-            background: #e6f6ec;
-            color: #047857;
-            padding: 12px 20px;
-            border-radius: 6px;
-            font-size: 14px;
-            font-weight: 500;
+            background: var(--pp-dark-green-bg, #e6f6ec);
+            color: var(--pp-dark-green, #047857);
+            padding: 10px 18px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
             display: flex;
             align-items: center;
             gap: 8px;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-            z-index: 1000;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+            z-index: 10000;
             white-space: nowrap;
         }
-        .zini-toast svg { width: 18px; height: 18px; color: #059669; }
+        .zini-toast svg { width: 16px; height: 16px; color: var(--pp-dark-green, #059669); }
 
-        /* Canceled Screen */
-        .canceled-card {
-            background: #fff;
-            border-radius: 12px;
-            padding: 40px 30px;
-            text-align: center;
-            width: 100%;
-            max-width: 400px;
-            box-shadow: 0 20px 40px rgba(0,0,0,0.08);
-            margin: 20px;
-        }
-        .canceled-icon-wrapper {
-            background: #fee2e2;
-            width: 80px;
-            height: 80px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto 20px;
-        }
-        .canceled-icon {
-            background: #ef4444;
-            width: 50px;
-            height: 50px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #fff;
-        }
-        .canceled-title {
-            font-size: 24px;
-            font-weight: 700;
-            color: #1f2937;
-            margin-bottom: 12px;
-        }
-        .canceled-text {
-            font-size: 14px;
-            color: #6b7280;
-            line-height: 1.5;
-            margin-bottom: 30px;
-        }
-        .canceled-redirect {
-            font-size: 13px;
-            color: #6b7280;
-            margin-bottom: 10px;
-        }
-        .progress-bar-container {
-            width: 100%;
-            height: 8px;
-            background: #e5e7eb;
-            border-radius: 4px;
-            overflow: hidden;
-        }
-        .progress-bar-fill {
-            height: 100%;
-            background: #ef4444;
-            width: 100%;
-            border-radius: 4px;
-            transition: width 1s linear;
-        }
+        @keyframes timer-spin { 100% { transform: rotate(360deg); } }
+        @keyframes timer-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 
-        /* Completed Screen */
-        .completed-wrapper {
-            width: 100%;
-            max-width: 420px;
-            margin: 0 auto;
-            background: #fff;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
-            min-height: auto;
-            display: flex;
-            flex-direction: column;
-        }
-        .completed-header {
-            background: #fff;
-            padding: 14px 20px 12px;
-            text-align: center;
-            border-bottom: 1px solid #f3f4f6;
-        }
-        .completed-header img {
-            height: 64px;
-            object-fit: contain;
-        }
-        .completed-info {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 16px 20px;
-            background: #fff;
-        }
-        .zini-shop-block { display: flex; align-items: center; gap: 12px; }
-        .zini-shop-icon { width: 44px; height: 44px; border-radius: 50%; background: <?= $cartBg ?>; color: <?= $cartColor ?>; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-        .zini-shop-name { font-size: 18px; font-weight: 500; color: #1f2937; line-height: 1.2; font-family: 'Anek Bangla', 'Inter', sans-serif; }
-        .zini-shop-inv { font-size: 10px; color: #9ca3af; opacity: 0.95; display: flex; align-items: center; gap: 4px; margin-top: 2px; }
-        .zini-inv-text { display: inline-block; vertical-align: middle; word-break: break-all; max-width: 250px; }
-        .zini-total-amount { 
-            font-size: 24px; 
-            font-weight: 500; 
-            color: #2f2f2f; 
-            font-family: 'Inter', 'Anek Bangla', sans-serif !important;
-            letter-spacing: -0.025em;
-            margin-left: 16px;
-            flex-shrink: 0;
-        }
-        .completed-body {
-            background-color: <?= $gateway_color ?>;
-            flex-grow: 1;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            padding: 40px 20px;
-            color: #fff;
-            text-align: center;
-        }
-        .completed-icon-wrapper {
-            background: #fff;
-            width: 80px;
-            height: 80px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 24px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-        }
-        .completed-icon-wrapper svg {
-            color: <?= $gateway_color ?>;
-            width: 40px;
-            height: 40px;
-        }
-        .completed-title {
-            font-size: 28px;
-            font-weight: 700;
-            margin-bottom: 12px;
-        }
-        .completed-text {
-            font-size: 16px;
-            opacity: 0.9;
-            margin-bottom: 40px;
-        }
-        .redirect-box {
-            background: rgba(0,0,0,0.1);
-            border-radius: 8px;
-            padding: 20px;
-            width: 100%;
-            margin-bottom: 30px;
-        }
-        .redirect-box .small-text {
-            font-size: 12px;
-            opacity: 0.8;
-            margin-bottom: 10px;
-        }
-        .redirect-box .countdown-number {
-            font-size: 36px;
-            font-weight: 700;
-            margin-bottom: 5px;
-        }
-        .completed-footer-text {
-            font-size: 13px;
-            opacity: 0.8;
-            margin-top: auto;
-        }
-        
         @media (max-width: 480px) {
-            body { background: <?= $status == 'completed' ? $gateway_color : '#f4f7fe' ?>; }
-            .completed-wrapper { box-shadow: none; }
+            body { padding: 12px 10px; }
+            .pp-receipt-card { border-radius: 18px; }
+            .pp-rc-topbar { padding: 12px 14px; }
+            .pp-rc-hero { padding: 20px 16px 14px; }
+            .pp-rc-amount-val { font-size: 24px; }
+            .pp-rc-details { padding: 6px 14px 14px; }
+            .pp-rc-actions { padding: 0 14px 16px; }
+            .pp-rc-inv-row { font-size: 10.5px; }
         }
     </style>
+    <link rel="stylesheet" href="<?= htmlspecialchars(pp_site_address(), ENT_QUOTES, 'UTF-8') ?>assets/css/pp-dark-mode.css?v=1">
 </head>
 <body>
 
-    <?php if (in_array($status, ['pending', 'completed', 'canceled', 'rejected'])) { ?>
-        <div class="completed-wrapper" style="background-color: #f4f7fe; min-height: 100vh;">
-            <div class="completed-header">
-                <?php if($gateway_logo) { ?>
-                    <img src="<?= $gateway_logo ?>" alt="Gateway">
-                <?php } else { ?>
-                    <img src="<?= $data['brand']['logo'] ?>" alt="Brand">
-                <?php } ?>
-            </div>
-            <div class="completed-info" style="border-bottom: 1px solid #e5e7eb; margin-bottom: 20px;">
-                <div class="zini-shop-block">
-                    <div class="zini-shop-icon">
-                        <?= $cartIconSVG ?>
-                    </div>
-                    <div>
-                        <div class="zini-shop-name"><?= $shopName ?></div>
-                        <div class="zini-shop-inv" style="display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0;">
-                            <span style="display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1;">
-                                <span style="white-space: nowrap; flex-shrink: 0;">Inv:</span>
-                                <span class="zini-inv-text"><?= $invoice ?></span>
-                            </span>
-                            <svg onclick="pp_copy('<?= $invoice ?>', 'Invoice Copied!', this)" style="cursor: pointer; flex-shrink: 0; color: <?= $gateway_color ?>; transform: translateY(-1px);" stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="11px" width="11px" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>
-                        </div>
-                    </div>
-                </div>
-                <div class="zini-total-amount" style="font-family: 'Inter', sans-serif !important; font-size: 24px !important; font-weight: 600 !important;">
-                    <?= $amountStr ?>
-                </div>
-            </div>
+    <?php if (in_array($status, ['pending', 'completed', 'canceled', 'rejected'])) {
+        $wa_num_status = '';
+        if (!empty($support['whatsapp']) && $support['whatsapp'] !== '--') {
+            $wa_num_status = preg_replace('/[^0-9]/', '', $support['whatsapp']);
+        }
+        $has_support_modal = (!empty($support['whatsapp']) && $support['whatsapp'] != '--')
+            || (!empty($support['telegram']) && $support['telegram'] != '--')
+            || (!empty($support['email']) && $support['email'] != '--')
+            || (!empty($support['phone']) && $support['phone'] != '--');
 
-            <?php
-                $wa_num_status = '';
-                if (!empty($support['whatsapp'])) {
-                    $wa_num_status = preg_replace('/[^0-9]/', '', $support['whatsapp']);
-                }
-            ?>
-            <!-- Support Icons -->
-            <div style="display: flex; justify-content: center; gap: 10px; margin: 0 0 16px 0;">
-                <?php if(!empty($support['whatsapp']) && $support['whatsapp'] != '--' || !empty($support['telegram']) && $support['telegram'] != '--' || !empty($support['email']) && $support['email'] != '--'): ?>
-                <div onclick="document.getElementById('status-support-modal').style.display='flex'" style="width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: #fff; cursor: pointer; color: #4285f4; box-shadow: 0 4px 12px rgba(0,0,0,0.06); border: 2px solid #bfdbfe;">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
-                </div>
-                <?php endif; ?>
-                <?php if($wa_num_status): ?>
-                <div onclick="window.open('https://wa.me/<?= $wa_num_status ?>', '_blank')" style="width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: #fff; cursor: pointer; color: #25d366; box-shadow: 0 4px 12px rgba(0,0,0,0.06); border: 2px solid #bbf7d0;">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9" /><path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1" /></svg>
-                </div>
-                <?php endif; ?>
-            </div>
+        $pretty_provider = ucwords(trim(str_replace(['-personal', '-merchant', '-agent', '-api-tokenized', '-api', '-'], ['', '', '', '', '', ' '], (string) $gateway_slug)));
+        if (strcasecmp($pretty_provider, 'Aamarpay') === 0) $pretty_provider = 'aamarPay';
+        elseif (strcasecmp($pretty_provider, 'Sslcommerz') === 0) $pretty_provider = 'SSLCommerz';
+        elseif (strcasecmp($pretty_provider, 'Shurjopay') === 0) $pretty_provider = 'shurjoPay';
+        elseif (strcasecmp($pretty_provider, 'Bkash') === 0) $pretty_provider = 'bKash';
+        elseif (strcasecmp($pretty_provider, 'Paystation') === 0) $pretty_provider = 'PayStation';
+        elseif (strcasecmp($pretty_provider, 'Nowpayments') === 0) $pretty_provider = 'NOWPayments';
+        elseif (strcasecmp($pretty_provider, 'Oxapay') === 0) $pretty_provider = 'OxaPay';
+        elseif (strcasecmp($pretty_provider, 'Paypal') === 0) $pretty_provider = 'PayPal';
+        elseif (strcasecmp($pretty_provider, 'Eps') === 0) $pretty_provider = 'EPS';
+        elseif (strcasecmp($pretty_provider, 'Banglaqr') === 0) $pretty_provider = 'Bangla QR';
+        elseif (strcasecmp($pretty_provider, 'Pathaopay') === 0) $pretty_provider = 'Pathao Pay';
+    ?>
+        <div class="pp-status-shell">
+            <div class="pp-receipt-card">
 
-            <!-- Support Modal -->
-            <div id="status-support-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center; padding:20px;" onclick="if(event.target===this)this.style.display='none'">
-                <div style="background:#fff; border-radius:16px; padding:24px; width:100%; max-width:380px; position:relative;">
-                    <button onclick="document.getElementById('status-support-modal').style.display='none'" style="position:absolute; top:16px; right:16px; border:none; background:none; font-size:20px; cursor:pointer; color:#888;">✕</button>
-                    <h5 style="font-weight:700; margin:0 0 6px; font-size:16px;">Contact Support</h5>
-                    <p style="font-size:13px; color:#6b7280; margin-bottom:16px;">Need help with your payment? Contact <?= $shopName ?> below:</p>
-                    <?php if(!empty($support['whatsapp']) && $support['whatsapp'] != '--'): ?>
-                    <a href="https://wa.me/<?= $support['whatsapp'] ?>?text=Hello, I need help with my payment (Invoice: <?= $invoice ?>)" target="_blank" style="display:flex; align-items:center; gap:14px; background:#e8f5e9; color:#2e7d32; border-radius:8px; padding:14px; margin-bottom:10px; text-decoration:none;">
-                        <div style="background:#fff; border-radius:50%; width:36px; height:36px; display:flex; align-items:center; justify-content:center;">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9" /><path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1" /></svg>
+                <div class="pp-rc-topbar">
+                    <div class="pp-rc-merchant">
+                        <div class="pp-rc-merchant-icon">
+                            <?= $cartIconSVG ?>
                         </div>
-                        <div><p style="margin:0; font-weight:600; font-size:14px;">WhatsApp</p><span style="font-size:12px; opacity:0.8;">+<?= $support['whatsapp'] ?></span></div>
-                    </a>
-                    <?php endif; ?>
-                    <?php if(!empty($support['telegram']) && $support['telegram'] != '--' && $support['telegram'] != 'https://t.me/--'): ?>
-                    <a href="<?= $support['telegram'] ?>" target="_blank" style="display:flex; align-items:center; gap:14px; background:#e3f2fd; color:#1565c0; border-radius:8px; padding:14px; margin-bottom:10px; text-decoration:none;">
-                        <div style="background:#fff; border-radius:50%; width:36px; height:36px; display:flex; align-items:center; justify-content:center;">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4" /></svg>
+                        <div class="pp-rc-merchant-meta">
+                            <div class="pp-rc-shop-name"><?= $shopName ?></div>
+                            <div class="pp-rc-inv-row">
+                                <span>Inv:</span>
+                                <span class="pp-rc-inv-code" title="<?= htmlspecialchars($invoice, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($invoice, ENT_QUOTES, 'UTF-8') ?></span>
+                                <span class="pp-rc-copy-mini" onclick="pp_copy('<?= htmlspecialchars($invoice, ENT_QUOTES, 'UTF-8') ?>', 'Invoice Copied!', this)" title="Copy Invoice ID">
+                                    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="11" width="11" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>
+                                </span>
+                            </div>
                         </div>
-                        <div><p style="margin:0; font-weight:600; font-size:14px;">Telegram</p><span style="font-size:12px; opacity:0.8;"><?= str_replace('https://t.me/', '@', $support['telegram']) ?></span></div>
-                    </a>
-                    <?php endif; ?>
-                    <?php if(!empty($support['email']) && $support['email'] != '--'): ?>
-                    <a href="mailto:<?= $support['email'] ?>?subject=Payment Help - <?= $invoice ?>" style="display:flex; align-items:center; gap:14px; background:#fff3e0; color:#e65100; border-radius:8px; padding:14px; text-decoration:none;">
-                        <div style="background:#fff; border-radius:50%; width:36px; height:36px; display:flex; align-items:center; justify-content:center;">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" /><path d="M3 7l9 6l9 -6" /></svg>
-                        </div>
-                        <div><p style="margin:0; font-weight:600; font-size:14px;">Email</p><span style="font-size:12px; opacity:0.8;"><?= $support['email'] ?></span></div>
-                    </a>
-                    <?php endif; ?>
-                    <p style="text-align:center; font-size:11px; color:#9ca3af; margin-top:14px; margin-bottom:0;">Invoice ID: <strong><?= $invoice ?></strong></p>
+                    </div>
+                    <div class="pp-rc-top-actions">
+                        <?php if ($has_support_modal): ?>
+                        <button type="button" class="pp-rc-icon-btn help" onclick="document.getElementById('status-support-modal').style.display='flex'" title="Contact Support" aria-label="Contact Support">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
+                        </button>
+                        <?php endif; ?>
+                        <?php if ($wa_num_status): ?>
+                        <button type="button" class="pp-rc-icon-btn wa" onclick="window.open('https://wa.me/<?= $wa_num_status ?>', '_blank')" title="WhatsApp Support" aria-label="WhatsApp Support">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9" /><path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1" /></svg>
+                        </button>
+                        <?php endif; ?>
+                    </div>
                 </div>
-            </div>
 
-            <div style="background: #fff; border-radius: 12px; margin: 0 20px 20px 20px; padding: 30px 20px; text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
-                <div id="status-icon-box" style="background: <?= $status == 'completed' ? '#dcfce7' : (in_array($status, ['canceled', 'rejected']) ? '#fee2e2' : $cartBg) ?>; width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 15px;">
-                    <?php if($status == 'completed') { ?>
-                    <svg id="status-icon-svg" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>
-                    <?php } elseif(in_array($status, ['canceled', 'rejected'])) { ?>
-                    <svg id="status-icon-svg" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>
-                    <?php } else { ?>
-                    <svg id="status-icon-svg" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="<?= $cartColor ?>" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 15" /></svg>
-                    <?php } ?>
-                </div>
-                <h2 id="status-title" style="font-size: 22px; font-weight: 700; color: <?= $status == 'completed' ? '#15803d' : (in_array($status, ['canceled', 'rejected']) ? '#b91c1c' : '#1f2937') ?>; margin-bottom: 10px;"><?= $status == 'completed' ? 'Payment Completed' : (in_array($status, ['canceled', 'rejected']) ? 'Payment Canceled' : 'Payment Pending') ?></h2>
-                <p id="status-desc" style="font-size: 14px; color: #4b5563; line-height: 1.5; margin-bottom: 25px;"><?= $status == 'completed' ? 'Your payment has been successfully approved by the admin.' : (in_array($status, ['canceled', 'rejected']) ? 'Your payment request has been canceled or rejected.' : 'Your payment details have been received. Please wait while an admin verifies the payment.') ?></p>
-                
-                <div style="background: #f9fafb; border: 1px solid #f3f4f6; border-radius: 8px; padding: 15px; margin-bottom: 20px; text-align: left;">
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                        <span style="font-size: 13px; color: #6b7280; font-weight: 500;">Provider</span>
-                        <span style="font-size: 13px; color: #1f2937; font-weight: 600; text-transform: capitalize;"><?= str_replace('-personal', '', str_replace('-merchant', '', str_replace('-agent', '', $gateway_slug))) ?></span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                        <span style="font-size: 13px; color: #6b7280; font-weight: 500;">Amount</span>
-                        <span style="font-size: 13px; color: #1f2937; font-weight: 600;"><?= $amount ?> <?= $currency ?></span>
-                    </div>
-                    <?php if (!empty($trx_id) && $trx_id !== '--') { ?>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                        <span style="font-size: 13px; color: #6b7280; font-weight: 500;">Transaction ID</span>
-                        <span style="font-size: 13px; color: #1f2937; font-weight: 600; word-break: break-all; text-align: right; margin-left: 10px;"><?= htmlspecialchars($trx_id) ?></span>
-                    </div>
-                    <?php } ?>
-                    <?php if (!empty($source_info_data)) { 
-                        foreach ($source_info_data as $info) { 
-                            if ($info['label'] === 'Binance Order ID' || strtolower($info['label']) === 'payment id') continue; // Already shown as Transaction ID if matched, or hidden per user request
-                    ?>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                        <span style="font-size: 13px; color: #6b7280; font-weight: 500;"><?= htmlspecialchars($info['label']) ?></span>
-                        <span style="font-size: 13px; color: #1f2937; font-weight: 600;"><?= htmlspecialchars($info['value']) ?></span>
-                    </div>
-                    <?php } } ?>
-                    <div style="display: flex; justify-content: space-between;">
-                        <span style="font-size: 13px; color: #6b7280; font-weight: 500;">Status</span>
+                <div class="pp-rc-hero">
+                    <div id="status-icon-box" class="pp-rc-badge-icon" style="background: <?= $status == 'completed' ? 'var(--pp-dark-green-bg, #dcfce7)' : (in_array($status, ['canceled', 'rejected']) ? 'var(--pp-dark-red-bg, #fee2e2)' : $cartBg) ?>;">
                         <?php if($status == 'completed') { ?>
-                        <span id="status-badge" style="font-size: 13px; font-weight: 600; background: #dcfce7; color: #16a34a; padding: 2px 10px; border-radius: 20px;">Approved</span>
+                        <svg id="status-icon-svg" xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>
                         <?php } elseif(in_array($status, ['canceled', 'rejected'])) { ?>
-                        <span id="status-badge" style="font-size: 13px; font-weight: 600; background: #fee2e2; color: #ef4444; padding: 2px 10px; border-radius: 20px;">Canceled</span>
+                        <svg id="status-icon-svg" xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>
                         <?php } else { ?>
-                        <span id="status-badge" style="font-size: 13px; font-weight: 600; background: #fef3c7; color: #d97706; padding: 2px 10px; border-radius: 20px;">Pending</span>
+                        <svg id="status-icon-svg" xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="<?= $cartColor ?>" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 15" /></svg>
                         <?php } ?>
                     </div>
+
+                    <h2 id="status-title" class="pp-rc-title" style="color: <?= $status == 'completed' ? 'var(--pp-dark-green, #15803d)' : (in_array($status, ['canceled', 'rejected']) ? 'var(--pp-dark-red, #b91c1c)' : 'var(--pp-dark-ink, #0f172a)') ?>;">
+                        <?= htmlspecialchars($status == 'completed' ? ($L['payment_completed'] ?? 'Payment Completed') : (in_array($status, ['canceled', 'rejected']) ? ($L['payment_canceled'] ?? 'Payment Canceled') : ($L['payment_pending'] ?? 'Payment Pending')), ENT_QUOTES, 'UTF-8') ?>
+                    </h2>
+                    <p id="status-desc" class="pp-rc-desc">
+                        <?= htmlspecialchars($status == 'completed' ? ($L['payment_completed_desc'] ?? 'Your payment has been verified and confirmed.') : (in_array($status, ['canceled', 'rejected']) ? ($L['payment_canceled_desc'] ?? 'Your payment request has been canceled or rejected.') : ($L['payment_pending_desc'] ?? 'Your payment details have been received. Waiting for verification.')), ENT_QUOTES, 'UTF-8') ?>
+                    </p>
+
+                    <div class="pp-rc-amount-pill">
+                        <span class="pp-rc-amount-val"><?= $currency === 'BDT' ? '<span class="pp-rc-taka">৳</span>' . htmlspecialchars($amount) : htmlspecialchars($amount) ?></span>
+                        <span class="pp-rc-amount-cur"><?= htmlspecialchars($currency) ?></span>
+                    </div>
                 </div>
 
-                <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 20px;">
+                <div class="pp-rc-divider">
+                    <div class="pp-rc-divider-line"></div>
+                </div>
+
+                <div class="pp-rc-details">
+                    <div class="pp-rc-detail-box">
+                        <div class="pp-rc-row">
+                            <span class="pp-rc-label"><?= htmlspecialchars($L['provider'] ?? 'Provider', ENT_QUOTES, 'UTF-8') ?></span>
+                            <span class="pp-rc-val">
+                                <span class="pp-rc-gw-mini">
+                                    <?php if ($gateway_logo): ?>
+                                    <img src="<?= htmlspecialchars($gateway_logo, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($pretty_provider, ENT_QUOTES, 'UTF-8') ?>">
+                                    <?php endif; ?>
+                                    <span><?= htmlspecialchars($pretty_provider ?: 'Payment Gateway') ?></span>
+                                </span>
+                            </span>
+                        </div>
+
+                        <?php if (!empty($trx_id) && $trx_id !== '--') { ?>
+                        <div class="pp-rc-row">
+                            <span class="pp-rc-label"><?= htmlspecialchars($L['transaction_id'] ?? 'Transaction ID', ENT_QUOTES, 'UTF-8') ?></span>
+                            <span class="pp-rc-val mono">
+                                <span><?= htmlspecialchars($trx_id) ?></span>
+                                <span class="pp-rc-copy-mini" onclick="pp_copy('<?= htmlspecialchars($trx_id, ENT_QUOTES, 'UTF-8') ?>', 'Transaction ID Copied!', this)" title="Copy Transaction ID">
+                                    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="11" width="11" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>
+                                </span>
+                            </span>
+                        </div>
+                        <?php } ?>
+
+                        <?php if (!empty($source_info_data)) {
+                            foreach ($source_info_data as $info) {
+                                $infoLabel = trim((string) ($info['label'] ?? ''));
+                                $infoVal = trim((string) ($info['value'] ?? ''));
+                                if ($infoLabel === '' || $infoVal === '') continue;
+                                if ($infoLabel === 'Binance Order ID' || strtolower($infoLabel) === 'payment id') continue;
+
+                                if (!empty($trx_id) && $trx_id !== '--' && strcasecmp($infoVal, $trx_id) === 0) continue;
+                                $isCodeLike = (bool) preg_match('/id|ref|trx|txn/i', $infoLabel);
+                        ?>
+                        <div class="pp-rc-row">
+                            <span class="pp-rc-label"><?= htmlspecialchars($infoLabel) ?></span>
+                            <span class="pp-rc-val<?= $isCodeLike ? ' mono' : '' ?>"><?= htmlspecialchars($infoVal) ?></span>
+                        </div>
+                        <?php } } ?>
+
+                        <?php
+                            $txTimezone = $data['brand']['timezone'] ?? ($response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka');
+                            $txRawDate = $response_transaction_temp['response'][0]['updated_date']
+                                ?? ($data['transaction']['updated_date']
+                                ?? ($response_transaction_temp['response'][0]['created_date']
+                                ?? ($data['transaction']['created_date'] ?? '')));
+                            $txDateOnly = '';
+                            $txTimeOnly = '';
+                            $txDateTimeStr = '--';
+                            if (!empty($txRawDate) && $txRawDate !== '--') {
+                                try {
+                                    $dtObj = new DateTime($txRawDate, new DateTimeZone('UTC'));
+                                    $dtObj->setTimezone(new DateTimeZone($txTimezone ?: 'Asia/Dhaka'));
+                                    $txDateOnly = $dtObj->format('d M Y');
+                                    $txTimeOnly = $dtObj->format('h:i A');
+                                    $txDateTimeStr = $txDateOnly . ', ' . $txTimeOnly;
+                                } catch (Exception $e) {
+                                    $txTs = strtotime($txRawDate);
+                                    if ($txTs) {
+                                        $txDateOnly = date('d M Y', $txTs);
+                                        $txTimeOnly = date('h:i A', $txTs);
+                                        $txDateTimeStr = $txDateOnly . ', ' . $txTimeOnly;
+                                    }
+                                }
+                            }
+                        ?>
+                        <div class="pp-rc-row">
+                            <span class="pp-rc-label"><?= htmlspecialchars($L['date_time'] ?? 'Date & Time', ENT_QUOTES, 'UTF-8') ?></span>
+                            <span class="pp-rc-val"><?= htmlspecialchars($txDateTimeStr, ENT_QUOTES, 'UTF-8') ?></span>
+                        </div>
+
+                        <div class="pp-rc-row">
+                            <span class="pp-rc-label"><?= htmlspecialchars($L['status_label'] ?? 'Status', ENT_QUOTES, 'UTF-8') ?></span>
+                            <span class="pp-rc-val">
+                                <?php if($status == 'completed') { ?>
+                                <span id="status-badge" class="pp-rc-status-pill" style="background: var(--pp-dark-green-bg, #dcfce7); color: var(--pp-dark-green, #16a34a);"><?= htmlspecialchars($L['approved'] ?? 'Approved', ENT_QUOTES, 'UTF-8') ?></span>
+                                <?php } elseif(in_array($status, ['canceled', 'rejected'])) { ?>
+                                <span id="status-badge" class="pp-rc-status-pill" style="background: var(--pp-dark-red-bg, #fee2e2); color: var(--pp-dark-red, #ef4444);"><?= htmlspecialchars($L['canceled_label'] ?? 'Canceled', ENT_QUOTES, 'UTF-8') ?></span>
+                                <?php } else { ?>
+                                <span id="status-badge" class="pp-rc-status-pill" style="background: var(--pp-dark-amber-bg, #fef3c7); color: var(--pp-dark-amber, #d97706);"><?= htmlspecialchars($L['pending_label'] ?? 'Pending', ENT_QUOTES, 'UTF-8') ?></span>
+                                <?php } ?>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pp-rc-actions">
                     <?php
                         $another_payment_url = pp_site_address();
-                        $btn_text = "Make Another Payment";
+                        $btn_text = $L['make_another_payment'] ?? "Make Another Payment";
                         $has_return_url = false;
 
                         if (!empty($redirect_url)) {
                             $another_payment_url = $redirect_url;
-                            $btn_text = "Return to Merchant";
+                            $btn_text = $L['return_to_merchant'] ?? "Return to Merchant";
                             $has_return_url = true;
                         }
                         $metadata_raw = $data['transaction']['metadata'] ?? '{}';
                         $metadata = is_string($metadata_raw) ? json_decode($metadata_raw, true) : $metadata_raw;
                         $is_temp_link = isset($metadata['is_temporary']) && $metadata['is_temporary'] == 1;
 
-                        $btn_style = 'width: 100%; text-align: center; padding: 12px; background: ' . $gateway_color . '; color: #fff; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 14px; transition: opacity 0.2s;';
-                        if ($status == 'pending') {
-                            $btn_style .= ' display: none;';
-                        } else {
-                            $btn_style .= ' display: block;';
-                        }
-
                         if (!$is_temp_link) {
                     ?>
-                    <a href="<?= $another_payment_url ?>" id="btn-make-another" style="<?= $btn_style ?>"><?= $btn_text ?></a>
+                    <a href="<?= htmlspecialchars($another_payment_url, ENT_QUOTES, 'UTF-8') ?>" id="btn-make-another" class="pp-rc-btn pp-rc-btn-primary" style="display: <?= $status == 'pending' ? 'none' : 'inline-flex' ?>;"><?= htmlspecialchars($btn_text, ENT_QUOTES, 'UTF-8') ?></a>
                     <?php if (in_array($status, ['completed', 'pending'])) { ?>
-                    <a href="javascript:void(0)" onclick="downloadReceiptPNG()" style="width: 100%; text-align: center; padding: 12px; background: rgba(0,0,0,0.05); color: #111827; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 14px; transition: opacity 0.2s; border: 1px solid #e5e7eb; display: block; margin-top: 10px;">
-                        <svg style="margin-right: 5px; transform: translateY(-1px);" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" /><path d="M7 11l5 5l5 -5" /><path d="M12 4l0 12" /></svg>
-                        Download Receipt (PNG)
+                    <a href="javascript:void(0)" onclick="downloadReceiptPNG()" class="pp-rc-btn pp-rc-btn-secondary">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" /><path d="M7 11l5 5l5 -5" /><path d="M12 4l0 12" /></svg>
+                        <?= htmlspecialchars($L['download_receipt_png'] ?? 'Download Receipt (PNG)', ENT_QUOTES, 'UTF-8') ?>
                     </a>
                     <?php } ?>
-                    <?php if(($status == 'completed' || $status == 'pending') && $has_return_url): ?>
-                    <div style="background:linear-gradient(145deg, #f8fafc, #f1f5f9); border:1px solid #e2e8f0; border-radius:10px; padding:16px; text-align:left; margin-top:10px; box-shadow:inset 0 2px 4px rgba(255,255,255,0.5);">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <?php if(in_array($status, ['completed', 'pending'], true) && $has_return_url): ?>
+                    <div id="pp-rc-redirect-card" class="pp-rc-redirect-card"<?= $status === 'pending' ? ' style="display:none;"' : '' ?>>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                             <div style="display:flex; align-items:center; gap:8px;">
-                                <svg style="animation: timer-spin 3s linear infinite; color: #64748b;" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/></svg>
-                                <span style="font-size:13px; font-weight:600; color:#475569;">Redirecting to Merchant</span>
+                                <svg style="animation: timer-spin 3s linear infinite; color: var(--pp-dark-muted, #64748b);" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/></svg>
+                                <span style="font-size:12.5px; font-weight:600; color:var(--pp-dark-muted, #475569);"><?= htmlspecialchars($L['redirecting_to_merchant'] ?? 'Redirecting to Merchant', ENT_QUOTES, 'UTF-8') ?></span>
                             </div>
                             <div style="font-size:12px; font-weight:700; color:<?= $gateway_color ?>; background:<?= $gateway_color ?>1A; padding:2px 8px; border-radius:12px;">
-                                <span id="auto-redirect-timer">8</span>s
+                                <span id="auto-redirect-timer">5</span>s
                             </div>
                         </div>
-                        <div style="width:100%; height:8px; background:#e2e8f0; border-radius:6px; overflow:hidden; position:relative;">
+                        <div style="width:100%; height:6px; background:var(--pp-dark-raised, #e2e8f0); border-radius:6px; overflow:hidden; position:relative;">
                             <div id="auto-redirect-progress" style="width:0%; height:100%; background:linear-gradient(90deg, <?= $gateway_color ?>CC, <?= $gateway_color ?>); transition:width 1s linear; border-radius:6px; position:relative; overflow:hidden;">
-                                <div style="position:absolute; top:0; left:0; right:0; bottom:0; background:linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent); animation: timer-shimmer 2s infinite;"></div>
+                                <div style="position:absolute; inset:0; background:linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent); animation: timer-shimmer 2s infinite;"></div>
                             </div>
                         </div>
                     </div>
-                    <style>
-                        @keyframes timer-spin { 100% { transform: rotate(360deg); } }
-                        @keyframes timer-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
-                    </style>
                     <?php endif; ?>
                     <?php } ?>
                 </div>
             </div>
-
         </div>
 
-        <?php if(($status == 'completed' || $status == 'pending') && isset($has_return_url) && $has_return_url) { ?>
+        <div id="status-support-modal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); backdrop-filter:blur(3px); z-index:9999; align-items:center; justify-content:center; padding:16px;" onclick="if(event.target===this)this.style.display='none'">
+            <div style="background:var(--pp-dark-surface, #fff); border-radius:18px; padding:22px; width:100%; max-width:360px; position:relative; box-shadow:0 20px 40px rgba(0,0,0,0.18);">
+                <button type="button" onclick="document.getElementById('status-support-modal').style.display='none'" style="position:absolute; top:14px; right:14px; border:none; background:var(--pp-dark-soft, #f1f5f9); width:28px; height:28px; border-radius:8px; font-size:15px; cursor:pointer; color:var(--pp-dark-muted, #64748b);">✕</button>
+                <h5 style="font-weight:700; margin:0 0 6px; font-size:16px; color:var(--pp-dark-ink, #0f172a);"><?= htmlspecialchars($L['contact_support'] ?? 'Contact Support', ENT_QUOTES, 'UTF-8') ?></h5>
+                <p style="font-size:13px; color:var(--pp-dark-muted, #64748b); margin:0 0 16px;"><?= htmlspecialchars($L['contact_support_desc'] ?? 'Need help with your payment? Contact us below:', ENT_QUOTES, 'UTF-8') ?></p>
+                <?php if(!empty($support['whatsapp']) && $support['whatsapp'] != '--'): ?>
+                <a href="https://wa.me/<?= $wa_num_status ?>?text=Hello, I need help with my payment (Invoice: <?= urlencode($invoice) ?>)" target="_blank" style="display:flex; align-items:center; gap:12px; background:var(--pp-dark-green-bg, #f0fdf4); color:var(--pp-dark-green, #15803d); border-radius:12px; padding:12px 14px; margin-bottom:10px; text-decoration:none;">
+                    <div style="background:var(--pp-dark-surface, #fff); border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9" /><path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1" /></svg>
+                    </div>
+                    <div><p style="margin:0; font-weight:600; font-size:14px;">WhatsApp</p><span style="font-size:12px; opacity:0.85;">+<?= htmlspecialchars($support['whatsapp']) ?></span></div>
+                </a>
+                <?php endif; ?>
+                <?php if(!empty($support['telegram']) && $support['telegram'] != '--' && $support['telegram'] != 'https://t.me/--'): ?>
+                <a href="<?= htmlspecialchars($support['telegram'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" style="display:flex; align-items:center; gap:12px; background:var(--pp-dark-blue-bg, #eff6ff); color:var(--pp-dark-blue, #1d4ed8); border-radius:12px; padding:12px 14px; margin-bottom:10px; text-decoration:none;">
+                    <div style="background:var(--pp-dark-surface, #fff); border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4" /></svg>
+                    </div>
+                    <div><p style="margin:0; font-weight:600; font-size:14px;">Telegram</p><span style="font-size:12px; opacity:0.85;"><?= htmlspecialchars(str_replace('https://t.me/', '@', $support['telegram'])) ?></span></div>
+                </a>
+                <?php endif; ?>
+                <?php if(!empty($support['email']) && $support['email'] != '--'): ?>
+                <a href="mailto:<?= htmlspecialchars($support['email'], ENT_QUOTES, 'UTF-8') ?>?subject=Payment Help - <?= urlencode($invoice) ?>" style="display:flex; align-items:center; gap:12px; background:var(--pp-dark-amber-bg, #fffbeb); color:var(--pp-dark-amber, #b45309); border-radius:12px; padding:12px 14px; text-decoration:none;">
+                    <div style="background:var(--pp-dark-surface, #fff); border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" /><path d="M3 7l9 6l9 -6" /></svg>
+                    </div>
+                    <div><p style="margin:0; font-weight:600; font-size:14px;">Email</p><span style="font-size:12px; opacity:0.85;"><?= htmlspecialchars($support['email']) ?></span></div>
+                </a>
+                <?php endif; ?>
+                <p style="text-align:center; font-size:11px; color:var(--pp-dark-muted, #94a3b8); margin:14px 0 0;">Invoice ID: <strong><?= htmlspecialchars($invoice) ?></strong></p>
+            </div>
+        </div>
+
+        <?php if($status == 'completed' && isset($has_return_url) && $has_return_url) { ?>
         <script>
-            let autoTimeLeft = 8;
+            let autoTimeLeft = 5;
             const autoTimerEl = document.getElementById('auto-redirect-timer');
             const autoProgressEl = document.getElementById('auto-redirect-progress');
-            
-            setTimeout(() => { if(autoProgressEl) autoProgressEl.style.width = '12.5%'; }, 50);
-            
+
+            setTimeout(() => { if(autoProgressEl) autoProgressEl.style.width = '20%'; }, 50);
+
             const autoInterval = setInterval(() => {
                 autoTimeLeft--;
                 if(autoTimerEl) autoTimerEl.innerText = autoTimeLeft;
-                if(autoProgressEl) autoProgressEl.style.width = ((8 - autoTimeLeft) * 12.5 + 12.5) + '%';
-                
+                if(autoProgressEl) autoProgressEl.style.width = Math.min(100, ((5 - autoTimeLeft) * 20 + 20)) + '%';
+
                 if (autoTimeLeft <= 0) {
                     clearInterval(autoInterval);
                     window.location.href = "<?= $another_payment_url ?>";
@@ -552,15 +756,15 @@
         <?php } ?>
 
     <?php } else { 
-        // For other statuses (e.g. refunded), keep a simple clean fallback
+
     ?>
-        <div style="background: #fff; padding: 40px; border-radius: 12px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.05);">
-            <h2 style="color: #333; margin-bottom: 10px;"><?= ucfirst($status) ?></h2>
-            <p style="color: #666; margin-bottom: 20px;">The transaction status is <?= $status ?>.</p>
+        <div style="background: var(--pp-dark-surface, #fff); padding: 40px; border-radius: 12px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.05);">
+            <h2 style="color: var(--pp-dark-text, #333); margin-bottom: 10px;"><?= ucfirst($status) ?></h2>
+            <p style="color: var(--pp-dark-muted, #666); margin-bottom: 20px;">The transaction status is <?= $status ?>.</p>
             <?php if($redirect_url) { ?>
                 <a href="<?= $redirect_url ?>" style="display: inline-block; background: #e2136e; color: #fff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 500;">Return to Merchant</a>
             <?php } ?>
-        
+        </div>
 
     <?php } ?>
 
@@ -581,32 +785,53 @@
                 .then(data => {
                     if (data.status && data.status !== currentStatus) {
                         currentStatus = data.status;
-                        
+
                         const titleEl = document.getElementById('status-title');
                         const descEl = document.getElementById('status-desc');
                         const boxEl = document.getElementById('status-icon-box');
                         const badgeEl = document.getElementById('status-badge');
                         const btnEl = document.getElementById('btn-make-another');
-                        
+
                         if (currentStatus === 'completed') {
-                            if(titleEl) { titleEl.innerText = 'Payment Completed'; titleEl.style.color = '#15803d'; }
-                            if(descEl) descEl.innerText = 'Your payment has been successfully approved by the admin.';
+                            if(titleEl) { titleEl.innerText = <?= json_encode($L['payment_completed'] ?? 'Payment Completed') ?>; titleEl.style.color = 'var(--pp-dark-green, #15803d)'; }
+                            if(descEl) descEl.innerText = <?= json_encode($L['payment_completed_desc'] ?? 'Your payment has been verified and confirmed.') ?>;
                             if(boxEl) {
-                                boxEl.style.background = '#dcfce7';
-                                boxEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>';
+                                boxEl.style.background = 'var(--pp-dark-green-bg, #dcfce7)';
+                                boxEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>';
                             }
-                            if(badgeEl) { badgeEl.innerText = 'Approved'; badgeEl.style.background = '#dcfce7'; badgeEl.style.color = '#16a34a'; }
-                            if(btnEl) btnEl.style.display = 'block';
+                            if(badgeEl) { badgeEl.innerText = <?= json_encode($L['approved'] ?? 'Approved') ?>; badgeEl.style.background = 'var(--pp-dark-green-bg, #dcfce7)'; badgeEl.style.color = 'var(--pp-dark-green, #16a34a)'; }
+                            if(btnEl) btnEl.style.display = 'inline-flex';
                             clearInterval(statusPoll);
+                            <?php if (!empty($has_return_url) && !empty($another_payment_url)): ?>
+                            (function() {
+                                const redirectUrl = <?= json_encode($another_payment_url) ?>;
+                                const cardEl = document.getElementById('pp-rc-redirect-card');
+                                const timerEl = document.getElementById('auto-redirect-timer');
+                                const progEl = document.getElementById('auto-redirect-progress');
+                                if (cardEl) cardEl.style.display = 'block';
+                                let left = 5;
+                                if (timerEl) timerEl.textContent = left;
+                                setTimeout(() => { if (progEl) progEl.style.width = '20%'; }, 50);
+                                const redirIv = setInterval(() => {
+                                    left--;
+                                    if (timerEl && left >= 0) timerEl.textContent = left;
+                                    if (progEl) progEl.style.width = Math.min(100, ((5 - left) / 5) * 100) + '%';
+                                    if (left <= 0) {
+                                        clearInterval(redirIv);
+                                        window.location.href = redirectUrl;
+                                    }
+                                }, 1000);
+                            })();
+                            <?php endif; ?>
                         } else if (currentStatus === 'canceled' || currentStatus === 'rejected') {
-                            if(titleEl) { titleEl.innerText = 'Payment Canceled'; titleEl.style.color = '#b91c1c'; }
-                            if(descEl) descEl.innerText = 'Your payment request has been canceled or rejected.';
+                            if(titleEl) { titleEl.innerText = <?= json_encode($L['payment_canceled'] ?? 'Payment Canceled') ?>; titleEl.style.color = 'var(--pp-dark-red, #b91c1c)'; }
+                            if(descEl) descEl.innerText = <?= json_encode($L['payment_canceled_desc'] ?? 'Your payment request has been canceled or rejected.') ?>;
                             if(boxEl) {
-                                boxEl.style.background = '#fee2e2';
-                                boxEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>';
+                                boxEl.style.background = 'var(--pp-dark-red-bg, #fee2e2)';
+                                boxEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>';
                             }
-                            if(badgeEl) { badgeEl.innerText = 'Canceled'; badgeEl.style.background = '#fee2e2'; badgeEl.style.color = '#ef4444'; }
-                            if(btnEl) btnEl.style.display = 'block';
+                            if(badgeEl) { badgeEl.innerText = <?= json_encode($L['canceled_label'] ?? 'Canceled') ?>; badgeEl.style.background = 'var(--pp-dark-red-bg, #fee2e2)'; badgeEl.style.color = 'var(--pp-dark-red, #ef4444)'; }
+                            if(btnEl) btnEl.style.display = 'inline-flex';
                             clearInterval(statusPoll);
                         }
                     }
@@ -618,28 +843,33 @@
 
     <?php if (in_array($status, ['completed', 'pending'])) {
         $r_slug = strtolower($gateway_slug);
-        $r_logo = '';
-        if (strpos($r_slug, 'bkash') !== false) $r_logo = pp_site_address() . 'assets/images/bkash.png';
-        elseif (strpos($r_slug, 'nagad') !== false) $r_logo = pp_site_address() . 'assets/images/nagad.png';
-        elseif (strpos($r_slug, 'rocket') !== false) $r_logo = pp_site_address() . 'assets/images/rocket.png';
-        elseif (strpos($r_slug, 'upay') !== false) $r_logo = pp_site_address() . 'assets/images/upay_logo.svg';
-        elseif (strpos($r_slug, 'binance') !== false) $r_logo = pp_site_address() . 'assets/images/binance.svg'; // If it exists later
+        $r_logo = $gateway_logo ?: '';
+        if ($r_logo === '') {
+            if (strpos($r_slug, 'bkash') !== false) $r_logo = pp_site_address() . 'assets/images/bkash.png';
+            elseif (strpos($r_slug, 'nagad') !== false) $r_logo = pp_site_address() . 'assets/images/nagad.png';
+            elseif (strpos($r_slug, 'rocket') !== false) $r_logo = pp_site_address() . 'assets/images/rocket.png';
+            elseif (strpos($r_slug, 'upay') !== false) $r_logo = pp_site_address() . 'assets/images/upay_logo.svg';
+        }
 
-        $timezone = $response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka';
+        $timezone = $data['brand']['timezone'] ?? ($response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka');
         date_default_timezone_set($timezone);
 
         $receiptData = [
-            'amount' => $amount,
-            'currency' => $currency,
-            'trxid' => empty($trx_id) ? '--' : $trx_id,
-            'date' => date('d M Y', strtotime($data['transaction']['created_at'] ?? 'now')),
-            'time' => date('h:i A', strtotime($data['transaction']['created_at'] ?? 'now')),
-            'method' => ucwords(trim(str_replace(['-', 'personal', 'merchant', 'agent'], [' ', '', '', ''], $gateway_slug))),
+            'amount'      => $amount,
+            'currency'    => $currency,
+            'invoice'     => $invoice,
+            'trxid'       => empty($trx_id) ? '--' : $trx_id,
+            'date'        => !empty($txDateOnly) ? $txDateOnly : date('d M Y'),
+            'time'        => !empty($txTimeOnly) ? $txTimeOnly : date('h:i A'),
+            'method'      => !empty($pretty_provider) ? $pretty_provider : ucwords(trim(str_replace(['-', 'personal', 'merchant', 'agent'], [' ', '', '', ''], $gateway_slug))),
             'method_logo' => $r_logo,
-            'sender' => $response_transaction_temp['response'][0]['sender'] ?? '--',
-            'merchant' => $shopName,
-            'status' => ucfirst($status),
-            'fee' => '0.00'
+            'sender'      => $response_transaction_temp['response'][0]['sender'] ?? '--',
+            'merchant'    => $shopName,
+            'status'      => ucfirst($status),
+            'fee'         => money_round($data['transaction']['processing_fee'] ?? 0, 2),
+            'source_info' => $source_info_data ?? [],
+            'lang'        => $L,
+            'dir'         => $pageDir,
         ];
         include __DIR__ . '/../../../pp-template/receipt-template.php';
     ?>
@@ -652,11 +882,11 @@
                     alert("Receipt generation failed! Please ensure you uploaded \'pp-template/receipt-template.php\' correctly.");
                     return;
                 }
-                
+
                 // Temporarily make it visible but fixed out of viewport for html2canvas
                 container.style.opacity = "1";
                 container.style.zIndex = "9999";
-                
+
                 html2canvas(el, {
                     backgroundColor: null,
                     useCORS: true,
@@ -666,7 +896,7 @@
                     // Hide it again
                     container.style.opacity = "0";
                     container.style.zIndex = "-1";
-                    
+
                     let link = document.createElement("a");
                     link.download = "Profess0rPay_Receipt_<?= htmlspecialchars($trx_id) ?>.png";
                     link.href = canvas.toDataURL("image/png");
@@ -693,6 +923,26 @@
         };
     </script>
     <?php } ?>
+
+    <script>
+    (function () {
+        var merchantReturn = <?= json_encode($redirect_url ?? '', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+        var isFinal = <?= in_array($status, ['completed', 'canceled', 'rejected'], true) ? 'true' : 'false' ?>;
+        if (isFinal && window.history && window.history.replaceState) {
+            try {
+                window.history.replaceState({ ppFinal: true }, '', window.location.href);
+                window.history.pushState({ ppGuard: true }, '', window.location.href);
+                window.addEventListener('popstate', function () {
+                    if (merchantReturn && /^https?:\/\//i.test(merchantReturn)) {
+                        window.location.replace(merchantReturn);
+                    } else {
+                        window.history.pushState({ ppGuard: true }, '', window.location.href);
+                    }
+                });
+            } catch (_) {}
+        }
+    })();
+    </script>
 
     <?php echo pp_assets('footer'); ?>
 </body>

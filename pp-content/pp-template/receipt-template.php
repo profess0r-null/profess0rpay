@@ -1,128 +1,160 @@
 <?php
-// Shared Premium Receipt Template for Profess0rPay
-// Expects $receiptData array to be populated before inclusion.
 
-// Sanitize & format defaults
-$r_amount = $receiptData['amount'] ?? '0.00';
-$r_currency = $receiptData['currency'] ?? 'BDT';
-$r_amountDisplay = $r_amount . ' ' . $r_currency;
-$r_trxid = $receiptData['trxid'] ?? '--';
-$r_date = $receiptData['date'] ?? date('d M Y');
-$r_time = $receiptData['time'] ?? date('h:i A');
-$r_method = $receiptData['method'] ?? 'Unknown';
-$r_methodLogo = $receiptData['method_logo'] ?? '';
-$r_sender = $receiptData['sender'] ?? '--';
-$r_merchant = $receiptData['merchant'] ?? 'Profess0rPay Store';
-$r_status = $receiptData['status'] ?? 'Successful';
-$r_fee = $receiptData['fee'] ?? '0.00';
-$r_feeDisplay = $r_fee . ' ' . $r_currency;
-$r_received = (float)str_replace(',', '', $r_amount) - (float)str_replace(',', '', $r_fee);
-$r_receivedDisplay = number_format($r_received, 2) . ' ' . $r_currency;
+$r_amount      = $receiptData['amount'] ?? '0.00';
+$r_currency    = strtoupper((string) ($receiptData['currency'] ?? 'BDT'));
+$r_amountHero  = ($r_currency === 'BDT') ? ('৳' . $r_amount) : $r_amount;
+$r_trxid       = trim((string) ($receiptData['trxid'] ?? '--'));
+$r_invoice     = trim((string) ($receiptData['invoice'] ?? ''));
+$r_date        = $receiptData['date'] ?? date('d M Y');
+$r_time        = $receiptData['time'] ?? date('h:i A');
+$r_method      = trim((string) ($receiptData['method'] ?? 'Payment Gateway'));
+$r_methodLogo  = trim((string) ($receiptData['method_logo'] ?? ''));
+$r_senderRaw   = trim((string) ($receiptData['sender'] ?? ''));
+$r_sender      = ($r_senderRaw === '' || $r_senderRaw === '--' || strpos($r_senderRaw, 'bnc_expect:') === 0 || strpos($r_senderRaw, 'byb_expect:') === 0) ? '' : $r_senderRaw;
+$r_merchant    = trim((string) ($receiptData['merchant'] ?? 'Profess0rPay Store'));
+$r_status      = trim((string) ($receiptData['status'] ?? 'Completed'));
+$r_feeVal      = (float) str_replace(',', '', (string) ($receiptData['fee'] ?? '0'));
+$r_feeDisplay  = number_format($r_feeVal, 2) . ' ' . $r_currency;
+$r_totalNum    = (float) str_replace(',', '', (string) $r_amount);
+$r_receivedDisplay = (($r_currency === 'BDT' && floor($r_totalNum) == $r_totalNum) ? number_format($r_totalNum, 0) : number_format($r_totalNum, 2)) . ' ' . $r_currency;
+$r_extraInfo   = is_array($receiptData['source_info'] ?? null) ? $receiptData['source_info'] : [];
+$r_lang        = is_array($receiptData['lang'] ?? null) ? $receiptData['lang'] : [];
+$r_dir         = ($receiptData['dir'] ?? 'ltr') === 'rtl' ? 'rtl' : 'ltr';
+
+$r_statusLower = strtolower($r_status);
+$h_color    = '#16a34a';
+$h_bg       = '#dcfce7';
+$h_ring     = '#bbf7d0';
+$h_pillText = mb_strtoupper((string) ($r_lang['approved'] ?? 'APPROVED'), 'UTF-8');
+$h_title    = $r_lang['payment_completed'] ?? 'Payment Completed';
+$h_subtitle = $r_lang['payment_completed_desc'] ?? 'Your payment has been verified and confirmed.';
+$h_icon     = '<path d="M5 12l5 5l10 -10" />';
+
+if ($r_statusLower === 'pending') {
+    $h_color    = '#d97706';
+    $h_bg       = '#fef3c7';
+    $h_ring     = '#fde68a';
+    $h_pillText = mb_strtoupper((string) ($r_lang['pending_label'] ?? 'PENDING'), 'UTF-8');
+    $h_title    = $r_lang['payment_pending'] ?? 'Payment Pending';
+    $h_subtitle = $r_lang['payment_pending_desc'] ?? 'Your payment has been received and is awaiting verification.';
+    $h_icon     = '<circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 15" />';
+} elseif (in_array($r_statusLower, ['canceled', 'failed', 'rejected'], true)) {
+    $h_color    = '#dc2626';
+    $h_bg       = '#fee2e2';
+    $h_ring     = '#fecaca';
+    $h_pillText = mb_strtoupper((string) ($r_lang['canceled_label'] ?? $r_status), 'UTF-8');
+    $h_title    = $r_lang['payment_canceled'] ?? ('Payment ' . ucfirst($r_status));
+    $h_subtitle = $r_lang['payment_canceled_desc'] ?? 'This payment request could not be completed.';
+    $h_icon     = '<path d="M18 6l-12 12" /><path d="M6 6l12 12" />';
+}
 ?>
-<div id="pp-premium-receipt-container" style="position: absolute; top: -9999px; left: -9999px; width: 0; height: 0; overflow: hidden; opacity: 0; z-index: -1;">
-    <div id="pp-premium-receipt" style="width: 1080px; height: 1400px; background-color: #f3f4f6; font-family: 'Inter', 'Anek Bangla', sans-serif; display: flex; align-items: center; justify-content: center; position: relative; box-sizing: border-box; overflow: hidden;">
-        
-        <!-- Background Pattern / Watermark -->
-        <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0.04; pointer-events: none;">
-            <svg width="800" height="800" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L2 7l10 5 10-5-10-5zm0 14.5l-10-5v5.5l10 5 10-5V11.5l-10 5z"/></svg>
-        </div>
+<div id="pp-premium-receipt-container" dir="<?= $r_dir ?>" style="position: fixed; top: -99999px; left: -99999px; width: 680px; overflow: visible; opacity: 0; pointer-events: none; z-index: -1;">
+    <div id="pp-premium-receipt" style="width: 680px; padding: 44px 38px; background: linear-gradient(160deg, #f8fafc 0%, #e9eff6 100%); font-family: 'Inter', 'Anek Bangla', sans-serif; box-sizing: border-box; position: relative;">
 
-        <!-- Receipt Card -->
-        <div style="width: 960px; background: #ffffff; border-radius: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.08); display: flex; flex-direction: column; overflow: hidden; z-index: 1;">
-            
-            <!-- Header Section -->
-            <div style="padding: 60px 60px 40px; text-align: center; border-bottom: 2px dashed #e5e7eb; position: relative;">
-                <!-- Cutout Circles -->
-                <div style="position: absolute; bottom: -20px; left: -20px; width: 40px; height: 40px; background-color: #f3f4f6; border-radius: 50%; box-shadow: inset -5px 0 10px rgba(0,0,0,0.03);"></div>
-                <div style="position: absolute; bottom: -20px; right: -20px; width: 40px; height: 40px; background-color: #f3f4f6; border-radius: 50%; box-shadow: inset 5px 0 10px rgba(0,0,0,0.03);"></div>
+        <div style="width: 100%; background: #ffffff; border-radius: 26px; box-shadow: 0 24px 50px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04); border: 1px solid rgba(15, 23, 42, 0.06); overflow: hidden; position: relative;">
 
-<?php
-                // Dynamic styling based on status
-                $h_color = '#22c55e'; // Green
-                $h_bg = '#dcfce7';
-                $h_title = 'Payment Successful';
-                $h_subtitle = 'Payment Completed';
-                $h_icon = '<path d="M5 12l5 5l10 -10" />';
+            <div style="height: 8px; width: 100%; background: <?= $h_color ?>;"></div>
 
-                if (strtolower($r_status) === 'pending') {
-                    $h_color = '#f59e0b'; // Amber/Orange
-                    $h_bg = '#fef3c7';
-                    $h_title = 'Payment Pending';
-                    $h_subtitle = 'Verification in Progress';
-                    $h_icon = '<path d="M12 8l0 4l2 2" /><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" />'; // Clock/Progress icon
-                } elseif (in_array(strtolower($r_status), ['canceled', 'failed', 'rejected'])) {
-                    $h_color = '#ef4444'; // Red
-                    $h_bg = '#fee2e2';
-                    $h_title = 'Payment Failed';
-                    $h_subtitle = 'Transaction ' . ucfirst($r_status);
-                    $h_icon = '<path d="M18 6l-12 12" /><path d="M6 6l12 12" />'; // Cross icon
-                }
-                ?>
-                <div id="receipt-icon-container" style="width: 100px; height: 100px; background: <?= $h_bg ?>; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 30px;">
-                    <svg id="receipt-icon-svg" xmlns="http://www.w3.org/2000/svg" width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="<?= $h_color ?>" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><?= $h_icon ?></svg>
+            <div style="padding: 26px 32px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #f1f5f9;">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div style="width: 44px; height: 44px; border-radius: 13px; background: <?= $h_bg ?>; color: <?= $h_color ?>; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h2l2.1 9.2a2 2 0 0 0 1.9 1.4h9.2a2 2 0 0 0 1.9-1.4L22 6H7"></path><circle cx="9" cy="20" r="1"></circle><circle cx="20" cy="20" r="1"></circle></svg>
+                    </div>
+                    <div>
+                        <div style="font-size: 19px; font-weight: 800; color: #0f172a; line-height: 1.2;"><?= htmlspecialchars($r_merchant) ?></div>
+                        <div style="font-size: 12.5px; font-weight: 500; color: #64748b; margin-top: 3px;"><?= htmlspecialchars($r_date) ?> &bull; <?= htmlspecialchars($r_time) ?></div>
+                    </div>
                 </div>
-                
-                <h1 id="receipt-title" style="color: #111827; font-size: 38px; font-weight: 700; margin: 0 0 15px;"><?= $h_title ?></h1>
-                <div id="receipt-subtitle" style="color: #6b7280; font-size: 24px; font-weight: 500; margin-bottom: 30px;"><?= $h_subtitle ?></div>
-                
-                <div style="font-size: 56px; font-weight: 800; color: #111827; letter-spacing: -1px; margin: 0; display: flex; justify-content: center; align-items: center; gap: 10px;">
-                    <?= $r_amountDisplay ?>
+                <div id="receipt-status-val" style="padding: 7px 15px; border-radius: 999px; background: <?= $h_bg ?>; color: <?= $h_color ?>; font-size: 12px; font-weight: 800; letter-spacing: 0.08em;">
+                    <?= htmlspecialchars($h_pillText) ?>
                 </div>
             </div>
 
-            <!-- Details Section -->
-            <div style="padding: 50px 60px;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 40px 30px;">
-                    <div>
-                        <div style="color: #6b7280; font-size: 18px; font-weight: 500; margin-bottom: 8px;">Transaction ID</div>
-                        <div id="receipt-trxid-val" style="color: #111827; font-size: 24px; font-weight: 600; word-break: break-all;"><?= htmlspecialchars($r_trxid) ?></div>
-                    </div>
-                    
-                    <div>
-                        <div style="color: #6b7280; font-size: 18px; font-weight: 500; margin-bottom: 8px;">Date & Time</div>
-                        <div style="color: #111827; font-size: 24px; font-weight: 600;"><?= htmlspecialchars($r_date) ?> &bull; <?= htmlspecialchars($r_time) ?></div>
-                    </div>
-                    
-                    <div>
-                        <div style="color: #6b7280; font-size: 18px; font-weight: 500; margin-bottom: 8px;">Payment Method</div>
-                        <div style="color: #111827; font-size: 24px; font-weight: 600; display: flex; align-items: center; gap: 8px;">
-                            <?php if ($r_methodLogo): ?>
-                                <img src="<?= $r_methodLogo ?>" alt="Logo" style="height: 24px; width: auto; max-width: 40px; object-fit: contain;">
+            <div style="padding: 46px 32px 38px; text-align: center;">
+                <div id="receipt-icon-container" style="width: 82px; height: 82px; background: <?= $h_bg ?>; border: 6px solid <?= $h_ring ?>; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; box-sizing: border-box;">
+                    <svg id="receipt-icon-svg" xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="<?= $h_color ?>" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><?= $h_icon ?></svg>
+                </div>
+
+                <h1 id="receipt-title" style="color: #0f172a; font-size: 30px; font-weight: 800; margin: 0 0 8px; letter-spacing: -0.02em;"><?= htmlspecialchars($h_title) ?></h1>
+                <div id="receipt-subtitle" style="color: #64748b; font-size: 15.5px; font-weight: 500; margin: 0 0 28px;"><?= htmlspecialchars($h_subtitle) ?></div>
+
+                <div style="display: inline-block; padding: 14px 34px; border-radius: 50px; background: #f8fafc; border: 1.5px solid #e2e8f0; text-align: center;">
+                    <span style="font-size: 42px; font-weight: 800; color: #0f172a; letter-spacing: -0.02em; line-height: 1.2; vertical-align: middle;"><?= htmlspecialchars($r_amountHero) ?></span><span style="font-size: 17px; font-weight: 700; color: #64748b; line-height: 1.2; vertical-align: middle; margin-left: 8px;"><?= htmlspecialchars($r_currency) ?></span>
+                </div>
+            </div>
+
+            <div style="position: relative; height: 30px; display: flex; align-items: center;">
+                <div style="position: absolute; left: -15px; width: 30px; height: 30px; border-radius: 50%; background: #eef2f7;"></div>
+                <div style="position: absolute; right: -15px; width: 30px; height: 30px; border-radius: 50%; background: #eef2f7;"></div>
+                <div style="width: 100%; margin: 0 28px; border-top: 2px dashed #e2e8f0;"></div>
+            </div>
+
+            <div style="padding: 20px 32px 38px;">
+                <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 18px; padding: 8px 22px;">
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 15px 0; border-bottom: 1px solid #e2e8f0;">
+                        <span style="color: #64748b; font-size: 14.5px; font-weight: 500;"><?= htmlspecialchars($r_lang['payment_method'] ?? 'Payment Method', ENT_QUOTES, 'UTF-8') ?></span>
+                        <span style="color: #0f172a; font-size: 15.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px;">
+                            <?php if ($r_methodLogo !== '' && $r_methodLogo !== '--'): ?>
+                                <img src="<?= htmlspecialchars($r_methodLogo, ENT_QUOTES, 'UTF-8') ?>" alt="" style="height: 21px; max-width: 84px; object-fit: contain; border-radius: 4px;">
                             <?php endif; ?>
-                            <?= htmlspecialchars($r_method) ?>
-                        </div>
-                    </div>
-                    
-                    <div>
-                        <div style="color: #6b7280; font-size: 18px; font-weight: 500; margin-bottom: 8px;">Sender</div>
-                        <div id="receipt-sender-val" style="color: #111827; font-size: 24px; font-weight: 600;"><?= htmlspecialchars($r_sender) ?></div>
+                            <span><?= htmlspecialchars($r_method) ?></span>
+                        </span>
                     </div>
 
-                    <div style="grid-column: span 2;">
-                        <div style="color: #6b7280; font-size: 18px; font-weight: 500; margin-bottom: 8px;">Merchant</div>
-                        <div style="color: #111827; font-size: 24px; font-weight: 600;"><?= htmlspecialchars($r_merchant) ?></div>
+                    <?php if ($r_invoice !== ''): ?>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 15px 0; border-bottom: 1px solid #e2e8f0;">
+                        <span style="color: #64748b; font-size: 14.5px; font-weight: 500; flex-shrink: 0;"><?= htmlspecialchars($r_lang['invoice_id'] ?? 'Invoice ID', ENT_QUOTES, 'UTF-8') ?></span>
+                        <span style="color: #0f172a; font-size: 14px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; word-break: break-all; text-align: right;"><?= htmlspecialchars($r_invoice) ?></span>
+                    </div>
+                    <?php endif; ?>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 15px 0; border-bottom: 1px solid #e2e8f0;">
+                        <span style="color: #64748b; font-size: 14.5px; font-weight: 500; flex-shrink: 0;"><?= htmlspecialchars($r_lang['transaction_id'] ?? 'Transaction ID', ENT_QUOTES, 'UTF-8') ?></span>
+                        <span id="receipt-trxid-val" style="color: #0f172a; font-size: 14px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; word-break: break-all; text-align: right;"><?= htmlspecialchars($r_trxid) ?></span>
+                    </div>
+
+                    <?php if ($r_sender !== ''): ?>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 15px 0; border-bottom: 1px solid #e2e8f0;">
+                        <span style="color: #64748b; font-size: 14.5px; font-weight: 500; flex-shrink: 0;"><?= htmlspecialchars($r_lang['sender_account'] ?? 'Sender / Account', ENT_QUOTES, 'UTF-8') ?></span>
+                        <span id="receipt-sender-val" style="color: #0f172a; font-size: 14px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; text-align: right;"><?= htmlspecialchars($r_sender) ?></span>
+                    </div>
+                    <?php else: ?>
+                    <span id="receipt-sender-val" style="display:none;">--</span>
+                    <?php endif; ?>
+
+                    <?php
+                    foreach ($r_extraInfo as $eItem) {
+                        $eLabel = trim((string) ($eItem['label'] ?? ''));
+                        $eVal   = trim((string) ($eItem['value'] ?? ''));
+                        if ($eLabel === '' || $eVal === '') continue;
+                        if ($eLabel === 'Binance Order ID' || strtolower($eLabel) === 'payment id' || stripos($eLabel, 'expected') === 0) continue;
+                        if ($r_trxid !== '' && $r_trxid !== '--' && strcasecmp($eVal, $r_trxid) === 0) continue;
+                        $isMono = (bool) preg_match('/id|ref|trx|txn/i', $eLabel);
+                    ?>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 15px 0; border-bottom: 1px solid #e2e8f0;">
+                        <span style="color: #64748b; font-size: 14.5px; font-weight: 500; flex-shrink: 0;"><?= htmlspecialchars($eLabel) ?></span>
+                        <span style="color: #0f172a; font-size: 14px; font-weight: 600;<?= $isMono ? ' font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;' : '' ?> word-break: break-all; text-align: right;"><?= htmlspecialchars($eVal) ?></span>
+                    </div>
+                    <?php } ?>
+
+                    <?php if ($r_feeVal > 0): ?>
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 15px 0; border-bottom: 1px solid #e2e8f0;">
+                        <span style="color: #64748b; font-size: 14.5px; font-weight: 500;"><?= htmlspecialchars($r_lang['processing_fee'] ?? 'Processing Fee', ENT_QUOTES, 'UTF-8') ?></span>
+                        <span style="color: #0f172a; font-size: 14.5px; font-weight: 600;"><?= htmlspecialchars($r_feeDisplay) ?></span>
+                    </div>
+                    <?php endif; ?>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0;">
+                        <span style="color: #0f172a; font-size: 15.5px; font-weight: 700;"><?= htmlspecialchars($r_lang['total_paid'] ?? 'Total Paid', ENT_QUOTES, 'UTF-8') ?></span>
+                        <span style="color: #0f172a; font-size: 18px; font-weight: 800;"><?= htmlspecialchars($r_receivedDisplay) ?></span>
                     </div>
                 </div>
             </div>
-            
-            <!-- Summary Footer -->
-            <div style="background: #f8fafc; padding: 40px 60px; border-top: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: flex-end;">
-                <div>
-                    <div style="color: #6b7280; font-size: 14px; font-weight: 600; margin-bottom: 4px;">Status: <span id="receipt-status-val" style="color: <?= $h_color ?>;"><?= ucfirst($r_status) ?></span></div>
-                    <div style="color: #9ca3af; font-size: 14px; font-weight: 500;">Fee: <?= htmlspecialchars($r_feeDisplay) ?></div>
-                </div>
-                <div style="text-align: right;">
-                    <div style="color: #6b7280; font-size: 18px; margin-bottom: 5px;">Total Received</div>
-                    <div style="color: #111827; font-size: 28px; font-weight: 700;"><?= $r_receivedDisplay ?></div>
-                </div>
-            </div>
 
-            <!-- Profess0rPay Branding -->
-            <div style="padding: 25px 60px; text-align: center; border-top: 1px dashed #e5e7eb; background: #fff;">
-                <div style="color: #9ca3af; font-size: 16px; font-weight: 500; display: flex; justify-content: center; align-items: center; gap: 8px;">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 12l2 2l4 -4" /><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0 -18z" /></svg>
-                    Generated securely by Profess0rPay
-                </div>
+            <div style="padding: 22px 32px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: center; gap: 8px; color: #64748b; font-size: 13.5px; font-weight: 600;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="<?= $h_color ?>" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /><path d="M9 12l2 2l4 -4" /></svg>
+                <span><?= htmlspecialchars($r_lang['verified_digital_receipt'] ?? 'Verified Digital Receipt', ENT_QUOTES, 'UTF-8') ?> &bull; Powered by Profess0rPay</span>
             </div>
         </div>
     </div>

@@ -64,12 +64,14 @@ Generate a hosted checkout link for your customer.
 {
   "status": true,
   "message": "Payment created successfully",
-  "checkout_url": "https://yourdomain.com/payment/PAYMENT_ID"
+  "pp_id": "PAYMENT_ID",
+  "pp_url": "https://yourdomain.com/checkout/PAYMENT_ID",
+  "checkout_url": "https://yourdomain.com/checkout/PAYMENT_ID"
 }
 ```
 
 > [!TIP]
-> **Action:** Automatically redirect your customer to the `checkout_url` provided in the response.
+> **Action:** Save `pp_id` with your order in your database, then redirect your customer to `checkout_url` (or `pp_url`).
 
 ### 💻 Code Examples: Create Payment
 
@@ -217,40 +219,85 @@ A webhook is an automatic server-to-server callback. When a customer successfull
 ### Webhook Payload
 The webhook receives the exact same JSON payload structure as the **Verify Payment** response. 
 
-### Webhook Best Practices
-1. **Always verify:** When your webhook script receives a payload, extract the `pp_id` and call the `/api/verify-payment` endpoint to securely confirm that the callback wasn't spoofed.
-2. **Respond with 200 OK:** Your script must return an HTTP status code `200` to acknowledge receipt. If Profess0rPay does not receive a `200 OK` response, it will retry sending the webhook automatically!
+### Webhook Security Headers
+Every outgoing webhook from Profess0rPay includes cryptographic verification headers:
 
-### Example Webhook Script (PHP)
+| Header | Description |
+|---|---|
+| `X-PP-Timestamp` | Unix timestamp when the webhook was signed (reject if older than 5 minutes). |
+| `X-PP-Signature` | `sha256=<HMAC_HEX>` computed as `HMAC-SHA256("<X-PP-Timestamp>.<RAW_BODY>", YOUR_API_KEY)`. |
+| `mh-piprapay-api-key` | Your brand API key (for legacy plugin compatibility). |
+
+### Webhook Best Practices
+1. **Verify the HMAC signature:** Validate `X-PP-Signature` using `hash_equals()` and reject stale timestamps (> 300 seconds).
+2. **Double-check with `/api/verify-payment`:** Extract `pp_id` and call `POST /api/verify-payment` from your backend to confirm `status === "completed"`, matching `amount`, and matching `currency`.
+3. **Ensure idempotency:** Use an atomic database update (`WHERE id = ? AND status = 'unpaid'`) so duplicate webhooks or simultaneous `return_url` visits never credit an order twice.
+4. **Respond with 200 OK:** Return HTTP `200` to acknowledge receipt. Failed deliveries are logged and retried automatically via `/cron`.
+
+### Example Webhook Script (PHP — Production Safe)
 
 ```php
 <?php
-// Receive JSON payload
-$rawInput = file_get_contents("php://input");
-$data = json_decode($rawInput, true);
+$apiKey = 'YOUR_API_KEY';
+$rawInput = file_get_contents('php://input');
 
-if ($data && isset($data['status'])) {
-    
-    // Check if the payment is completed
-    if ($data['status'] === 'completed') {
-        
-        $order_id = $data['metadata']['order_id'] ?? null;
-        $amount = $data['amount'];
-        $transaction_id = $data['transaction_id'];
-        
-        // TODO: Look up $order_id in your database
-        // TODO: Validate that the $amount matches the order total
-        
-        // Mark order as PAID and deliver the product!
-        
-        http_response_code(200);
-        echo "Webhook processed successfully";
-        exit;
-    }
+// 1. Verify HMAC-SHA256 signature & timestamp
+$timestamp = $_SERVER['HTTP_X_PP_TIMESTAMP'] ?? '';
+$signature = $_SERVER['HTTP_X_PP_SIGNATURE'] ?? '';
+
+if ($timestamp === '' || !ctype_digit($timestamp) || abs(time() - (int) $timestamp) > 300) {
+    http_response_code(400);
+    exit('Invalid timestamp');
 }
 
-http_response_code(400);
-echo "Bad Request";
+$expected = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $rawInput, $apiKey);
+if (!hash_equals($expected, $signature)) {
+    http_response_code(401);
+    exit('Invalid signature');
+}
+
+$data = json_decode($rawInput, true);
+$pp_id = $data['pp_id'] ?? '';
+
+if (!is_array($data) || $pp_id === '') {
+    http_response_code(400);
+    exit('Invalid payload');
+}
+
+// 2. Server-to-server verification with Profess0rPay
+$ch = curl_init('https://yourdomain.com/api/verify-payment');
+curl_setopt_array($ch, [
+    CURLOPT_POST           => true,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_TIMEOUT        => 15,
+    CURLOPT_HTTPHEADER     => [
+        'Content-Type: application/json',
+        'Authorization: Bearer ' . $apiKey,
+    ],
+    CURLOPT_POSTFIELDS     => json_encode(['pp_id' => $pp_id]),
+]);
+$verifyRaw = curl_exec($ch);
+curl_close($ch);
+
+$verified = json_decode((string) $verifyRaw, true);
+
+if (is_array($verified) && ($verified['status'] ?? '') === 'completed') {
+    $order_id = $verified['metadata']['order_id'] ?? null;
+    $amount   = (float) ($verified['amount'] ?? 0);
+    $currency = strtoupper((string) ($verified['currency'] ?? ''));
+
+    // TODO: Look up $order_id in your DB
+    // TODO: Confirm $amount and $currency match your stored order
+    // TODO: Atomically mark PAID: UPDATE orders SET status='paid' WHERE id=? AND status='unpaid'
+    // TODO: Only credit balance / deliver product if affected_rows === 1
+
+    http_response_code(200);
+    echo 'Webhook processed successfully';
+    exit;
+}
+
+http_response_code(200);
+echo 'Ignored non-completed status';
 ?>
 ```
 

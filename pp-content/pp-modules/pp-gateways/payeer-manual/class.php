@@ -28,9 +28,10 @@
         {
             return [
                 [
-                    'name'  => 'recipient_payeer_account',
-                    'label' => 'Recipient Payeer Account',
-                    'type'  => 'text',
+                    'name'     => 'recipient_payeer_account',
+                    'label'    => 'Recipient Payeer Account',
+                    'type'     => 'text',
+                    'required' => true,
                 ]
             ];
         }
@@ -55,6 +56,7 @@
                     'hi' => 'अपने Payeer अकाउंट में लॉग इन करें Payeer.com पर',
                     'ur' => 'اپنے Payeer اکاؤنٹ میں لاگ ان کریں Payeer.com پر',
                     'ar' => 'قم بتسجيل الدخول إلى حساب Payeer الخاص بك على Payeer.com',
+                    'required' => true,
                 ],
 
                 '2' => [
@@ -65,7 +67,6 @@
                     'ar' => 'انتقل إلى قسم "إرسال الأموال" أو "تحويل"',
                 ],
 
-                // Step: Enter recipient
                 '3' => [
                     'en' => 'Enter the recipient\'s Payeer account ID: {recipient_payeer_account}',
                     'bn' => 'গ্রাহকের Payeer অ্যাকাউন্ট আইডি লিখুন: {recipient_payeer_account}',
@@ -74,7 +75,6 @@
                     'ar' => 'أدخل معرف حساب Payeer للمستلم: {recipient_payeer_account}',
                 ],
 
-                // Step: Enter amount
                 '4' => [
                     'en' => 'Enter the amount: {amount} {currency}',
                     'bn' => 'পরিমাণ লিখুন: {amount} {currency}',

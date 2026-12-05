@@ -9,5 +9,5 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-    // Basic fetch handler to satisfy PWA requirements for 'Add to Home Screen'
+
 });

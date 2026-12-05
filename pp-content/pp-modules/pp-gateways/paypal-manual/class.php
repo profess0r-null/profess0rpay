@@ -31,6 +31,7 @@
                     'name'  => 'paypal_email',
                     'label' => 'Enter paypal email address',
                     'type'  => 'text',
+                    'required' => true,
                 ],
             ];
         }

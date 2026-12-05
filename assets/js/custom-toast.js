@@ -1,15 +1,26 @@
 (function() {
-    // Ensure container exists
+    const isAdminPage = () => /\/admin(\/|$|\?)/i.test(window.location.pathname || '');
+
     function getToastContainer() {
         let container = document.getElementById('toast-container');
         if (!container) {
             container = document.createElement('div');
             container.id = 'toast-container';
             container.style.position = 'fixed';
-            container.style.top = '20px';
-            container.style.right = '20px';
-            container.style.zIndex = '9999';
-            // We use absolute positioning inside for the stacking effect
+            container.style.top = '18px';
+            container.style.zIndex = '99999';
+            container.style.pointerEvents = 'none';
+
+            if (isAdminPage()) {
+                container.style.right = '20px';
+                container.style.left = 'auto';
+                container.style.transform = 'none';
+            } else {
+                container.style.left = '50%';
+                container.style.right = 'auto';
+                container.style.transform = 'translateX(-50%)';
+            }
+
             document.body.appendChild(container);
         }
         return container;
@@ -17,173 +28,198 @@
 
     function updateToasts() {
         const container = document.getElementById('toast-container');
-        if(!container) return;
-        
-        // Only get actual toasts
+        if (!container) return;
+
+        const admin = isAdminPage();
         const toasts = Array.from(container.querySelectorAll('.custom-toast'));
         toasts.forEach((toast, index) => {
-            if(toast.dataset.isDragging === 'true') return;
+            if (toast.dataset.isDragging === 'true' || toast.dataset.isClosing === 'true') return;
 
-            toast.style.transition = 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)';
-            if(index > 3) {
-                toast.style.opacity = 0;
-                toast.style.transform = `translateY(${index * 12}px) scale(0.8)`;
+            toast.style.transition = 'transform 0.34s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.26s ease';
+            const baseX = admin ? '0px' : '-50%';
+            if (index > 3) {
+                toast.style.opacity = '0';
+                toast.style.transform = `translate(${baseX}, ${index * 11}px) scale(0.84)`;
                 toast.style.pointerEvents = 'none';
-                setTimeout(() => { if(toast.parentNode) toast.remove(); }, 300);
+                setTimeout(() => { if (toast.parentNode) toast.remove(); }, 280);
             } else {
                 const scale = 1 - (index * 0.05);
-                const translateY = index * 12; // push down
-                toast.style.transform = `translateY(${translateY}px) scale(${scale})`;
-                toast.style.zIndex = 100 - index;
-                toast.style.opacity = 1 - (index * 0.15);
+                const translateY = index * 11;
+                toast.style.transform = `translate(${baseX}, ${translateY}px) scale(${scale})`;
+                toast.style.zIndex = String(100 - index);
+                toast.style.opacity = String(Math.max(0.35, 1 - (index * 0.18)));
             }
         });
     }
 
-    window.createToast = function({ title = '', description = '', svg = '', timeout = 2500, type = 'success', top = 20 }) {
+    window.createToast = function({ title = '', description = '', svg = '', timeout = 2600, type = 'success', top = 18 }) {
         const container = getToastContainer();
-        container.style.top = top + 'px';
+        const admin = isAdminPage();
+        container.style.top = Math.max(12, Number(top) || 18) + 'px';
 
         const toast = document.createElement('div');
         toast.className = 'custom-toast';
         toast.setAttribute('role', 'alert');
-        
-        // Base styling for toast (Modern sleek design)
-        toast.style.position = 'absolute';
-        toast.style.top = '0';
-        toast.style.right = '0';
-        const isMobile = window.innerWidth <= 480;
-        toast.style.width = isMobile ? 'calc(100vw - 40px)' : 'max-content';
-        toast.style.minWidth = isMobile ? '0' : '280px';
-        toast.style.maxWidth = isMobile ? 'calc(100vw - 40px)' : '360px';
-        toast.style.padding = isMobile ? '12px 14px' : '14px 18px';
-        toast.style.borderRadius = '12px';
-        toast.style.boxShadow = '0 10px 40px rgba(0, 0, 0, 0.2), 0 2px 10px rgba(0, 0, 0, 0.1)';
-        toast.style.display = 'flex';
-        toast.style.alignItems = 'flex-start';
-        toast.style.gap = isMobile ? '10px' : '14px';
-        toast.style.cursor = 'grab';
-        toast.style.backdropFilter = 'blur(12px)';
-        toast.style.WebkitBackdropFilter = 'blur(12px)';
-        
-        // Initial state for entrance animation
-        toast.style.transform = 'translateY(-20px) scale(0.95)';
-        toast.style.opacity = '0';
-        
-        // Modern Dark Theme
-        let bgColor = 'rgba(17, 24, 39, 0.95)'; // Gray-900 glass
-        let borderColor = 'rgba(255, 255, 255, 0.08)';
-        let textColor = '#F9FAFB'; // Gray-50
-        let descColor = '#9CA3AF'; // Gray-400
-        let iconColor = '#10B981'; // Emerald-500
-        
-        let titleLower = title ? title.toLowerCase() : '';
-        let isError = type === 'error' || titleLower.includes('error') || titleLower.includes('fail') || titleLower.includes('wrong') || titleLower.includes('denied');
 
-        if (isError) {
-            iconColor = '#EF4444'; // Red-500
-            bgColor = 'rgba(35, 15, 15, 0.95)'; // Dark red tinted glass
-            borderColor = 'rgba(239, 68, 68, 0.15)'; // Red tinted border
-        }
-
-        let iconHtml = svg || (isError 
-            ? `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${iconColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`
-            : `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${iconColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`
+        const titleLower = (title || '').toLowerCase();
+        const titleClean = titleLower.replace(/[!.:]+/g, '').trim();
+        const descLower = (description || '').toLowerCase();
+        const isError = type === 'error'
+            || titleLower.includes('error') || titleLower.includes('fail') || titleLower.includes('wrong') || titleLower.includes('denied') || titleLower.includes('invalid')
+            || descLower.includes('failed') || descLower.includes('invalid');
+        const isWarning = !isError && (
+            type === 'warning' || titleLower.includes('warning') || titleLower.includes('required') || titleLower.includes('expired')
         );
 
-        toast.style.backgroundColor = bgColor;
-        toast.style.border = `1px solid ${borderColor}`;
-        toast.style.color = textColor;
-        toast.style.fontFamily = "'Inter', 'Anek Bangla', sans-serif";
+        let iconColor = '#10b981';
+        let iconBg = 'rgba(16, 185, 129, 0.16)';
+        let borderColor = 'rgba(255, 255, 255, 0.14)';
 
-        let contentHtml = '';
-        if (title && description) {
-            contentHtml = `<div style="display: flex; flex-direction: column; gap: 4px; margin-top: 1px;">
-                <span style="font-weight: 600; font-size: 14px; letter-spacing: -0.2px; color: ${textColor};">${title}</span>
-                <span style="font-size: 13px; font-weight: 400; color: ${descColor}; line-height: 1.4;">${description}</span>
-            </div>`;
-        } else {
-            contentHtml = `<span style="font-weight: 500; font-size: 14px; margin-top: 1px; letter-spacing: -0.1px; color: ${textColor};">${description || title}</span>`;
+        if (isError) {
+            iconColor = '#ef4444';
+            iconBg = 'rgba(239, 68, 68, 0.18)';
+            borderColor = 'rgba(239, 68, 68, 0.34)';
+        } else if (isWarning) {
+            iconColor = '#f59e0b';
+            iconBg = 'rgba(245, 158, 11, 0.18)';
+            borderColor = 'rgba(245, 158, 11, 0.32)';
         }
 
+        const iconSvg = isError
+            ? `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${iconColor}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>`
+            : (isWarning
+                ? `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${iconColor}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>`
+                : `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${iconColor}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>`);
+
+        const displayText = (description || '').trim() || (title || '').trim() || 'Done';
+
+        const baseX = admin ? '0px' : '-50%';
+        toast.style.position = 'absolute';
+        toast.style.top = '0';
+        if (admin) {
+            toast.style.right = '0';
+            toast.style.left = 'auto';
+            toast.style.transformOrigin = 'top right';
+        } else {
+            toast.style.left = '0';
+            toast.style.right = 'auto';
+            toast.style.transformOrigin = 'top center';
+        }
+
+        toast.style.pointerEvents = 'auto';
+        toast.style.display = 'inline-flex';
+        toast.style.alignItems = 'center';
+        toast.style.gap = '10px';
+        toast.style.padding = '11px 20px 11px 13px';
+        toast.style.borderRadius = '9999px';
+        toast.style.backgroundColor = 'rgba(9, 9, 11, 0.94)';
+        toast.style.border = `1px solid ${borderColor}`;
+        toast.style.color = '#f8fafc';
+        toast.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.16)';
+        toast.style.backdropFilter = 'blur(14px)';
+        toast.style.WebkitBackdropFilter = 'blur(14px)';
+        toast.style.fontFamily = "'Inter', 'Anek Bangla', sans-serif";
+        toast.style.fontSize = '13.5px';
+        toast.style.fontWeight = '600';
+        toast.style.letterSpacing = '-0.01em';
+        toast.style.lineHeight = '1.35';
+        toast.style.width = 'max-content';
+        toast.style.maxWidth = 'calc(100vw - 32px)';
+        toast.style.cursor = 'grab';
+        toast.style.userSelect = 'none';
+        toast.style.transform = `translate(${baseX}, -18px) scale(0.88)`;
+        toast.style.opacity = '0';
+
         toast.innerHTML = `
-            <div style="display: flex; align-items: flex-start; gap: 12px; width: 100%;">
-                <span style="display: flex; align-items: center; justify-content: center; margin-top: 1px; flex-shrink: 0;">${iconHtml}</span>
-                ${contentHtml}
-            </div>
+            <span style="width:26px;height:26px;border-radius:9999px;background:${iconBg};display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${iconSvg}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:normal;word-break:break-word;">${displayText}</span>
         `;
 
-        // Swipe-to-dismiss logic
+        const removeToast = (dirX = 0) => {
+            if (toast.dataset.isClosing === 'true') return;
+            toast.dataset.isClosing = 'true';
+            toast.style.transition = 'transform 0.26s ease, opacity 0.22s ease';
+            if (dirX > 0) {
+                toast.style.transform = `translate(calc(${baseX} + 120%), 0px) scale(0.92)`;
+            } else if (dirX < 0) {
+                toast.style.transform = `translate(calc(${baseX} - 120%), 0px) scale(0.92)`;
+            } else {
+                toast.style.transform = `translate(${baseX}, -16px) scale(0.88)`;
+            }
+            toast.style.opacity = '0';
+            setTimeout(() => {
+                if (toast.parentNode) toast.remove();
+                updateToasts();
+            }, 260);
+        };
+
         let startX = 0;
+        let startY = 0;
         let isDragging = false;
-        
-        const onStart = (clientX) => {
-            startX = clientX;
+        let moved = false;
+
+        const onStart = (x, y) => {
+            startX = x;
+            startY = y;
             isDragging = true;
+            moved = false;
             toast.dataset.isDragging = 'true';
             toast.style.transition = 'none';
             toast.style.cursor = 'grabbing';
         };
 
-        const onMove = (clientX) => {
+        const onMove = (x, y) => {
             if (!isDragging) return;
-            const diffX = clientX - startX;
+            const dx = x - startX;
+            const dy = y - startY;
+            if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
             const index = Array.from(container.querySelectorAll('.custom-toast')).indexOf(toast);
             const baseScale = 1 - (index * 0.05);
-            const baseY = index * 12;
-            
-            if (diffX > 0) { 
-                toast.style.transform = `translate(${diffX}px, ${baseY}px) scale(${baseScale})`;
-                toast.style.opacity = Math.max(0, (1 - (index * 0.15)) - (diffX / 200));
+            const baseY = index * 11;
+
+            if (Math.abs(dx) >= Math.abs(dy)) {
+                toast.style.transform = `translate(calc(${baseX} + ${dx}px), ${baseY}px) scale(${baseScale})`;
+                toast.style.opacity = String(Math.max(0, (1 - (index * 0.18)) - (Math.abs(dx) / 180)));
+            } else if (dy < 0) {
+                toast.style.transform = `translate(${baseX}, ${baseY + dy}px) scale(${baseScale})`;
+                toast.style.opacity = String(Math.max(0, (1 - (index * 0.18)) + (dy / 100)));
             }
         };
 
-        const removeToast = () => {
-            toast.style.transition = 'all 0.3s ease';
-            toast.style.transform = 'translateX(120%)';
-            toast.style.opacity = 0;
-            setTimeout(() => {
-                if(toast.parentNode) toast.remove();
-                updateToasts();
-            }, 300);
-        };
-
-        const onEnd = (clientX) => {
+        const onEnd = (x, y) => {
             if (!isDragging) return;
             isDragging = false;
             toast.dataset.isDragging = 'false';
             toast.style.cursor = 'grab';
-            
-            const diffX = clientX - startX;
-            if (diffX > 50) {
-                removeToast();
+
+            const dx = x - startX;
+            const dy = y - startY;
+            if (Math.abs(dx) > 45) {
+                removeToast(dx);
+            } else if (dy < -24) {
+                removeToast(0);
             } else {
-                updateToasts(); // Reset to calculated position
+                updateToasts();
             }
         };
 
-        toast.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX), {passive: true});
-        toast.addEventListener('touchmove', (e) => onMove(e.touches[0].clientX), {passive: true});
-        toast.addEventListener('touchend', (e) => onEnd(e.changedTouches[0].clientX));
+        toast.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+        toast.addEventListener('touchmove', (e) => onMove(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+        toast.addEventListener('touchend', (e) => onEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY));
 
-        toast.addEventListener('mousedown', (e) => onStart(e.clientX));
-        toast.addEventListener('mousemove', (e) => onMove(e.clientX));
-        toast.addEventListener('mouseup', (e) => onEnd(e.clientX));
-        toast.addEventListener('mouseleave', (e) => { if (isDragging) onEnd(e.clientX); });
+        toast.addEventListener('mousedown', (e) => onStart(e.clientX, e.clientY));
+        toast.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+        toast.addEventListener('mouseup', (e) => onEnd(e.clientX, e.clientY));
+        toast.addEventListener('mouseleave', (e) => { if (isDragging) onEnd(e.clientX, e.clientY); });
+        toast.addEventListener('click', () => { if (!moved) removeToast(admin ? 1 : 0); });
 
-        // Add to DOM
         container.prepend(toast);
-        
-        // Trigger initial animation
-        setTimeout(() => updateToasts(), 10);
+        requestAnimationFrame(() => requestAnimationFrame(() => updateToasts()));
 
-        // Auto-remove after timeout
-        let timeoutId = setTimeout(removeToast, timeout);
-        
-        // Pause timeout on hover
+        let timeoutId = setTimeout(() => removeToast(admin ? 1 : 0), timeout);
         toast.addEventListener('mouseenter', () => clearTimeout(timeoutId));
         toast.addEventListener('mouseleave', () => {
-            if(!isDragging) timeoutId = setTimeout(removeToast, timeout / 2);
+            if (!isDragging) timeoutId = setTimeout(() => removeToast(admin ? 1 : 0), Math.max(900, timeout / 2));
         });
     };
 })();

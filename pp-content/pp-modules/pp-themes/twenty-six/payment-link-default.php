@@ -3,31 +3,47 @@
         http_response_code(403);
         exit('Direct access not allowed');
     }
+
+    $primaryColor = !empty($data['options']['primary_color']) ? $data['options']['primary_color'] : '#2563eb';
+    $primaryRgba12 = pp_hexToRgba($primaryColor, 0.12);
+    $primaryRgba20 = pp_hexToRgba($primaryColor, 0.20);
+    $primaryRgba30 = pp_hexToRgba($primaryColor, 0.30);
+
+    $brandName = ($data['brand']['name'] == "--" || empty($data['brand']['name']))
+        ? ($data['brand']['identifyName'] ?? 'Merchant')
+        : $data['brand']['name'];
+
+    $defaultLinkLogo = get_env('payment-link-default-logo', $data['brand']['id']);
+    $displayLogo = (!empty($defaultLinkLogo) && $defaultLinkLogo !== '--') ? $defaultLinkLogo : ($data['brand']['logo'] ?? '');
+
+    $currency = $data['paymentLink']['currency'] ?? ($data['brand']['locale']['currency'] ?? 'BDT');
+    $payNowText = $data['lang']['pay_now'] ?? 'Pay Now';
+    $watermarkText = trim($data['options']['watermark_text'] ?? '');
+    if ($watermarkText === '' || $watermarkText === '--') {
+        $watermarkText = 'Secured by Profess0rPay';
+    }
+
+    $hasBgImage = (!empty($data['options']['enable_bg_image']) && $data['options']['enable_bg_image'] === 'enabled' && !empty($data['options']['background_image']));
+    $bgImage = $hasBgImage ? $data['options']['background_image'] : '';
 ?>
-
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= htmlspecialchars($data['brand']['locale']['language'] ?? ($_SESSION['ui_language'] ?? 'en'), ENT_QUOTES, 'UTF-8') ?>" dir="<?= pp_lang_dir($data['brand']['locale']['language'] ?? null) ?>">
 <head>
+    <?php pp_browser_error_script('payment-link'); ?>
     <meta charset="utf-8">
-    <meta name="author" content="Softnio">
+    <meta name="author" content="Profess0rPay">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title><?php echo $data['lang']['payment_link'] ?? 'Payment Link'; ?> - <?php echo $data['brand']['name'];?></title>
-    <link rel="shortcut icon" href="<?php echo $data['brand']['favicon'];?>">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <?php
-       echo pp_assets('head');
-    ?>
-
     <?php
         $seoTitle = trim($data['options']['seo_title'] ?? '');
         $seoDesc  = trim($data['options']['seo_description'] ?? '');
         $seoKey   = trim($data['options']['seo_keywords'] ?? '');
-        $analyticsCode = trim($data['options']['analytics_code'] ?? '');
 
         if ($seoTitle !== '' && $seoTitle !== '--') {
             echo '<title>' . htmlspecialchars($seoTitle) . '</title>' . PHP_EOL;
             echo '<meta name="title" content="' . htmlspecialchars($seoTitle) . '">' . PHP_EOL;
             echo '<meta property="og:title" content="' . htmlspecialchars($seoTitle) . '">' . PHP_EOL;
+        } else {
+            echo '<title>' . htmlspecialchars(($data['lang']['payment_link'] ?? 'Payment Link') . ' - ' . $brandName) . '</title>' . PHP_EOL;
         }
 
         if ($seoDesc !== '' && $seoDesc !== '--') {
@@ -38,200 +54,551 @@
         if ($seoKey !== '' && $seoKey !== '--') {
             echo '<meta name="keywords" content="' . htmlspecialchars($seoKey) . '">' . PHP_EOL;
         }
-
-        if ($analyticsCode !== '' && $analyticsCode !== '--') {
-            echo $analyticsCode;
-        }
-
-        // Clean Background
-        $bgStyle = 'background: #f4f7fe; min-height: 100vh;';
-        if (!empty($data['options']['enable_bg_image']) && $data['options']['enable_bg_image'] === 'enabled' && !empty($data['options']['background_image'])) {
-            $bgImage = $data['options']['background_image'];
-            $bgStyle = "background-image: url('{$bgImage}'); background-size: cover; background-position: center; background-repeat: no-repeat; background-attachment: fixed; min-height: 100vh;";
-        }
     ?>
+    <link rel="shortcut icon" href="<?php echo htmlspecialchars($data['brand']['favicon'] ?? ''); ?>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <?php echo pp_assets('head'); ?>
 
     <style>
+        :root {
+            --pl-primary: <?php echo htmlspecialchars($primaryColor); ?>;
+            --pl-primary-12: <?php echo $primaryRgba12; ?>;
+            --pl-primary-20: <?php echo $primaryRgba20; ?>;
+            --pl-primary-30: <?php echo $primaryRgba30; ?>;
+            --pl-ink: #0f172a;
+            --pl-muted: #64748b;
+            --pl-subtle: #94a3b8;
+            --pl-line: #e2e8f0;
+            --pl-surface: #ffffff;
+            --pl-soft: #f8fafc;
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            color: var(--pl-ink);
+            -webkit-font-smoothing: antialiased;
+        }
+
         body {
-            font-family: 'Inter', sans-serif;
-            color: #1f2937;
-        }
-        
-        .btn-primary {
-            --tblr-btn-border-color: transparent;
-            --tblr-btn-hover-border-color: transparent;
-            --tblr-btn-active-border-color: transparent;
-            --tblr-btn-color: #ffffff;
-            --tblr-btn-bg: <?php echo !empty($data['options']['primary_color']) ? $data['options']['primary_color'] : '#0455A4'; ?>;
-            --tblr-btn-hover-color: #ffffff;
-            --tblr-btn-hover-bg: <?php echo pp_hexToRgba(!empty($data['options']['primary_color']) ? $data['options']['primary_color'] : '#0455A4', 0.9); ?>;
-            --tblr-btn-active-color: #ffffff;
-            --tblr-btn-active-bg: <?php echo pp_hexToRgba(!empty($data['options']['primary_color']) ? $data['options']['primary_color'] : '#0455A4', 0.95); ?>;
-            --tblr-btn-box-shadow: 0 4px 12px <?php echo pp_hexToRgba(!empty($data['options']['primary_color']) ? $data['options']['primary_color'] : '#0455A4', 0.2); ?>;
-            border: none;
-            transition: all 0.2s ease;
-        }
-        
-        .btn-primary:hover {
-            transform: translateY(-2px);
+            <?php if ($hasBgImage): ?>
+            background-image: url('<?php echo htmlspecialchars($bgImage, ENT_QUOTES, 'UTF-8'); ?>');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
+            <?php else: ?>
+            background-color: #f8fafc;
+            background-image:
+                linear-gradient(to right, rgba(226, 232, 240, 0.55) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(226, 232, 240, 0.55) 1px, transparent 1px);
+            background-size: 96px 96px;
+            background-position: center top;
+            <?php endif; ?>
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 32px 16px;
         }
 
-        .clean-card {
-            background: #ffffff;
-            border-radius: 24px;
-            border: none;
-            box-shadow: 0 20px 40px rgba(0,0,0,0.06), 0 1px 3px rgba(0,0,0,0.05);
+        .pl-shell {
+            width: 100%;
+            max-width: 440px;
+            margin: 0 auto;
+        }
+
+        .pl-card {
+            background: var(--pl-surface);
+            border: 1px solid rgba(226, 232, 240, 0.95);
+            border-radius: 22px;
+            box-shadow:
+                0 20px 50px -12px rgba(15, 23, 42, 0.08),
+                0 4px 14px -4px rgba(15, 23, 42, 0.04);
             overflow: hidden;
-            position: relative;
         }
 
-        .form-control, .form-select {
-            background-color: #f9fafb !important;
-            border: 1px solid #e5e7eb !important;
-            color: #1f2937 !important;
-            border-radius: 12px;
-            padding: 12px 16px;
-            font-size: 15px;
-            transition: all 0.2s ease;
+        /* Merchant Header */
+        .pl-header {
+            padding: 28px 28px 22px;
+            border-bottom: 1px solid #f1f5f9;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            background: linear-gradient(180deg, #ffffff 0%, #fcfdff 100%);
         }
 
-        .form-control:focus, .form-select:focus {
-            background-color: #ffffff !important;
-            border-color: <?php echo $data['options']['primary_color'] ?? '#e2136e'; ?> !important;
-            box-shadow: 0 0 0 4px <?php echo pp_hexToRgba($data['options']['primary_color'] ?? '#e2136e', 0.15); ?> !important;
-        }
-
-        .form-label {
-            color: #4b5563 !important;
-            font-weight: 600;
-            margin-bottom: 0.5rem;
-            font-size: 14px;
-        }
-
-        .brand-logo-container {
-            width: 85px; 
-            height: 85px; 
-            margin: 0 auto 16px auto; 
+        .pl-avatar {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            background: #ffffff;
+            border: 1px solid var(--pl-line);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+            padding: 4px;
+            flex-shrink: 0;
             display: flex;
             align-items: center;
             justify-content: center;
+            overflow: hidden;
+        }
+
+        .pl-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            border-radius: 10px;
+        }
+
+        .pl-merchant-meta {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .pl-merchant-name {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--pl-ink);
+            letter-spacing: -0.02em;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            line-height: 1.25;
+        }
+
+        .pl-merchant-name span {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .pl-verified-icon {
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+        }
+
+        .pl-merchant-sub {
+            margin: 3px 0 0;
+            font-size: 13px;
+            color: var(--pl-muted);
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .pl-live-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+            flex-shrink: 0;
+        }
+
+        /* Card Body */
+        .pl-body {
+            padding: 24px 28px 26px;
+        }
+
+        .pl-intro {
+            margin-bottom: 20px;
+        }
+
+        .pl-intro-title {
+            margin: 0 0 4px;
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--pl-ink);
+            letter-spacing: -0.015em;
+        }
+
+        .pl-intro-desc {
+            margin: 0;
+            font-size: 13.5px;
+            color: var(--pl-muted);
+            line-height: 1.5;
+        }
+
+        /* Form Fields generated by pp_renderFormFields */
+        #form .mb-3 {
+            margin-bottom: 16px !important;
+        }
+
+        #form .form-label {
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            color: #334155 !important;
+            margin-bottom: 7px !important;
+            letter-spacing: -0.005em;
+        }
+
+        #form .input-group.input-group-lg {
+            display: flex;
+            align-items: stretch;
+            border-radius: 14px;
+            border: 1.5px solid var(--pl-line);
+            background: var(--pl-soft);
+            overflow: hidden;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+        }
+
+        #form .input-group.input-group-lg:focus-within {
             background: #ffffff;
-            border-radius: 50%;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.06);
-            padding: 4px;
+            border-color: var(--pl-primary);
+            box-shadow: 0 0 0 4px var(--pl-primary-12);
         }
 
-        .brand-logo-container img {
-            width: 100%; 
-            height: 100%; 
-            object-fit: cover; 
-            border-radius: 50%;
+        #form .input-group.input-group-lg .input-group-text {
+            background: transparent !important;
+            border: none !important;
+            border-right: 1px solid var(--pl-line) !important;
+            color: #475569 !important;
+            font-size: 14px !important;
+            font-weight: 700 !important;
+            padding: 0 16px !important;
+            letter-spacing: 0.03em;
+            display: flex;
+            align-items: center;
         }
 
-        .brand-title {
-            font-weight: 800; 
-            font-size: 24px; 
-            color: #111827;
-            display: flex; 
-            align-items: center; 
-            justify-content: center; 
-            margin-bottom: 4px;
+        #form .input-group.input-group-lg .form-control {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: var(--pl-ink) !important;
+            font-size: 22px !important;
+            font-weight: 700 !important;
+            font-variant-numeric: tabular-nums;
+            padding: 13px 16px !important;
+            height: 54px;
+            line-height: 1.2;
         }
 
-        .brand-subtitle {
-            color: #6b7280; 
-            font-size: 14px; 
+        #form .input-group.input-group-lg .form-control::placeholder {
+            color: #cbd5e1;
             font-weight: 500;
         }
-        .btn-pay-now {
-            background: linear-gradient(135deg, var(--tblr-btn-bg) 0%, <?php echo pp_hexToRgba($data['options']['primary_color'] ?? '#e2136e', 0.8); ?> 100%);
+
+        #form .form-control:not(.input-group .form-control),
+        #form .form-select {
+            background-color: var(--pl-soft) !important;
+            border: 1.5px solid var(--pl-line) !important;
+            color: var(--pl-ink) !important;
+            border-radius: 12px !important;
+            padding: 11px 14px !important;
+            font-size: 14.5px !important;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+        }
+
+        #form .form-control:not(.input-group .form-control):focus,
+        #form .form-select:focus {
+            background-color: #ffffff !important;
+            border-color: var(--pl-primary) !important;
+            box-shadow: 0 0 0 4px var(--pl-primary-12) !important;
+            outline: none;
+        }
+
+        /* Quick Amount Chips */
+        .pl-quick-amounts {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-top: 10px;
+            margin-bottom: 18px;
+        }
+
+        .pl-chip {
+            appearance: none;
+            border: 1px solid var(--pl-line);
+            background: #ffffff;
+            color: #334155;
+            font-size: 13px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            padding: 8px 6px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.16s ease;
+            text-align: center;
+        }
+
+        .pl-chip:hover {
+            border-color: var(--pl-primary);
+            color: var(--pl-primary);
+            background: var(--pl-primary-12);
+        }
+
+        .pl-chip.is-active {
+            border-color: var(--pl-primary);
+            background: var(--pl-primary);
+            color: #ffffff;
+            box-shadow: 0 4px 10px var(--pl-primary-20);
+        }
+
+        /* Primary CTA */
+        .pl-cta-wrap {
+            margin-top: 20px;
+        }
+
+        .pl-btn-pay {
+            width: 100%;
+            height: 50px;
             border: none;
-            color: #fff;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            box-shadow: 0 4px 15px <?php echo pp_hexToRgba($data['options']['primary_color'] ?? '#e2136e', 0.3); ?>;
+            border-radius: 12px;
+            background: var(--pl-primary);
+            color: #ffffff;
+            font-size: 15.5px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+            box-shadow: 0 6px 18px -4px var(--pl-primary-30);
+            transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
         }
-        .btn-pay-now:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 25px <?php echo pp_hexToRgba($data['options']['primary_color'] ?? '#e2136e', 0.4); ?>;
+
+        .pl-btn-pay:hover:not(:disabled) {
+            filter: brightness(0.95);
+            transform: translateY(-1px);
+            box-shadow: 0 10px 24px -6px var(--pl-primary-30);
         }
-        .btn-pay-now:active {
-            transform: translateY(1px);
+
+        .pl-btn-pay:active:not(:disabled) {
+            transform: translateY(0);
+        }
+
+        .pl-btn-pay:disabled {
+            opacity: 0.72;
+            cursor: not-allowed;
+        }
+
+        /* Trust Bar */
+        .pl-trust {
+            padding: 14px 28px;
+            background: #f8fafc;
+            border-top: 1px solid #f1f5f9;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 12px;
+            color: var(--pl-muted);
+            font-weight: 500;
+        }
+
+        .pl-trust-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .pl-trust-item svg {
+            width: 15px;
+            height: 15px;
+            color: #10b981;
+            flex-shrink: 0;
+        }
+
+        /* Footer */
+        .pl-footer {
+            margin-top: 18px;
+            text-align: center;
+            font-size: 12.5px;
+            color: var(--pl-subtle);
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .pl-footer svg {
+            width: 14px;
+            height: 14px;
+            color: #94a3b8;
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 20px 14px;
+            }
+            .pl-header {
+                padding: 22px 20px 18px;
+            }
+            .pl-body {
+                padding: 20px 20px 22px;
+            }
+            .pl-trust {
+                padding: 13px 20px;
+                flex-wrap: wrap;
+                justify-content: center;
+            }
         }
     </style>
 </head>
-<body style="<?= $bgStyle ?>">
-    <div class="container container-tight py-5">
-        <div class="text-center mb-4 mt-2">
-            <div class="brand-logo-container">
-                <?php 
-                    $default_link_logo = get_env('payment-link-default-logo', $data['brand']['id']);
-                    $display_logo = (!empty($default_link_logo) && $default_link_logo !== '--') ? $default_link_logo : $data['brand']['logo'];
-                ?>
-                <img src="<?php echo $display_logo;?>" alt="Logo">
-            </div>
-            
-            <h1 class="brand-title">
-                <?php echo ($data['brand']['name'] == "--") ? $data['brand']['identifyName'] : $data['brand']['name']; ?>
-                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="#3b82f6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 6px;"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
-            </h1>
-        </div>
-        
-        <div class="card clean-card">
-          <div class="card-body p-4 p-md-5">
-            <div class="text-center mb-4">
-                <h2 style="font-weight: 800; color: #111827; font-size: 22px; margin-bottom: 6px;">Enter Amount to Pay</h2>
-                <p style="color: #6b7280; font-size: 14px;">Please fill in your details and the amount in BDT.</p>
+<body>
+    <div class="pl-shell">
+        <div class="pl-card">
+            <div class="pl-header">
+                <div class="pl-avatar">
+                    <img src="<?php echo htmlspecialchars($displayLogo); ?>" alt="<?php echo htmlspecialchars($brandName); ?>">
+                </div>
+                <div class="pl-merchant-meta">
+                    <h1 class="pl-merchant-name">
+                        <span><?php echo htmlspecialchars($brandName); ?></span>
+                        <svg class="pl-verified-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#2563eb" aria-label="Verified">
+                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1.25 14.25-3.5-3.5 1.41-1.41 2.09 2.08 4.84-4.83 1.41 1.41-6.25 6.25z"/>
+                        </svg>
+                    </h1>
+                    <p class="pl-merchant-sub">
+                        <span class="pl-live-dot"></span>
+                        <span>Verified Payment Link</span>
+                    </p>
+                </div>
             </div>
 
-            <form action="" method="POST" id="form" enctype="multipart/form-data">
-                <?php pp_renderFormFields('payment-link-default', $data); ?>
-                
-                <div class="mt-4 pt-2">
-                    <button type="submit" id="payButton" class="btn btn-primary btn-pay-now w-100 py-3" style="font-size: 16px; font-weight: 700; border-radius: 12px;">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11" /></svg> 
-                        <?php echo $data['lang']['pay_now'] ?? 'Pay Now'; ?>
-                    </button>
+            <div class="pl-body">
+                <div class="pl-intro">
+                    <h2 class="pl-intro-title">Enter Amount to Pay</h2>
+                    <p class="pl-intro-desc">Fill in the amount in <?php echo htmlspecialchars($currency); ?> to proceed to checkout.</p>
                 </div>
-            </form>
-          </div>
+
+                <form action="" method="POST" id="form" enctype="multipart/form-data">
+                    <?php pp_renderFormFields('payment-link-default', $data); ?>
+
+                    <div class="pl-quick-amounts" id="quickAmounts" style="display: none;">
+                        <button type="button" class="pl-chip" data-amount="100">100</button>
+                        <button type="button" class="pl-chip" data-amount="500">500</button>
+                        <button type="button" class="pl-chip" data-amount="1000">1,000</button>
+                        <button type="button" class="pl-chip" data-amount="2000">2,000</button>
+                    </div>
+
+                    <div class="pl-cta-wrap">
+                        <button type="submit" id="payButton" class="pl-btn-pay">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                            </svg>
+                            <span id="payButtonText"><?php echo htmlspecialchars($payNowText); ?></span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="pl-trust">
+                <span class="pl-trust-item">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                        <path d="m9 12 2 2 4-4"></path>
+                    </svg>
+                    <span>256-bit SSL Encrypted</span>
+                </span>
+                <span class="pl-trust-item">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path>
+                    </svg>
+                    <span>Instant Checkout</span>
+                </span>
+            </div>
         </div>
-        
-        <div class="text-center mt-4">
-            <span style="font-size: 12px; color: #9ca3af; font-weight: 500;">Secured by Profess0rPay</span>
+
+        <div class="pl-footer">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span><?php echo htmlspecialchars($watermarkText); ?></span>
         </div>
     </div>
 
-    <?php
-       echo pp_assets('footer');
-    ?>
+    <?php echo pp_assets('footer'); ?>
 
     <script data-cfasync="false">
         $(document).ready(function() {
-            // Prevent initial zero in amount field
-            $('input[name="amount"]').on('input', function() {
+            var $amountInput = $('input[name="amount"]');
+            var $quickWrap = $('#quickAmounts');
+            var $chips = $('.pl-chip');
+            var $payBtn = $('#payButton');
+            var basePayLabel = <?php echo json_encode($payNowText); ?>;
+            var currencyCode = <?php echo json_encode($currency); ?>;
+
+            function buildBtnContent(label) {
+                return '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg><span id="payButtonText">' + label + '</span>';
+            }
+
+            function syncAmountUI() {
+                var raw = $.trim($amountInput.val() || '');
+                var num = parseFloat(raw);
+
+                $chips.removeClass('is-active');
+                if (raw !== '') {
+                    $chips.filter('[data-amount="' + raw + '"]').addClass('is-active');
+                }
+
+                if (!isNaN(num) && num > 0) {
+                    var formatted = Number.isInteger(num) ? num.toLocaleString('en-US') : num.toFixed(2);
+                    $('#payButtonText').text('Pay ' + formatted + ' ' + currencyCode);
+                } else {
+                    $('#payButtonText').text(basePayLabel);
+                }
+            }
+
+            if ($amountInput.length && !$amountInput.prop('readonly')) {
+                $amountInput.attr('placeholder', '0.00');
+                // Place quick-amount chips right under the amount field group
+                var $amountGroup = $amountInput.closest('.mb-3');
+                if ($amountGroup.length) {
+                    $quickWrap.insertAfter($amountGroup).show();
+                } else {
+                    $quickWrap.show();
+                }
+            }
+
+            $chips.on('click', function() {
+                var val = $(this).data('amount');
+                $amountInput.val(val).trigger('input').focus();
+            });
+
+            $amountInput.on('input', function() {
                 if ($(this).val() === '0') {
                     $(this).val('');
                 }
+                syncAmountUI();
             });
 
+            syncAmountUI();
+
             $('#form').on('submit', function(e) {
-                e.preventDefault(); 
+                e.preventDefault();
 
-                var formData = $(this).serialize(); 
+                var formData = $(this).serialize();
+                var currentLabel = $('#payButtonText').text() || basePayLabel;
 
-                document.querySelector("#payButton").innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
+                $payBtn.prop('disabled', true).html('<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div><span>Processing...</span>');
 
                 $.ajax({
                     url: window.location.href,
                     type: 'POST',
                     dataType: 'json',
-                    data: formData, 
+                    data: formData,
                     success: function(data) {
-                        document.querySelector("#payButton").innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11" /></svg> <?php echo $data['lang']['pay_now'] ?? 'Pay Now'; ?>';
-
                         if (data.status == "true") {
                             location.href = data.redirect;
                         } else {
+                            $payBtn.prop('disabled', false).html(buildBtnContent(currentLabel));
                             createToast({
                                 title: data.title,
                                 description: data.message,
@@ -240,8 +607,8 @@
                             });
                         }
                     },
-                    error: function(xhr, status, error) {
-                        document.querySelector("#payButton").innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11" /></svg> <?php echo $data['lang']['pay_now'] ?? 'Pay Now'; ?>';
+                    error: function(xhr) {
+                        $payBtn.prop('disabled', false).html(buildBtnContent(currentLabel));
                         createToast({
                             title: 'Error ' + xhr.status,
                             description: xhr.responseText ? xhr.responseText.substring(0, 100) : 'No response text',
@@ -255,5 +622,3 @@
     </script>
 </body>
 </html>
-
-

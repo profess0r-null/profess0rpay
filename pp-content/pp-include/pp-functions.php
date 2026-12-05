@@ -12,9 +12,13 @@
 
     $pp_functions_loaded = true;
     
+    require_once __DIR__.'/pp-network-policy.php';
+    require_once __DIR__.'/pp-auth-policy.php';
+    require_once __DIR__.'/pp-payment-settlement.php';
+
     function pp_site_url($type = "Full") {
-        // Detect protocol — also handles reverse proxies (cPanel, Cloudflare, load balancers)
-        // that don't set $_SERVER['HTTPS'] but use X-Forwarded-Proto or CF-Visitor instead
+        
+        
         $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
                 || ($_SERVER['SERVER_PORT'] ?? 80) == 443
                 || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')
@@ -24,46 +28,95 @@
 
         $protocol = $isHttps ? "https://" : "http://";
 
-        // Full host with subdomain
-        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+        
+        $rawHost = trim((string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'localhost'));
+        $host = preg_match('/\A[a-z0-9.-]+(?::[0-9]{1,5})?\z/i', $rawHost) ? $rawHost : 'localhost';
 
-        // Request URI (path after domain)
+        
         $requestUri = $_SERVER['REQUEST_URI'] ?? '';
 
-        // Extract main domain
+        
         $hostParts = explode('.', $host);
         $numParts = count($hostParts);
 
         if ($numParts >= 2) {
-            // Handles domains like example.com or sub.example.com
+            
             $mainDomain = $hostParts[$numParts - 2] . '.' . $hostParts[$numParts - 1];
         } else {
-            $mainDomain = $host; // fallback
+            $mainDomain = $host; 
         }
 
         switch (strtolower($type)) {
             case "fulldomain":
-                return $protocol.$host; // subdomain + main domain
+                return $protocol.$host; 
             case "maindomain":
-                return $mainDomain; // main domain only
+                return $mainDomain; 
             case "full":
             default:
-                return $protocol . $host . $requestUri; // full URL
+                return $protocol . $host . $requestUri; 
         }
     }
 
+    
+    function pp_application_base_path(array $server, ?string $application_root = null): string {
+        $root = realpath($application_root ?? __DIR__ . '/../..');
+        $document_root = !empty($server['DOCUMENT_ROOT']) ? realpath($server['DOCUMENT_ROOT']) : false;
+        if ($root !== false && $document_root !== false) {
+            $root = rtrim(str_replace('\\', '/', $root), '/');
+            $document_root = rtrim(str_replace('\\', '/', $document_root), '/');
+            $same = PHP_OS_FAMILY === 'Windows' ? strcasecmp($root, $document_root) === 0 : $root === $document_root;
+            if ($same) return '/';
+            $prefix = $document_root . '/';
+            $inside = PHP_OS_FAMILY === 'Windows'
+                ? strncasecmp($root, $prefix, strlen($prefix)) === 0
+                : str_starts_with($root, $prefix);
+            if ($inside) return '/' . substr($root, strlen($prefix)) . '/';
+        }
+
+        foreach (['SCRIPT_NAME', 'ORIG_SCRIPT_NAME', 'PHP_SELF'] as $key) {
+            if (preg_match('#^(.*?/)index\.php(?:/.*)?$#i', (string) ($server[$key] ?? ''), $match)) {
+                return $match[1];
+            }
+        }
+        return '/';
+    }
+
+    function pp_resolve_page(array $query, array $server): string {
+        $page = $query['page'] ?? '';
+        if (!is_string($page)) return '404';
+        if ($page === '') {
+            $path = parse_url((string) ($server['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+            $path = is_string($path) ? $path : '';
+            $base = pp_application_base_path($server);
+            if ($base !== '/' && $path === rtrim($base, '/')) {
+                $path = '';
+            } elseif ($base !== '/' && str_starts_with($path, $base)) {
+                $path = substr($path, strlen($base));
+            }
+            $page = ltrim($path, '/');
+            if ($page === 'index.php') {
+                $page = '';
+            } elseif (str_starts_with($page, 'index.php/')) {
+                $page = substr($page, strlen('index.php/'));
+            }
+        }
+        $page = trim($page, '/');
+        if ($page === '') return 'homepageRedirect';
+        return strpos($page, '..') === false && preg_match('/^[a-zA-Z0-9\/_-]+$/', $page) ? $page : '404';
+    }
+
     function getAdminPath($url) {
-        // Remove query string
+        
         $url = explode('?', $url)[0];
 
-        // Find position of admin/
+        
         $pos = strpos($url, 'admin/');
-        if ($pos === false) return ''; // admin/ not found
+        if ($pos === false) return ''; 
 
-        // Get everything after admin/
+        
         $path = substr($url, $pos + strlen('admin/'));
 
-        // Remove leading/trailing slashes
+        
         $path = trim($path, '/');
 
         return $path;
@@ -105,7 +158,7 @@
 
     function connectDatabase() {
         global $db_host, $db_port, $db_user, $db_pass, $db_name;
-        $db_port = $db_port ?? 3306; // fallback
+        $db_port = $db_port ?? 3306; 
 
         static $pdo = null;
         if ($pdo !== null) {
@@ -113,41 +166,43 @@
         }
 
     try {
-            // Build DSN
+            
             $dsn = "mysql:host=$db_host;port=$db_port;dbname=$db_name;charset=utf8mb4";
 
-            // Create PDO instance
+            
             $pdo = new PDO($dsn, $db_user, $db_pass, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,      // Throw exceptions on error
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, // Fetch associative arrays
-                PDO::ATTR_EMULATE_PREPARES => false               // Use native prepared statements
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,      
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, 
+                PDO::ATTR_EMULATE_PREPARES => false               
             ]);
 
             return $pdo;
         } catch (PDOException $e) {
-            die('Database connection failed: ' . $e->getMessage());
+            error_log('Profess0rPay database connection failed.');
+            http_response_code(503);
+            exit('The service is temporarily unavailable.');
         }
     }
 
     function timeAgo($datetime) {
         global $global_response_brand;
 
-        // Determine user timezone or default to Dhaka
+        
         $userTimezone = (!empty($global_response_brand['response'][0]['timezone']) && $global_response_brand['response'][0]['timezone'] !== '--')
             ? $global_response_brand['response'][0]['timezone']
             : 'Asia/Dhaka';
 
-        // Create DateTime objects in the user's timezone
+        
         $tz = new DateTimeZone($userTimezone);
 
-        // Convert the input datetime (assumed UTC) to user's timezone
+        
         $past = new DateTime($datetime, new DateTimeZone('UTC'));
         $past->setTimezone($tz);
 
-        // Get current time in user's timezone
+        
         $now = new DateTime('now', $tz);
 
-        // Calculate difference
+        
         $diff = $now->diff($past);
 
         if ($diff->y > 0) {
@@ -221,7 +276,7 @@
         ];
     }
 
-    // Set a cookie securely (supports all panels)
+    
     function setsCookie($cookieName, $cookieValue, $days = 365) {
         $expiryTime = time() + ($days * 24 * 60 * 60);
     
@@ -232,19 +287,20 @@
             'path' => '/',
             'secure' => $isSecure,
             'httponly' => true,
-            'samesite' => 'Lax', // Use 'None' if cross-domain needed (and use HTTPS)
+            'samesite' => 'Lax', 
         ]);
     }
     
-    // Get the value of a cookie
+    
     function getCookie($cookieName) {
         return $_COOKIE[$cookieName] ?? null;
     }
     
-    // Logout: clear all cookies and destroy session
+    
     function logoutCookie() {
-        // Expire all cookies
+        
         foreach ($_COOKIE as $name => $value) {
+            if ($name === 'pp_login_device') continue;
             setcookie($name, '', [
                 'expires' => time() - 3600,
                 'path' => '/',
@@ -254,7 +310,7 @@
             ]);
         }
     
-        // Clear session
+        
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
@@ -272,22 +328,22 @@
     }   
 
     function getData($tableName, $coloum_name, $type = "* FROM", $params = []) {
-        $pdo = connectDatabase(); // PDO connection
+        $pdo = connectDatabase(); 
 
-        // Build SQL
+        
         $sql = "SELECT $type `$tableName` $coloum_name";
 
         try {
-            $stmt = $pdo->prepare($sql); // prepare statement
+            $stmt = $pdo->prepare($sql); 
 
-            // Bind parameters if any
+            
             foreach ($params as $key => $value) {
-                // Detect integer for proper PDO type
+                
                 $pdoType = is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR;
                 $stmt->bindValue(is_int($key) ? $key + 1 : $key, $value, $pdoType);
             }
 
-            $stmt->execute(); // execute
+            $stmt->execute(); 
 
             $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -306,7 +362,9 @@
             }
 
         } catch (PDOException $e) {
-            error_log("getData PDO Error: " . $e->getMessage());
+            $errMsg = "getData PDO Error: " . $e->getMessage();
+            if (class_exists('Profess0rPayLogger')) { Profess0rPayLogger::log('Database Error', $errMsg, __FILE__, __LINE__); }
+            error_log($errMsg);
             return json_encode(['status' => false, 'response' => []]);
         }
     }
@@ -353,10 +411,15 @@
                 $stmt->bindValue(":val_$colName", $val);
             }
 
-            return $stmt->execute();
+            $saved = $stmt->execute();
+            if (function_exists('ppAdminAuditWriteResult')) ppAdminAuditWriteResult($saved ? $stmt->rowCount() : 0, !$saved);
+            return $saved;
 
         } catch (PDOException $e) {
-            error_log("Insert failed: " . $e->getMessage());
+            if (function_exists('ppAdminAuditWriteResult')) ppAdminAuditWriteResult(0, true);
+            $errMsg = "Insert failed: " . $e->getMessage();
+            if (class_exists('Profess0rPayLogger')) { Profess0rPayLogger::log('Database Error', $errMsg, __FILE__, __LINE__); }
+            error_log($errMsg);
             return false;
         }
     }
@@ -383,23 +446,33 @@
                 $stmt->bindValue(":val$index", $value);
             }
 
-            return $stmt->execute(); 
+            $saved = $stmt->execute();
+            if (function_exists('ppAdminAuditWriteResult')) ppAdminAuditWriteResult($saved ? $stmt->rowCount() : 0, !$saved);
+            return $saved; 
         } catch (PDOException $e) {
-            error_log("updateData PDO Error: " . $e->getMessage());
+            if (function_exists('ppAdminAuditWriteResult')) ppAdminAuditWriteResult(0, true);
+            $errMsg = "updateData PDO Error: " . $e->getMessage();
+            if (class_exists('Profess0rPayLogger')) { Profess0rPayLogger::log('Database Error', $errMsg, __FILE__, __LINE__); }
+            error_log($errMsg);
             return false;
         }
     }
 
     function deleteData($tableName, $condition) {
-        $pdo = connectDatabase(); // PDO connection
+        $pdo = connectDatabase(); 
 
         $sql = "DELETE FROM `$tableName` WHERE $condition";
 
         try {
             $stmt = $pdo->prepare($sql);
-            return $stmt->execute(); // returns true/false
+            $saved = $stmt->execute();
+            if (function_exists('ppAdminAuditWriteResult')) ppAdminAuditWriteResult($saved ? $stmt->rowCount() : 0, !$saved);
+            return $saved; 
         } catch (PDOException $e) {
-            error_log("deleteData PDO Error: " . $e->getMessage());
+            if (function_exists('ppAdminAuditWriteResult')) ppAdminAuditWriteResult(0, true);
+            $errMsg = "deleteData PDO Error: " . $e->getMessage();
+            if (class_exists('Profess0rPayLogger')) { Profess0rPayLogger::log('Database Error', $errMsg, __FILE__, __LINE__); }
+            error_log($errMsg);
             return false;
         }
     }
@@ -428,20 +501,100 @@
 
     function generateStrongPassword($length = 8) {
         $chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@#$%&!';
-        return substr(str_shuffle(str_repeat($chars, 5)), 0, $length);
+        $password = '';
+        for ($index = 0; $index < $length; $index++) $password .= $chars[random_int(0, strlen($chars) - 1)];
+        return $password;
     }
 
     function generateItemID($length = 10, $maxLength = 10)
     {
-        // Ensure length does not exceed max
+        
         $length = ($length > $maxLength) ? $maxLength : $length;
 
         $id = '';
         for ($i = 0; $i < $length; $i++) {
-            $id .= mt_rand(0, 9);
+            $id .= random_int(0, 9);
         }
 
         return $id;
+    }
+
+    function generateOrderID($length = 27)
+    {
+        $length = max(6, (int)$length);
+        $lower = 'abcdefghijklmnopqrstuvwxyz';
+        $upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        $digits = '0123456789';
+        $all = $lower . $upper . $digits;
+        $maxIdx = strlen($all) - 1;
+
+        
+        $chars = [
+            $lower[random_int(0, strlen($lower) - 1)],
+            $upper[random_int(0, strlen($upper) - 1)],
+            $digits[random_int(0, strlen($digits) - 1)],
+        ];
+
+        for ($i = count($chars); $i < $length; $i++) {
+            $chars[] = $all[random_int(0, $maxIdx)];
+        }
+
+        
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            $tmp = $chars[$i];
+            $chars[$i] = $chars[$j];
+            $chars[$j] = $tmp;
+        }
+
+        return implode('', $chars);
+    }
+
+    function pp_get_default_payment_link_code($brandId)
+    {
+        global $db_prefix;
+        $brandId = trim((string)$brandId);
+        if ($brandId === '') {
+            return '';
+        }
+
+        $existing = get_env('payment-link-default-code', $brandId);
+        if (!empty($existing) && $existing !== '--' && preg_match('/^[A-Za-z0-9]{4,20}$/', $existing)) {
+            return $existing;
+        }
+
+        $pdo = connectDatabase();
+        for ($attempt = 0; $attempt < 15; $attempt++) {
+            $code = generateOrderID(6);
+            $stmt = $pdo->prepare("SELECT brand_id FROM `{$db_prefix}env` WHERE option_name = 'payment-link-default-code' AND value = ? LIMIT 1");
+            $stmt->execute([$code]);
+            if (!$stmt->fetch(PDO::FETCH_ASSOC)) {
+                set_env('payment-link-default-code', $code, $brandId);
+                return $code;
+            }
+        }
+
+        return $brandId;
+    }
+
+    function pp_resolve_brand_by_default_code($identifier)
+    {
+        global $db_prefix;
+        $identifier = trim((string)$identifier);
+        if ($identifier === '') {
+            return '';
+        }
+
+        $pdo = connectDatabase();
+        $stmt = $pdo->prepare("SELECT brand_id FROM `{$db_prefix}env` WHERE option_name = 'payment-link-default-code' AND BINARY value = ? LIMIT 1");
+        $stmt->execute([$identifier]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row && !empty($row['brand_id'])) {
+            return $row['brand_id'];
+        }
+
+        
+        return $identifier;
     }
 
     function getNameChars(string $fullName, int $length = 2): string
@@ -452,10 +605,10 @@
             return '';
         }
 
-        // Split name by spaces (remove extra spaces)
+        
         $parts = array_values(array_filter(explode(' ', $fullName)));
 
-        // If multiple words, use first + last
+        
         if (count($parts) > 1) {
             $first = $parts[0];
             $last  = end($parts);
@@ -465,7 +618,7 @@
                 substr($last, 0, max(0, $length - 1))
             );
         } else {
-            // Single name
+            
             $result = strtoupper(substr($parts[0], 0, $length));
         }
 
@@ -614,8 +767,7 @@
         return $gateway->refund($payload);
     }
 
-
-    function verifyPaymentTolerance(string $checkout, string $paid, string $tolerance): bool{
+    function verifyPaymentTolerance(string|int|float $checkout, string|int|float $paid, string|int|float $tolerance): bool {
         $checkout  = money_round($checkout);
         $paid      = money_round($paid);
         $tolerance = money_round($tolerance);
@@ -624,13 +776,133 @@
             return false;
         }
 
-        // max allowed = checkout + tolerance
+        
         $maxAllowed = money_add($checkout, $tolerance);
 
         return (
             bccomp($paid, $checkout, 8) >= 0 &&
             bccomp($paid, $maxAllowed, 8) <= 0
         );
+    }
+
+    function verifyGatewayPaymentTolerance(string $checkout, string $paid, array $options, string $fallbackBrandTolerance = "0"): bool {
+        $hasGatewayTol = isset($options['underpaid_tolerance']) || isset($options['overpaid_tolerance']);
+        if (!$hasGatewayTol) {
+            return verifyPaymentTolerance($checkout, $paid, $fallbackBrandTolerance);
+        }
+
+        $checkout = money_round($checkout);
+        $paid     = money_round($paid);
+        if (bccomp($checkout, "0", 8) <= 0 || bccomp($paid, "0", 8) <= 0) {
+            return false;
+        }
+
+        $rawUnder = (string)($options['underpaid_tolerance'] ?? '0');
+        $rawOver  = (string)($options['overpaid_tolerance'] ?? '0');
+        $underTol = money_round(($rawUnder === '--' || $rawUnder === '') ? '0' : $rawUnder);
+        $overTol  = money_round(($rawOver === '--' || $rawOver === '') ? '0' : $rawOver);
+
+        if (bccomp($underTol, "0", 8) < 0) $underTol = "0";
+        if (bccomp($overTol, "0", 8) < 0)  $overTol  = "0";
+
+        $minAllowed = money_sub($checkout, $underTol);
+        if (bccomp($minAllowed, "0", 8) < 0) $minAllowed = "0";
+
+        if (bccomp($paid, $minAllowed, 8) < 0) {
+            return false;
+        }
+
+        
+        if (bccomp($overTol, "0", 8) > 0) {
+            $maxAllowed = money_add($checkout, $overTol);
+            if (bccomp($paid, $maxAllowed, 8) > 0) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    function pp_load_gateway_options(array $gatewayRow): array {
+        global $db_prefix;
+        if (isset($gatewayRow['options'])) {
+            if (is_array($gatewayRow['options'])) return $gatewayRow['options'];
+            $decoded = json_decode((string)$gatewayRow['options'], true);
+            if (is_array($decoded) && !empty($decoded)) return $decoded;
+        }
+        $gwId = trim((string)($gatewayRow['gateway_id'] ?? ''));
+        if ($gwId === '') return [];
+        $brandId = trim((string)($gatewayRow['brand_id'] ?? ''));
+        static $cache = [];
+        $cacheKey = $brandId . '|' . $gwId;
+        if (isset($cache[$cacheKey])) return $cache[$cacheKey];
+        try {
+            $pdo = connectDatabase();
+            if ($brandId !== '') {
+                $stmt = $pdo->prepare("SELECT option_name, value FROM `{$db_prefix}gateways_parameter` WHERE gateway_id = ? AND brand_id = ?");
+                $stmt->execute([$gwId, $brandId]);
+            } else {
+                $stmt = $pdo->prepare("SELECT option_name, value FROM `{$db_prefix}gateways_parameter` WHERE gateway_id = ?");
+                $stmt->execute([$gwId]);
+            }
+            $opts = [];
+            while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $opts[(string)$r['option_name']] = (string)($r['value'] ?? '');
+            }
+            $cache[$cacheKey] = $opts;
+            return $opts;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    function pp_is_gateway_paused_now(array $gatewayRow, string $timezone = 'Asia/Dhaka'): bool {
+        $options = pp_load_gateway_options($gatewayRow);
+        if (empty($options)) return false;
+        $rawFlag = strtolower(trim((string)($options['pause_payments_hours'] ?? 'disable')));
+        if (!in_array($rawFlag, ['enable', 'enabled', '1', 'true', 'yes', 'on'], true)) {
+            return false;
+        }
+        $startStr = trim((string)($options['pause_start_time'] ?? ''));
+        $endStr   = trim((string)($options['pause_end_time'] ?? ''));
+        if (!preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', $startStr, $mStart) ||
+            !preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', $endStr, $mEnd)) {
+            return false;
+        }
+        $startMin = ((int)$mStart[1]) * 60 + (int)$mStart[2];
+        $endMin   = ((int)$mEnd[1]) * 60 + (int)$mEnd[2];
+        if ($startMin === $endMin) return false;
+        try {
+            $tz = new DateTimeZone(($timezone === '' || $timezone === '--') ? 'Asia/Dhaka' : $timezone);
+        } catch (Throwable $e) {
+            $tz = new DateTimeZone('Asia/Dhaka');
+        }
+        $now = new DateTimeImmutable('now', $tz);
+        $nowMin = ((int)$now->format('G')) * 60 + (int)$now->format('i');
+        if ($startMin < $endMin) {
+            return $nowMin >= $startMin && $nowMin < $endMin;
+        }
+        // Overnight window (e.g. 23:00 -> 07:00)
+        return $nowMin >= $startMin || $nowMin < $endMin;
+    }
+
+    function pp_gateway_should_hold_pending(array $gatewayRow, string $paidAmount): bool {
+        $options = pp_load_gateway_options($gatewayRow);
+        if (empty($options)) return false;
+        $raw = trim((string)($options['auto_pending_above'] ?? '0'));
+        if ($raw === '' || $raw === '--') return false;
+        $threshold = money_round($raw);
+        if (bccomp($threshold, '0', 8) <= 0) return false;
+        return bccomp(money_round($paidAmount), $threshold, 8) > 0;
+    }
+
+    function pp_gateway_allows_unmatched_pending(array $gatewayRow): bool {
+        $options = pp_load_gateway_options($gatewayRow);
+        $rawFlag = strtolower(trim((string)($options['pending_payment'] ?? '')));
+        if ($rawFlag === '' || $rawFlag === '--') {
+            return true;
+        }
+        return !in_array($rawFlag, ['disable', 'disabled', '0', 'false', 'no', 'off'], true);
     }
 
     function dateformat($date, $format = 'd/m/Y') {
@@ -679,97 +951,53 @@
     }
 
     function getDomainValue($input) {
+        if (!is_string($input)) return false;
         $input = trim($input);
-
-        if ($input === '') {
-            return false;
+        if (!str_contains($input, '://')) $input = 'https://'.$input;
+        $host = strtolower((string)(parse_url($input, PHP_URL_HOST) ?? ''));
+        $serverHost = strtolower((string)preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+        if (in_array($serverHost, ['localhost', '127.0.0.1', '[::1]'], true)
+            && in_array($host, ['localhost', '127.0.0.1'], true)) {
+            return $host;
         }
-
-        if (!preg_match('#^https?://#i', $input)) {
-            $input = 'http://' . $input;
-        }
-
-        $host = parse_url($input, PHP_URL_HOST);
-        if (!$host) {
-            return false;
-        }
-
-        $host = preg_replace('/^www\./i', '', $host);
-
-        if ($host !== 'localhost' && $host !== '127.0.0.1') {
-            if (!preg_match('/^(?!-)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,}$/i', $host)) {
-                return false;
-            }
-        }
-
-        return strtolower($host);
+        return ppOutboundUrl($input, false)[0] ?? false;
     }
 
     function sendIPN(string $url, array $payload): int {
-        $json = json_encode($payload, JSON_UNESCAPED_UNICODE);
-
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_POST            => true,
-            CURLOPT_POSTFIELDS      => $json,
-            CURLOPT_HTTPHEADER      => [
-                'Content-Type: application/json',
-                'Connection: close'
-            ],
-            CURLOPT_RETURNTRANSFER  => false,
-            CURLOPT_HEADER          => false,
-            CURLOPT_CONNECTTIMEOUT  => 3,
-            CURLOPT_TIMEOUT         => 5,
-            CURLOPT_FORBID_REUSE    => true,
-            CURLOPT_NOSIGNAL        => true,
-            CURLOPT_SSL_VERIFYPEER  => true,
-            CURLOPT_SSL_VERIFYHOST  => 2,
-            CURLOPT_WRITEFUNCTION   => function($ch, $data) { return strlen($data); },
-        ]);
-
-        $result = curl_exec($ch); 
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        if ($result === false) {
-            $httpCode = 0; 
+        $handle = ppPrepareWebhook($url, $payload);
+        if (is_int($handle)) {
+            if ($handle < 200 || $handle >= 300) {
+                if (!function_exists('ppLogWebhookFailure') && is_file(__DIR__ . '/pp-api-monitor.php')) {
+                    require_once __DIR__ . '/pp-api-monitor.php';
+                }
+                if (function_exists('ppLogWebhookFailure')) ppLogWebhookFailure($url, $handle);
+            }
+            return $handle;
         }
-
-        curl_close($ch);
-
-        return $httpCode;
+        $result = curl_exec($handle);
+        $status = $result === false ? 0 : curl_getinfo($handle, CURLINFO_HTTP_CODE);
+        curl_close($handle);
+        if ($status < 200 || $status >= 300) {
+            if (!function_exists('ppLogWebhookFailure') && is_file(__DIR__ . '/pp-api-monitor.php')) {
+                require_once __DIR__ . '/pp-api-monitor.php';
+            }
+            if (function_exists('ppLogWebhookFailure')) ppLogWebhookFailure($url, (int) $status);
+        }
+        return $status;
     }
 
-    function sendIPNMulti(array $jobs): array{
+    function sendIPNMulti(array $jobs): array {
         $mh = curl_multi_init();
         $handles = [];
         $results = [];
-
         foreach ($jobs as $job) {
-            $json = json_encode($job['payload'], JSON_UNESCAPED_UNICODE);
-
-            $ch = curl_init($job['url']);
-            curl_setopt_array($ch, [
-                CURLOPT_POST            => true,
-                CURLOPT_POSTFIELDS      => $json,
-                CURLOPT_HTTPHEADER      => [
-                    'Content-Type: application/json',
-                    'Connection: close'
-                ],
-                CURLOPT_RETURNTRANSFER  => false,
-                CURLOPT_CONNECTTIMEOUT  => 3,
-                CURLOPT_TIMEOUT         => 5,
-                CURLOPT_FORBID_REUSE    => true,
-                CURLOPT_NOSIGNAL        => true,
-                CURLOPT_SSL_VERIFYPEER  => true,
-                CURLOPT_SSL_VERIFYHOST  => 2,
-                CURLOPT_WRITEFUNCTION   => fn($ch, $data) => strlen($data),
-            ]);
-
-            curl_multi_add_handle($mh, $ch);
-            $handles[(int)$ch] = [
-                'handle' => $ch,
-                'id'     => $job['id']
-            ];
+            $handle = ppPrepareWebhook($job['url'], $job['payload']);
+            if (is_int($handle)) {
+                $results[$job['id']] = $handle;
+                continue;
+            }
+            curl_multi_add_handle($mh, $handle);
+            $handles[] = ['handle' => $handle, 'id' => $job['id']];
         }
 
         do {
@@ -803,13 +1031,13 @@
                 'name'     => 'bKash',
                 'currency' => 'BDT',
                 'balance_verify' => 'true',
-                'senders'  => ['bkash'],
+                'senders'  => ['bKash'],
             ],
             'nagad' => [
                 'name'     => 'Nagad',
                 'currency' => 'BDT',
                 'balance_verify' => 'true',
-                'senders'  => ['nagad'],
+                'senders'  => ['NAGAD'],
             ],
             'rocket' => [
                 'name'     => 'Rocket',
@@ -821,19 +1049,19 @@
                 'name'     => 'Upay',
                 'currency' => 'BDT',
                 'balance_verify' => 'true',
-                'senders'  => ['upay'],
+                'senders'  => ['Upay'],
             ],
             'tap' => [
                 'name'     => 'Tap',
                 'currency' => 'USD',
                 'balance_verify' => 'true',
-                'senders'  => ['tap.'],
+                'senders'  => ['Tap'],
             ],
             'cellfin' => [
                 'name'     => 'Cellfin',
                 'currency' => 'BDT',
                 'balance_verify' => 'false',
-                'senders'  => ['ibbl .'],
+                'senders'  => ['IslamiBank', 'IBBL', 'Cellfin'],
             ],
             'okwallet' => [
                 'name'     => 'Ok Wallet',
@@ -851,13 +1079,13 @@
                 'name'     => 'Pathao Pay',
                 'currency' => 'BDT',
                 'balance_verify' => 'true',
-                'senders'  => ['pathaopay'],
+                'senders'  => ['PathaoPay', 'Pathao.Pay'],
             ],
             'telecash' => [
-                'name'     => 'TeleCash',
+                'name'     => 'TallyPay',
                 'currency' => 'BDT',
                 'balance_verify' => 'true',
-                'senders'  => ['telecash'],
+                'senders'  => ['TallyPay'],
             ],            
             'ipay' => [
                 'name'     => 'Ipay',
@@ -865,28 +1093,81 @@
                 'balance_verify' => 'true',
                 'senders'  => ['09638-900800'],
             ],
+            'city_bank' => [
+                'name'     => 'City Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['CITY BANK', 'CITYBANK'],
+            ],
+            'brac_bank' => [
+                'name'     => 'BRAC Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['BRACBANK', 'BRAC BANK'],
+            ],
+            'dbbl_bank' => [
+                'name'     => 'Dutch-Bangla Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => [], 
+            ],
+            'dhaka_bank' => [
+                'name'     => 'Dhaka Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['DHAKA BANK'],
+            ],
+            'bank_asia' => [
+                'name'     => 'Bank Asia',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['BANK ASIA'],
+            ],
+            'ab_bank' => [
+                'name'     => 'AB Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['AB BANK', 'AB BANK PLC', 'ABBANK'],
+            ],
+            'eastern_bank' => [
+                'name'     => 'Eastern Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['EBL', 'Eastern Bank'],
+            ],
+            'ucb_bank' => [
+                'name'     => 'UCB Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['UCB', 'UCBL'],
+            ],
         ];
 
         if ($mode === 'senders') {
             $allSenders = [];
             foreach ($providers as $provider) {
-                $allSenders = array_merge($allSenders, $provider['senders']);
+                if (!empty($provider['senders'])) {
+                    $allSenders[] = $provider['senders'][0];
+                }
             }
             $allSenders = array_values(array_unique($allSenders));
             return $allSenders;
         }
 
         if ($sender !== null) {
-            $sender = strtolower(trim($sender));
+            $senderClean = trim($sender);
+            $senderNorm = preg_replace('/[^a-z0-9]/', '', strtolower($senderClean));
+            if ($senderNorm === '') return false;
             foreach ($providers as $key => $provider) {
                 foreach ($provider['senders'] as $s) {
-                    if (strtolower($s) === $sender) {
+                    $sNorm = preg_replace('/[^a-z0-9]/', '', strtolower(trim($s)));
+                    if ($sNorm !== '' && $sNorm === $senderNorm) {
                         return [
                             'provider_key'   => $key,
                             'name'           => $provider['name'],
                             'currency'       => $provider['currency'],
-                            'balance_verify'       => $provider['balance_verify'],
-                            'sender'         => $sender,
+                            'balance_verify' => $provider['balance_verify'],
+                            'sender'         => $senderClean,
                         ];
                     }
                 }
@@ -917,13 +1198,12 @@
         return $providers;
     }
 
-
     function MFSMessageVerified(string $mfs, string $message){
-        $message = trim(preg_replace('/\s+/', ' ', $message));
+        $message = trim(preg_replace('/\s+/', ' ', str_replace(['\\r\\n', '\\n', '\\r'], ' ', $message)));
 
         $formats = [
             'bkash' => [
-                // 🔹 PERSONAL (Most specific first)
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
@@ -937,12 +1217,25 @@
                     'map'      => ['amount', 'sender', 'fee', 'balance', 'trxid', 'datetime']
                 ],
                 [
+                    'type'     => 'Personal',
+                    'priority' => 85,
+                    'pattern'  => '/You have received Tk ([\d,.]+) from ([A-Za-z0-9\s*X\-]+?)\s+through\s+NPSB\.\s*Fee Tk ([\d,.]+)\.\s*Balance Tk ([\d,.]+)\.\s*TrxID ([A-Z0-9]+) at ([\d\/:\s]+)/i',
+                    'map'      => ['amount', 'sender', 'fee', 'balance', 'trxid', 'datetime']
+                ],
+                [
+                    'type'     => 'Personal',
+                    'priority' => 84,
+                    'pattern'  => '/\AYou have received deposit from iBanking of Tk ([\d,]+(?:\.\d{1,2})?) from [A-Za-z0-9 &.\/-]+\.\s*Fee Tk ([\d,]+(?:\.\d{1,2})?)\.\s*Balance Tk ([\d,]+(?:\.\d{1,2})?)\.\s*TrxID[:\s]+([A-Z0-9]+) at (\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2})(?:\s*[.!])?\z/i',
+                    'map'      => ['amount', 'fee', 'balance', 'trxid', 'datetime'],
+                    'review_reason' => 'This iBanking deposit SMS does not contain a sender mobile number. Review it before matching a payment.'
+                ],
+                [
                     'type'     => 'Merchant',
                     'priority' => 80,
                     'pattern'  => '/You have received payment Tk ([\d,.]+) from (\d+)\.(?:\s*Ref[:\-]?\s*(\S+))? Fee Tk ([\d,.]+)\. Balance Tk ([\d,.]+)\. TrxID ([A-Z0-9]+) at ([\d\/:\s]+)/i',
                     'map'      => ['amount', 'sender', 'ref', 'fee', 'balance', 'trxid', 'datetime']
                 ],
-                // 🔹 FALLBACK ROBUST PATTERNS
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 70,
@@ -951,7 +1244,7 @@
                 ],
             ],
             'nagad' => [
-                // 🔹 PERSONAL (Most specific first)
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
@@ -964,7 +1257,7 @@
                     'pattern'  => '/Cash In Received[\s\.]*Amount:\s*(?:Tk\s*)?([\d,]+(?:\.\d+)?)[\s\.]*Uddokta:\s*(\d+)[\s\.]*T(?:xn|rx)I[dD]:\s*([A-Z0-9]+)[\s\.]*Balance:\s*(?:Tk\s*)?([\d,]+(?:\.\d+)?)[\s\.]*([\w\/:\-\s]+)/i',
                     'map'      => ['amount', 'sender', 'trxid', 'balance', 'datetime']
                 ],
-                // 🔹 FALLBACK ROBUST PATTERNS
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 80,
@@ -973,12 +1266,19 @@
                 ],
             ],
             'rocket' => [
-                // 🔹 PERSONAL (Most specific first)
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
                     'pattern'  => '/Tk([\d,.]+) received from A\/C:([*\d]+) Fee:Tk([\d,.]+)\, Your A\/C Balance: Tk([\d,.]+) TxnId:([A-Z0-9]+)(?: Date:([\w\-:\s]+))?/i',
                     'map'      => ['amount', 'sender', 'fee', 'balance', 'trxid', 'datetime']
+                ],
+                
+                [
+                    'type'     => 'Bank',
+                    'priority' => 95,
+                    'pattern'  => '/your\s+A\/C\s+([0-9*xX]+)\s+credited(?:\s*\([^)]*\))?\s+by\s+Tk\.?\s*([\d,]+(?:\.\d{1,2})?)\s+on\s+([\d\-]+\s+[\d:]+\s*[AP]M)\s+C\/B\s+Tk\.?\s*([\d,]+(?:\.\d{1,2})?)/i',
+                    'map'      => ['sender', 'amount', 'datetime', 'balance']
                 ],
                 [
                     'type'     => 'Personal',
@@ -986,23 +1286,29 @@
                     'pattern'  => '/Cash in Tk([\d,.]+) from ([*\d]+) is successful\. Fee Tk([\d,.]+)\. Balance Tk([\d,.]+)\. TxnId:([A-Z0-9]+)(?: Date:([\w\-:\s]+))?/i',
                     'map'      => ['amount', 'sender', 'fee', 'balance', 'trxid', 'datetime']
                 ],
-                // 🔹 FALLBACK ROBUST PATTERNS
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 80,
                     'pattern'  => '/(?:received|Cash in).*?Tk\s*([\d,.]+).*?(?:from|A\/C:).*?([*\d]+).*?T(?:xn|rx)I[dD]:.*?([A-Z0-9]+)/i',
                     'map'      => ['amount', 'sender', 'trxid']
                 ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 75,
+                    'pattern'  => '/A\/C\s+([0-9*xX]+)\s+credited.*?by\s+Tk\.?\s*([\d,]+(?:\.\d{1,2})?)/i',
+                    'map'      => ['sender', 'amount']
+                ],
             ],
             'upay' => [
-                // 🔹 PERSONAL (Most specific first)
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
                     'pattern'  => '/Tk\. ([\d,.]+) has been received from (\d+)\.(?:\s*Ref[:\-]?\s*(\S+))? Balance Tk\. ([\d,.]+)\. TrxID ([A-Z0-9]+) at ([\d\/:\s]+)\./i',
                     'map'      => ['amount', 'sender', 'ref', 'balance', 'trxid', 'datetime']
                 ],
-                // 🔹 FALLBACK ROBUST PATTERNS
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 80,
@@ -1011,14 +1317,14 @@
                 ],
             ],
             'tap' => [
-                // 🔹 PERSONAL (Most specific first)
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
                     'pattern'  => '/Received Tk ([\d,.]+) from (\d+)\. Balance Tk\. ([\d,.]+)\. TxID: ([A-Z0-9]+)\./i',
                     'map'      => ['amount', 'sender', 'balance', 'trxid']
                 ],
-                // 🔹 FALLBACK ROBUST PATTERNS
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 80,
@@ -1027,14 +1333,14 @@
                 ],
             ],
             'cellfin' => [
-                // 🔹 PERSONAL (Most specific first)
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
                     'pattern'  => '/Islami Bank CellFin Received ([\d,.]+) Tk From CellFin: (\d+) To CellFin: (\d+) TrxId: ([A-Z0-9]+)/i',
                     'map'      => ['amount', 'sender', 'receiver', 'trxid']
                 ],
-                // 🔹 FALLBACK ROBUST PATTERNS
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 80,
@@ -1043,14 +1349,14 @@
                 ],
             ],
             'okwallet' => [
-                // 🔹 PERSONAL (Most specific first)
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
                     'pattern'  => '/\(OK Wallet\) Successfully received Tk ([\d,.]+) from A\/C (\d+)\.(?:\s*Ref[:\-]?\s*(\S+))? Balance Tk ([\d,.]+)\. TrxID ([A-Z0-9]+)/i',
                     'map'      => ['amount', 'sender', 'ref', 'balance', 'trxid']
                 ],
-                // ?? FALLBACK ROBUST PATTERNS
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 80,
@@ -1059,7 +1365,7 @@
                 ],
             ],
             'mcash' => [
-                // 🔹 PERSONAL (Most specific first)
+                
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
@@ -1067,50 +1373,126 @@
                     'map'      => ['amount', 'sender', 'ref', 'balance', 'trxid']
                 ],
 
-                /*
-                [
-                    'type'     => 'Merchant',
-                    'priority' => 70,
-                    'pattern'  => '/received a payment of Tk ([\d,.]+) from (\d+)\. TrxID ([A-Z0-9]+) at ([\d\/:\s]+)/i',
-                    'map'      => ['amount', 'sender', 'trxid', 'datetime']
-                ],
-
-                // 🔹 AGENT
-                [
-                    'type'     => 'Agent',
-                    'priority' => 60,
-                    'pattern'  => '/Cash In Tk ([\d,.]+) from (\d+) successful\. Balance Tk ([\d,.]+)\. TrxID ([A-Z0-9]+)/i',
-                    'map'      => ['amount', 'sender', 'balance', 'trxid']
-                ],*/
+                
             ],
             'pathaopay' => [
-                // 🔹 PERSONAL (Most specific first)
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
                     'pattern'  => '/You have received BDT ([\d,.]+) from (\+?\d+)\. Balance BDT ([\d,.]+) TrxID ([A-Z0-9]+)/i',
                     'map'      => ['amount', 'sender', 'balance', 'trxid']
                 ],
-
-                /*
                 [
                     'type'     => 'Merchant',
-                    'priority' => 70,
-                    'pattern'  => '/received a payment of Tk ([\d,.]+) from (\d+)\. TrxID ([A-Z0-9]+) at ([\d\/:\s]+)/i',
-                    'map'      => ['amount', 'sender', 'trxid', 'datetime']
+                    'priority' => 95,
+                    'pattern'  => '/You have received payment BDT ([\d,.]+) from ([*\d+]+)\.\s*Balance BDT ([\d,.]+)\s+TrxID ([A-Z0-9]+)(?:\s+([\d\/:\s]+))?/i',
+                    'map'      => ['amount', 'sender', 'balance', 'trxid', 'datetime']
                 ],
-
-                // 🔹 AGENT
-                [
-                    'type'     => 'Agent',
-                    'priority' => 60,
-                    'pattern'  => '/Cash In Tk ([\d,.]+) from (\d+) successful\. Balance Tk ([\d,.]+)\. TrxID ([A-Z0-9]+)/i',
-                    'map'      => ['amount', 'sender', 'balance', 'trxid']
-                ],*/
             ],
-
-
-
+            'city_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 100,
+                    'pattern'  => '/(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:Deposit|Credited)\s+(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+Balance\s+A\/?C[:#]?\s*([0-9*xX]+)/is',
+                    'map'      => ['datetime', 'amount', 'balance', 'sender']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 80,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:Deposit|Credited).*?A\/?C[:#]?\s*([0-9*xX]+)/is',
+                    'map'      => ['amount', 'sender']
+                ],
+            ],
+            'brac_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 100,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?credited\s+to\s+(?:your\s+)?A\/?C[#:\s]*([0-9*xX]+)\s+on\s+([\d\-\/]+(?:\s*@?[\d:]+\s*[AP]M)?).*?balance(?:\s+is)?\s+(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['amount', 'sender', 'datetime', 'balance']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 80,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?(?:credited|deposit).*?A\/?C[#:\s]*([0-9*xX]+)/is',
+                    'map'      => ['amount', 'sender']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 70,
+                    'pattern'  => '/A\/?C[#:\s]*([0-9*xX]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['sender', 'amount']
+                ],
+            ],
+            'dhaka_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 90,
+                    'pattern'  => '/A\/?C[#:\s]*([0-9*xX]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['sender', 'amount']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 80,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?(?:credited|deposit).*?A\/?C[#:\s]*([0-9*xX]+)/is',
+                    'map'      => ['amount', 'sender']
+                ],
+            ],
+            'bank_asia' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 90,
+                    'pattern'  => '/A\/?C[#:\s]*([0-9*xX]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['sender', 'amount']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 80,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?(?:credited|deposit).*?A\/?C[#:\s]*([0-9*xX]+)/is',
+                    'map'      => ['amount', 'sender']
+                ],
+            ],
+            'ab_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 90,
+                    'pattern'  => '/A\/?C[#:\s]*([0-9*xX]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['sender', 'amount']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 80,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?(?:credited|deposit).*?A\/?C[#:\s]*([0-9*xX]+)/is',
+                    'map'      => ['amount', 'sender']
+                ],
+            ],
+            'eastern_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 90,
+                    'pattern'  => '/A\/?C[#:\s]*([0-9*xX]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['sender', 'amount']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 80,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?(?:credited|deposit).*?A\/?C[#:\s]*([0-9*xX]+)/is',
+                    'map'      => ['amount', 'sender']
+                ],
+            ],
+            'ucb_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 90,
+                    'pattern'  => '/A\/?C[#:\s]*([0-9*xX]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['sender', 'amount']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 80,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?(?:credited|deposit).*?A\/?C[#:\s]*([0-9*xX]+)/is',
+                    'map'      => ['amount', 'sender']
+                ],
+            ],
 
         ];
 
@@ -1118,7 +1500,7 @@
             return false;
         }
 
-        // 🔥 Sort by priority (DESC)
+        
         usort($formats[strtolower($mfs)], fn($a, $b) => $b['priority'] <=> $a['priority']);
 
         foreach ($formats[strtolower($mfs)] as $format) {
@@ -1130,16 +1512,25 @@
                     'raw'  => $message,
                 ];
 
-                // Map values safely
+                
                 foreach ($format['map'] as $i => $key) {
                     $data[$key] = $matches[$i + 1] ?? null;
                 }
+                if (isset($format['review_reason'])) {
+                    $data['sender'] = '--';
+                    $data['review_reason'] = $format['review_reason'];
+                }
 
-                // Normalize numbers
+                
                 foreach (['amount', 'balance', 'fee'] as $field) {
                     if (isset($data[$field]) && $data[$field] !== null) {
                         $data[$field] = str_replace(',', '', $data[$field]);
                     }
+                }
+
+                
+                if (($format['type'] ?? '') === 'Bank' && empty($data['trxid'])) {
+                    $data['trxid'] = 'BNK-' . strtoupper(substr(hash('sha256', strtolower($mfs) . '|' . $message), 0, 12));
                 }
 
                 return $data;
@@ -1147,6 +1538,298 @@
         }
 
         return false;
+    }
+
+    function pp_ensure_sms_data_bank_type(): void {
+        static $checked = false;
+        if ($checked) return;
+        $checked = true;
+        try {
+            global $db_prefix;
+            $pdo = connectDatabase();
+            $table = '`' . $db_prefix . 'sms_data`';
+            $colInfo = $pdo->query("SHOW COLUMNS FROM $table LIKE 'type'")->fetch(PDO::FETCH_ASSOC);
+            if ($colInfo && stripos((string)($colInfo['Type'] ?? ''), "'Bank'") === false) {
+                $pdo->exec("ALTER TABLE $table MODIFY `type` ENUM('Personal','Agent','Merchant','Bank') NOT NULL DEFAULT 'Personal'");
+            }
+        } catch (Throwable $ignore) {}
+    }
+
+    function pp_match_masked_account(string $fullAccount, string $maskedAccount): bool {
+        $full   = preg_replace('/[\s\-]+/', '', trim($fullAccount));
+        $masked = preg_replace('/[\s\-]+/', '', trim($maskedAccount));
+        if ($full === '' || $masked === '') return false;
+        if (strcasecmp($full, $masked) === 0) return true;
+
+        
+        $parts = preg_split('/[*xX]+/', $masked);
+        if (!$parts || count($parts) < 2) {
+            return strcasecmp($full, $masked) === 0;
+        }
+        $escaped = array_map(fn($p) => preg_quote($p, '/'), $parts);
+        $regex   = '/^' . implode('.*', $escaped) . '$/i';
+        return (bool)preg_match($regex, $full);
+    }
+
+    function pp_bank_auto_checkout_table(): string {
+        global $db_prefix;
+        static $table;
+        if ($table !== null) return $table;
+        if (!preg_match('/\A[a-zA-Z0-9_]*\z/', $db_prefix)) {
+            throw new RuntimeException('Invalid database prefix.');
+        }
+        $name = "`{$db_prefix}bank_auto_checkout`";
+        $db = connectDatabase();
+        try {
+            $db->query("SELECT 1 FROM $name LIMIT 0");
+            return $table = $name;
+        } catch (PDOException $error) {
+            if ((int) ($error->errorInfo[1] ?? 0) !== 1146) throw $error;
+        }
+        $db->exec("CREATE TABLE IF NOT EXISTS $name (
+            transaction_id BIGINT UNSIGNED NOT NULL,
+            gateway_id VARCHAR(50) NOT NULL,
+            expected_amount DECIMAL(20,8) NOT NULL,
+            processing_fee DECIMAL(20,8) NOT NULL,
+            discount_amount DECIMAL(20,8) NOT NULL,
+            expires_at DATETIME NOT NULL,
+            PRIMARY KEY (transaction_id, gateway_id),
+            KEY gateway_expiry (gateway_id, expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        return $table = $name;
+    }
+
+    function pp_register_bank_auto_checkout(string $reference, array $gateway, $amount, $fee, $discount): void {
+        global $db_prefix;
+        $table = pp_bank_auto_checkout_table();
+        $db = connectDatabase();
+        $checkoutMinutes = (int) get_env('checkout_expiry_time', $gateway['brand_id']);
+        $window = $checkoutMinutes > 0 ? min(10, $checkoutMinutes) : 10;
+        $now = getCurrentDatetime();
+        $expiry = gmdate('Y-m-d H:i:s', time() + $window * 60);
+        $oldest = $checkoutMinutes > 0
+            ? gmdate('Y-m-d H:i:s', time() - $checkoutMinutes * 60)
+            : '1970-01-01 00:00:00';
+        $expiryExpression = $checkoutMinutes > 0
+            ? "LEAST(?, TIMESTAMPADD(MINUTE, $checkoutMinutes, created_date))"
+            : '?';
+        $stmt = $db->prepare("INSERT INTO $table
+            (transaction_id, gateway_id, expected_amount, processing_fee, discount_amount, expires_at)
+            SELECT id, ?, ?, ?, ?, $expiryExpression FROM `{$db_prefix}transaction`
+            WHERE brand_id = ? AND ref = ? AND status = 'initiated' AND created_date BETWEEN ? AND ?
+              AND gateway_id IN ('', '--', ?)
+            ON DUPLICATE KEY UPDATE
+              gateway_id = VALUES(gateway_id),
+              expected_amount = VALUES(expected_amount),
+              processing_fee = VALUES(processing_fee),
+              discount_amount = VALUES(discount_amount),
+              expires_at = VALUES(expires_at)");
+        $stmt->execute([$gateway['gateway_id'], money_round($amount, 2), $fee, $discount, $expiry,
+            $gateway['brand_id'], $reference, $oldest, $now, $gateway['gateway_id']]);
+    }
+
+    function pp_try_auto_verify_pending_bank_sms(string $sender_key, string $masked_account, $amount, string $sms_trx_id, ?string $requiredRef = null): bool {
+        global $db_prefix;
+        if ($sender_key === '' || $masked_account === '') return false;
+
+        $slugMap = [
+            'city_bank'    => 'city-bank',
+            'brac_bank'    => 'brac-bank',
+            'dbbl_bank'    => 'dutch-bangla-bank',
+            'dhaka_bank'   => 'dhaka-bank',
+            'bank_asia'    => 'bank-asia',
+            'ab_bank'      => 'ab-bank',
+            'eastern_bank' => 'eastern-bank',
+            'ucb_bank'     => 'ucb-bank',
+        ];
+        if (!isset($slugMap[$sender_key])) return false;
+        $slug = $slugMap[$sender_key];
+
+        $db = connectDatabase();
+        $smsStmt = $db->prepare("SELECT * FROM `{$db_prefix}sms_data`
+            WHERE sender_key = ? AND trx_id = ? AND type = 'Bank' AND status = 'approved' LIMIT 1");
+        $smsStmt->execute([$sender_key, $sms_trx_id]);
+        $smsRow = $smsStmt->fetch(PDO::FETCH_ASSOC);
+        $receivedAt = $smsRow['created_date'] ?? '';
+        if (!$smsRow || $receivedAt === '' || $receivedAt === '--') return false;
+        $receiptDay = null;
+        if ($sender_key === 'city_bank') {
+            $parsed = MFSMessageVerified($sender_key, (string) ($smsRow['message'] ?? ''));
+            $date = $parsed['datetime'] ?? '';
+            $format = preg_match('/-\d{2}$/', $date) ? '!j-M-y' : '!j-M-Y';
+            $day = DateTimeImmutable::createFromFormat($format, $date);
+            if ($day) $receiptDay = $day->format('Y-m-d');
+        }
+
+        $table = pp_bank_auto_checkout_table();
+        $gwRes = json_decode(getData($db_prefix.'gateways', 'WHERE slug = :slug AND status = "active"', '* FROM', [':slug' => $slug]), true);
+        if (empty($gwRes['status']) || empty($gwRes['response'])) return false;
+
+        $matchedCandidates = [];
+        foreach ($gwRes['response'] as $gw) {
+            $gwId    = $gw['gateway_id'];
+            $brandId = $gw['brand_id'];
+
+            
+            $pRes = json_decode(getData($db_prefix.'gateways_parameter', 'WHERE gateway_id = :gid AND brand_id = :bid', '* FROM', [':gid' => $gwId, ':bid' => $brandId]), true);
+            $opts = [];
+            if (!empty($pRes['status']) && !empty($pRes['response'])) {
+                foreach ($pRes['response'] as $p) {
+                    $opts[$p['option_name']] = $p['value'];
+                }
+            }
+
+            if (($opts['verification_mode'] ?? 'manual') !== 'auto') continue;
+            if (!pp_match_masked_account((string)($opts['account_number'] ?? ''), $masked_account)) continue;
+
+            
+            $validHours = (int) get_env('sms_data_validity', $brandId);
+            if ($validHours <= 0) $validHours = 1;
+            $now = getCurrentDatetime();
+            $cutoff = gmdate('Y-m-d H:i:s', time() - $validHours * 3600);
+            if ($receivedAt < $cutoff) continue;
+            $orders = $db->prepare("SELECT t.*, c.expected_amount AS bank_amount,
+                    c.processing_fee AS bank_fee, c.discount_amount AS bank_discount
+                FROM `{$db_prefix}transaction` t
+                LEFT JOIN $table c ON c.transaction_id = t.id AND c.gateway_id = ?
+                WHERE t.brand_id = ? AND t.created_date <= ?
+                  AND ((t.status = 'initiated' AND t.gateway_id IN ('', '--', ?) AND c.expires_at >= ?)
+                    OR (t.status = 'pending' AND t.gateway_id = ? AND t.updated_date >= ?))");
+            $orders->execute([$gwId, $brandId, $receivedAt, $gwId, $now, $gwId, $cutoff]);
+
+            $brandRes  = json_decode(getData($db_prefix.'brands', 'WHERE brand_id = :bid', '* FROM', [':bid' => $brandId]), true);
+            $tolerance = $brandRes['response'][0]['payment_tolerance'] ?? 0;
+
+            foreach ($orders->fetchAll(PDO::FETCH_ASSOC) as $txn) {
+                $dhakaCreatedDay = convertUTCtoUserTZ($txn['created_date'], 'Asia/Dhaka', 'Y-m-d');
+                $dhakaGraceDay = date('Y-m-d', strtotime($dhakaCreatedDay . ' 00:00:00') - 3600);
+                if ($receiptDay !== null && $receiptDay < $dhakaGraceDay) continue;
+                $reference = trim((string) ($txn['trx_id'] ?? ''));
+                if ($txn['status'] === 'pending' && $reference !== '' && $reference !== '--'
+                    && !str_starts_with($reference, 'BNK-REQ-') && strcasecmp($reference, $sms_trx_id) !== 0) {
+                    continue;
+                }
+                $expectedAmt = $txn['status'] === 'initiated' ? $txn['bank_amount'] : $txn['local_net_amount'];
+                if (bccomp(money_sanitize($expectedAmt), '0', 8) <= 0) continue;
+                if (verifyPaymentTolerance($expectedAmt, $amount, $tolerance)) {
+                    $matchedCandidates[] = ['txn' => $txn, 'gw' => $gw, 'amount' => $expectedAmt];
+                }
+            }
+        }
+
+        
+        if ($requiredRef !== null) {
+            $matchedCandidates = array_values(array_filter(
+                $matchedCandidates,
+                static fn(array $c): bool => ($c['txn']['ref'] ?? '') === $requiredRef
+            ));
+        }
+
+        if (count($matchedCandidates) !== 1) return false;
+
+        $txn = $matchedCandidates[0]['txn'];
+        $gw  = $matchedCandidates[0]['gw'];
+
+        $finalTrxId = (string) $smsRow['trx_id'];
+        $aliases = (!empty($txn['trx_id']) && $txn['trx_id'] !== '--' && strcasecmp((string) $txn['trx_id'], $finalTrxId) !== 0)
+            ? [(string) $txn['trx_id']]
+            : [];
+
+        if (!ppCommitPayment($txn, $gw, [
+            'processing_fee'   => $txn['bank_fee'] ?? $txn['processing_fee'],
+            'discount_amount'  => $txn['bank_discount'] ?? $txn['discount_amount'],
+            'local_net_amount' => $matchedCandidates[0]['amount'],
+            'local_currency'   => $gw['currency'],
+            'sender_key'   => $sender_key,
+            'status'       => 'completed',
+            'sender'       => $masked_account,
+            'trx_id'       => $finalTrxId,
+            'updated_date' => getCurrentDatetime('Y-m-d H:i:s'),
+        ], [$txn['status']], $smsRow, $aliases)) {
+            return false;
+        }
+
+        $txn['processing_fee'] = $txn['bank_fee'] ?? $txn['processing_fee'];
+        $txn['discount_amount'] = $txn['bank_discount'] ?? $txn['discount_amount'];
+        $txn['local_net_amount'] = $matchedCandidates[0]['amount'];
+        $txn['local_currency'] = $gw['currency'];
+        $txn['gateway_id'] = $gw['gateway_id'];
+        $txn['status'] = 'completed';
+        $txn['trx_id'] = $finalTrxId;
+        if ($txn['source'] === 'invoice' && function_exists('ppSyncInvoicePayment')) ppSyncInvoicePayment($txn);
+
+        if (function_exists('addNotification')) {
+            $cleanAmount = floatval($amount);
+            addNotification("Payment Successful", "$cleanAmount " . ($gw['currency'] ?? 'BDT') . " | " . ($gw['name'] ?? 'Bank') . " | " . $masked_account, "success", ['brand_id' => $txn['brand_id'] ?? '', 'event_key' => $txn['id'] ?? bin2hex(random_bytes(8))]);
+        }
+
+        
+        $webhookUrl = (string) ($txn['webhook_url'] ?? '');
+        if (($webhookUrl !== '' && $webhookUrl !== '--') || function_exists('sendCustomerEmailReceipt')) {
+            $metadata = json_decode((string) ($txn['metadata'] ?? '{}'), true) ?: [];
+            $customer_info = json_decode((string) ($txn['customer_info'] ?? '{}'), true) ?: [];
+            $brandRow = json_decode(getData($db_prefix.'brands', 'WHERE brand_id = :bid', '* FROM', [':bid' => $txn['brand_id']]), true);
+            $tz = $brandRow['response'][0]['timezone'] ?? 'Asia/Dhaka';
+            if ($tz === '' || $tz === '--') { $tz = 'Asia/Dhaka'; }
+            $net = money_sub(money_add($txn['amount'], $txn['processing_fee']), $txn['discount_amount']);
+            $ipnData = [
+                'pp_id'            => $txn['ref'],
+                'full_name'        => $customer_info['name'] ?? 'N/A',
+                'email_address'    => $customer_info['email'] ?? 'N/A',
+                'mobile_number'    => $customer_info['mobile'] ?? 'N/A',
+                'gateway'          => $gw['display'] ?? ($gw['name'] ?? ''),
+                'amount'           => money_round($txn['amount']),
+                'fee'              => money_round($txn['processing_fee']),
+                'discount_amount'  => money_round($txn['discount_amount']),
+                'total'            => money_round($net),
+                'local_net_amount' => money_round($txn['local_net_amount']),
+                'currency'         => $txn['currency'],
+                'local_currency'   => $txn['local_currency'],
+                'metadata'         => $metadata,
+                'sender'           => $masked_account,
+                'transaction_id'   => $finalTrxId,
+                'status'           => 'completed',
+                'date'             => convertUTCtoUserTZ($txn['created_date'], $tz, 'M d, Y h:i A'),
+            ];
+            if (function_exists('sendCustomerEmailReceipt')) {
+                try {
+                    sendCustomerEmailReceipt($ipnData, $brandRow['response'][0] ?? []);
+                } catch (Throwable $error) {
+                    error_log('Completed bank payment receipt email could not be sent.');
+                }
+            }
+            if ($webhookUrl === '' || $webhookUrl === '--' || $txn['source'] === 'invoice') return true;
+            $payloadJson = json_encode($ipnData, JSON_UNESCAPED_UNICODE);
+            $jobId = rand();
+            $results = sendIPNMulti([['id' => $jobId, 'url' => $webhookUrl, 'payload' => $ipnData]]);
+            if (!ppWebhookDelivered((int) ($results[$jobId] ?? 0))) {
+                insertData(
+                    $db_prefix.'webhook_log',
+                    ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'],
+                    [rand(), $txn['brand_id'], $payloadJson, $webhookUrl, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')]
+                );
+            }
+        }
+
+        return true;
+    }
+
+    function pp_retry_bank_checkout_sms(array $order, string $senderKey, string $account, $amount, $tolerance): bool {
+        global $db_prefix;
+        $created = $order['created_date'] ?? '';
+        if ($created === '' || $created === '--') return false;
+        $stmt = connectDatabase()->prepare("SELECT number, amount, trx_id FROM `{$db_prefix}sms_data`
+            WHERE sender_key = ? AND type = 'Bank' AND status = 'approved' AND created_date >= ? ORDER BY id");
+        $stmt->execute([$senderKey, $created]);
+        $match = null;
+        while ($receipt = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            if (!pp_match_masked_account($account, $receipt['number'])
+                || !verifyPaymentTolerance($amount, $receipt['amount'], $tolerance)) continue;
+            if ($match !== null) return false;
+            $match = $receipt;
+        }
+        return $match !== null && pp_try_auto_verify_pending_bank_sms($senderKey, $match['number'],
+            $match['amount'], $match['trx_id'], $order['ref']);
     }
 
     function reconcileByLongestChain($device_id, $sender_key, $type){
@@ -1383,7 +2066,57 @@
         return !empty($permissions['pages'][$page]);
     }
 
-    function get_env($option_name, $brand_id = 'both') {
+    function pp_caller_managed_brand_ids($callerUser, $db_prefix) {
+        if (!is_array($callerUser) || ($callerUser['role'] ?? '') === 'admin') {
+            return null;
+        }
+        $callerAid = escape_string((string)($callerUser['a_id'] ?? ''));
+        if ($callerAid === '') {
+            return [];
+        }
+        $res = json_decode(getData($db_prefix . 'permission', 'WHERE a_id = "' . $callerAid . '" AND status = "active"'), true);
+        if (empty($res['status']) || empty($res['response'])) {
+            return [];
+        }
+        $ids = [];
+        foreach ($res['response'] as $row) {
+            $perm = json_decode((string)($row['permission'] ?? '{}'), true);
+            if (is_array($perm) && canAccessPage($perm, 'staff_management', 'staff')) {
+                $ids[] = (string)$row['brand_id'];
+            }
+        }
+        return array_values(array_unique($ids));
+    }
+
+    function pp_clamp_staff_permissions($candidate, $callerPerms, $callerRole = 'staff') {
+        if ($callerRole === 'admin') {
+            return $candidate;
+        }
+        if (!is_array($callerPerms)) {
+            $callerPerms = [];
+        }
+        if (isset($candidate['resources']) && is_array($candidate['resources'])) {
+            foreach ($candidate['resources'] as $module => $actions) {
+                if (!is_array($actions)) continue;
+                foreach ($actions as $act => $allowed) {
+                    $callerAllowed = !empty($callerPerms['resources'][$module][$act]);
+                    $candidate['resources'][$module][$act] = (bool)$allowed && $callerAllowed;
+                }
+            }
+            if (isset($candidate['resources']['system_settings']['manage_import'])) {
+                $candidate['resources']['system_settings']['manage_import'] = false;
+            }
+        }
+        if (isset($candidate['pages']) && is_array($candidate['pages'])) {
+            foreach ($candidate['pages'] as $pg => $allowed) {
+                $callerAllowed = !empty($callerPerms['pages'][$pg]);
+                $candidate['pages'][$pg] = (bool)$allowed && $callerAllowed;
+            }
+        }
+        return $candidate;
+    }
+
+    function get_env($option_name, $brand_id = 'both', $default = '') {
         global $db_prefix;
 
         $option_name = escape_string($option_name);
@@ -1395,8 +2128,8 @@
         if($response_env['status'] == true){
             $value = $response_env['response'][0]['value'];
 
-            if($value == '--'){
-                $value = '';
+            if($value === '--' || $value === '' || $value === null){
+                $value = $default;
             }
         }else{
             $columns = ['brand_id', 'option_name', 'value', 'created_date', 'updated_date'];
@@ -1404,7 +2137,7 @@
 
             insertData($db_prefix.'env', $columns, $values);
 
-            $value = '';
+            $value = $default;
         }
 
         return $value;
@@ -1446,105 +2179,71 @@
     }
 
     function uploadImage($file, $max_file_size) {
-        if (!is_dir(__DIR__.'/../../pp-media/storage')) {
-            if (mkdir(__DIR__.'/../../pp-media/storage', 0755, true)) {
-                $upload_directory = __DIR__ . '/../../pp-media/storage/';
-            } else {
-                return json_encode(['status' => false, 'message' => 'Failed to create folder!']);
-            }
-        }else{
-            $upload_directory = __DIR__ . '/../../pp-media/storage/';
-        }
+        $failure = static fn(string $message): string => json_encode(['status' => false, 'message' => $message]);
+        if (!is_array($file) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
+            || !is_uploaded_file($file['tmp_name'])) return $failure('No valid image was uploaded.');
+        $size = filesize($file['tmp_name']);
+        if ($size === false || $size < 1 || $size > $max_file_size) return $failure('The image exceeds the permitted file size.');
 
-        // ─────────── VALIDATION ───────────
-        if (!isset($file) || $file['error'] !== UPLOAD_ERR_OK) {
-            return json_encode(['status' => false, 'message' => 'No file uploaded or upload failed.']);
+        $info = @getimagesize($file['tmp_name']);
+        $formats = [IMAGETYPE_JPEG => ['jpg', 'image/jpeg', 'imagejpeg'], IMAGETYPE_PNG => ['png', 'image/png', 'imagepng'],
+            IMAGETYPE_GIF => ['gif', 'image/gif', 'imagegif'], IMAGETYPE_WEBP => ['webp', 'image/webp', 'imagewebp']];
+        $format = $formats[$info[2] ?? 0] ?? null;
+        if (!$format || $info[0] < 1 || $info[1] < 1 || $info[0] > 10000 || $info[1] > 10000 || $info[0] * $info[1] > 20000000) {
+            return $failure('The uploaded file must be a valid JPG, PNG, GIF or WebP image.');
         }
-    
-        if ($file['size'] > $max_file_size) {
-            return json_encode(['status' => false, 'message' => 'File size exceeds maximum allowed.']);
-        }
-    
-        $allowed_extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-        $file_info          = pathinfo($file['name']);
-        $file_extension     = strtolower($file_info['extension']);
-    
-        if (!in_array($file_extension, $allowed_extensions)) {
-            return json_encode(['status' => false, 'message' => 'Only JPG, PNG, GIF, and WEBP files are allowed.']);
-        }
-    
-        // ─────────── FILE NAME ───────────
-        $random_filename = generateRandomFilename($file_extension);
-        $full_path       = $upload_directory . $random_filename;
-    
-        // ─────────── TRY IMAGICK ───────────
+        [$extension, $mime, $encoder] = $format;
+        $detected = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+        if ($detected !== $mime) return $failure('The image format does not match its contents.');
+
+        $storage = __DIR__.'/../../pp-media/storage/';
+        if (!is_dir($storage) && !mkdir($storage, 0755, true)) return $failure('Could not prepare image storage.');
+        $name = bin2hex(random_bytes(20)).'.'.$extension;
+        $destination = $storage.$name;
         try {
-            if (!extension_loaded('imagick')) {
-                throw new Exception('Imagick extension not installed.');
-            }
-    
-            $img = new Imagick($file['tmp_name']);
-    
-            $hasAlpha = $img->getImageAlphaChannel();
-    
-            if ($hasAlpha && Imagick::queryFormats('WEBP')) {
-                $img->setImageFormat('webp');
-                $img->setOption('webp:lossless', 'true');
-                $img->setImageCompressionQuality(85);
-                $random_filename = generateRandomFilename('webp');
-            } elseif (!$hasAlpha && Imagick::queryFormats('JPEG')) {
-                $img->setImageFormat('jpeg');
-                $img->setImageCompression(Imagick::COMPRESSION_JPEG);
-                $img->setImageCompressionQuality(75);
-                $random_filename = generateRandomFilename('jpg');
+            if (class_exists('Imagick')) {
+                $image = new Imagick($file['tmp_name']);
+                foreach ($image as $frame) $frame->stripImage();
+                $saved = $image->writeImages($destination, true);
+                $image->clear();
+            } elseif (function_exists('imagecreatefromstring') && function_exists($encoder)) {
+                $bytes = file_get_contents($file['tmp_name']);
+                $image = is_string($bytes) ? @imagecreatefromstring($bytes) : false;
+                if (!$image) return $failure('Could not decode the image.');
+                if ($extension === 'png' || $extension === 'webp') imagesavealpha($image, true);
+                $saved = $encoder($image, $destination);
             } else {
-                throw new Exception('Required format not supported by Imagick.');
+                return $failure('Image processing is unavailable.');
             }
-    
-            $full_path = $upload_directory . $random_filename;
-    
-            $img->stripImage();
-            $img->writeImage($full_path);
-            $img->clear();
-            $img->destroy();
-    
-            return json_encode(['status' => true, 'file' => $random_filename]);
-    
-        } catch (Exception $e) {
-            // ───── FALLBACK: MOVE FILE DIRECTLY ─────
-            if (move_uploaded_file($file['tmp_name'], $full_path)) {
-                return json_encode([
-                    'status' => true,
-                    'file'   => $random_filename,
-                    'note'   => 'Imagick not used. File uploaded without processing.'
-                ]);
-            } else {
-                return json_encode(['status' => false, 'message' => 'File upload failed without Imagick: ' . $e->getMessage()]);
-            }
+            if (!$saved || !is_file($destination) || filesize($destination) === 0) throw new RuntimeException('Image save failed.');
+            return json_encode(['status' => true, 'file' => $name]);
+        } catch (Throwable $error) {
+            if (is_file($destination)) unlink($destination);
+            return $failure('Could not process the image.');
         }
     }
-    
+
     function deleteImage($file) {
-        // Define the local image directory path
-        $upload_directory = __DIR__ . '/../../pp-media/storage/'; // Update path if different
+        if (empty($file) || $file === '--') return json_encode(["status" => false, "message" => "No file to delete."]);
+        
+        $upload_directory = __DIR__ . '/../../pp-media/storage/'; 
     
-        // Sanitize the filename to prevent directory traversal attacks
+        
         $filename = basename($file);
         $full_path = $upload_directory . $filename;
     
-        // Check if the file exists
+        
         if (!file_exists($full_path)) {
             return json_encode(["status" => false, "message" => "File not found."]);
         }
     
-        // Attempt to delete the file
+        
         if (unlink($full_path)) {
             return json_encode(["status" => true, "message" => "File deleted successfully!"]);
         } else {
             return json_encode(["status" => false, "message" => "Error deleting file."]);
         }
     }
-
 
     function deleteFolder($dir) {
         if (!is_dir($dir)) return;
@@ -1602,7 +2301,7 @@
         try {
             $pdo->beginTransaction();
 
-            // Split SQL safely
+            
             $queries = array_filter(array_map('trim', explode(";\n", $sql)));
 
             foreach ($queries as $query) {
@@ -1653,62 +2352,27 @@
     }
 
     function extractUpdate($zipFile, $destination) {
-        $zip = new ZipArchive;
-        if ($zip->open($zipFile) !== true) {
-            throw new Exception("Cannot open ZIP file");
-        }
-
-        // Detect top-level folder in zip
-        $topFolder = '';
-        if ($zip->numFiles > 0) {
-            $firstFile = $zip->getNameIndex(0);
-            $parts = explode('/', $firstFile);
-            if (count($parts) > 1) $topFolder = $parts[0] . '/';
-        }
-
-        // Extract each file manually to remove top-level folder
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $entry = $zip->getNameIndex($i);
-
-            // Remove top folder prefix
-            if ($topFolder && str_starts_with($entry, $topFolder)) {
-                $entryNew = substr($entry, strlen($topFolder));
-            } else {
-                $entryNew = $entry;
-            }
-
-            if ($entryNew === '') continue; // skip folder itself
-
-            $targetPath = $destination . '/' . $entryNew;
-
-            if (substr($entry, -1) === '/') { // folder
-                @mkdir($targetPath, 0755, true);
-            } else { // file
-                @mkdir(dirname($targetPath), 0755, true);
-                copy("zip://$zipFile#$entry", $targetPath);
-            }
-        }
-
-        $zip->close();
+        require_once __DIR__.'/pp-security.php';
+        ppExtractSignedUpdate($zipFile, $destination, dirname(__DIR__, 2));
     }
 
     function addQueryParams($url, $params = []) {
-        // Parse existing URL
+        
         $parsedUrl = parse_url($url);
 
-        // Get existing query params (if any)
+        
         $existingParams = [];
         if (!empty($parsedUrl['query'])) {
             parse_str($parsedUrl['query'], $existingParams);
         }
 
-        // Merge new params
+        
         $finalParams = array_merge($existingParams, $params);
 
-        // Rebuild query string
+        
         $queryString = http_build_query($finalParams);
 
-        // Rebuild full URL
+        
         $baseUrl =
             ($parsedUrl['scheme'] ?? '') . ($parsedUrl['scheme'] ? '://' : '') .
             ($parsedUrl['host'] ?? '') .
@@ -1717,38 +2381,186 @@
         return $baseUrl . '?' . $queryString;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     function pp_set_lang($lang){
-        $_SESSION['ui_language'] = preg_replace('/[^a-z]/', '', $lang);
+        $clean = preg_replace('/[^a-z]/', '', strtolower((string) $lang));
+        if ($clean === '') {
+            return;
+        }
+        $_SESSION['ui_language'] = $clean;
+        if (!headers_sent()) {
+            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') == 443);
+            setcookie('pp_ui_lang', $clean, [
+                'expires'  => time() + (86400 * 30),
+                'path'     => '/',
+                'secure'   => $isHttps,
+                'httponly' => false,
+                'samesite' => 'Lax',
+            ]);
+        }
+    }
+
+    function pp_lang_dir(?string $lang = null): string {
+        $code = strtolower(trim((string) ($lang ?: ($_SESSION['ui_language'] ?? $_COOKIE['pp_ui_lang'] ?? 'en'))));
+        return in_array($code, ['ar', 'ur', 'fa', 'he'], true) ? 'rtl' : 'ltr';
+    }
+
+    
+    function pp_convert_currency($amount, $fromCurrency, $toCurrency, array $currencyRates, $baseCurrency = '') {
+        $amt  = money_sanitize($amount);
+        $from = strtoupper(trim((string) $fromCurrency));
+        $to   = strtoupper(trim((string) $toCurrency));
+        $base = strtoupper(trim((string) $baseCurrency));
+
+        if ($from === '' || $to === '') {
+            return false;
+        }
+        if ($from === $to || (($from === 'USD' || $from === 'USDT') && ($to === 'USD' || $to === 'USDT'))) {
+            return $amt;
+        }
+
+        $rates = [];
+        foreach ($currencyRates as $code => $val) {
+            $rates[strtoupper(trim((string) $code))] = money_sanitize($val);
+        }
+        if ($base !== '') {
+            $rates[$base] = '1';
+        }
+        if (!isset($rates['USDT']) || bccomp((string) $rates['USDT'], '0', 8) <= 0) {
+            if (isset($rates['USD']) && bccomp((string) $rates['USD'], '0', 8) > 0) {
+                $rates['USDT'] = $rates['USD'];
+            }
+        }
+        if (!isset($rates['USD']) || bccomp((string) $rates['USD'], '0', 8) <= 0) {
+            if (isset($rates['USDT']) && bccomp((string) $rates['USDT'], '0', 8) > 0) {
+                $rates['USD'] = $rates['USDT'];
+            }
+        }
+
+        $fromRate = $rates[$from] ?? (($from === $base && $base !== '') ? '1' : '0');
+        $toRate   = $rates[$to] ?? (($to === $base && $base !== '') ? '1' : '0');
+
+        if (bccomp((string) $fromRate, '0', 8) <= 0 || bccomp((string) $toRate, '0', 8) <= 0) {
+            return false;
+        }
+
+        
+        return money_div(money_mul($amt, $fromRate, 8), $toRate, 8);
+    }
+
+    
+    function pp_fetch_exchange_rates($baseCurrency) {
+        $baseLower = strtolower(trim((string) $baseCurrency));
+        $baseUpper = strtoupper($baseLower);
+        if ($baseLower === '' || !preg_match('/^[a-z0-9]{2,12}$/', $baseLower)) {
+            return null;
+        }
+
+        $providers = [
+            [
+                'name' => 'jsdelivr',
+                'url'  => 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/' . $baseLower . '.json',
+                'type' => 'fawaz',
+            ],
+            [
+                'name' => 'pages.dev',
+                'url'  => 'https://latest.currency-api.pages.dev/v1/currencies/' . $baseLower . '.json',
+                'type' => 'fawaz',
+            ],
+            [
+                'name' => 'open.er-api',
+                'url'  => 'https://open.er-api.com/v6/latest/' . $baseUpper,
+                'type' => 'erapi',
+            ],
+        ];
+
+        foreach ($providers as $provider) {
+            $ch = curl_init($provider['url']);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT        => 10,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_USERAGENT      => 'Profess0rPay/1.1',
+            ]);
+            $body = curl_exec($ch);
+            $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if (!$body || $httpCode < 200 || $httpCode >= 300) {
+                continue;
+            }
+            $decoded = json_decode($body, true);
+            if (!is_array($decoded)) {
+                continue;
+            }
+
+            if ($provider['type'] === 'fawaz' && isset($decoded[$baseLower]) && is_array($decoded[$baseLower])) {
+                return ['rates' => $decoded[$baseLower], 'source' => $provider['name']];
+            }
+            if ($provider['type'] === 'erapi' && isset($decoded['rates']) && is_array($decoded['rates'])) {
+                $normalized = [];
+                foreach ($decoded['rates'] as $k => $v) {
+                    $normalized[strtolower((string) $k)] = $v;
+                }
+                return ['rates' => $normalized, 'source' => $provider['name']];
+            }
+        }
+
+        return null;
+    }
+
+    
+    function pp_sync_brand_currencies($brandId, $baseCurrency, ?string $onlyCode = null): array {
+        global $db_prefix;
+        $baseUpper = strtoupper(trim((string) $baseCurrency));
+        $baseLower = strtolower($baseUpper);
+        $now = getCurrentDatetime('Y-m-d H:i:s');
+
+        $db = connectDatabase();
+        
+        ppUpdateExchangeRate($db, $db_prefix, $brandId, $baseUpper, '1', $now);
+
+        $fetched = pp_fetch_exchange_rates($baseUpper);
+        if (!$fetched || empty($fetched['rates'])) {
+            return ['status' => false, 'updated' => 0, 'source' => '', 'error' => 'Unable to reach exchange rate providers.'];
+        }
+
+        $rates = $fetched['rates'];
+        
+        if (!isset($rates['usdt']) && isset($rates['usd'])) {
+            $rates['usdt'] = $rates['usd'];
+        }
+
+        $onlyLower = $onlyCode !== null ? strtolower(trim($onlyCode)) : null;
+        $updated = 0;
+
+        foreach ($rates as $currency => $rate) {
+            $curLower = strtolower((string) $currency);
+            if ($curLower === $baseLower) {
+                continue;
+            }
+            if ($onlyLower !== null && $curLower !== $onlyLower) {
+                continue;
+            }
+            if (!is_numeric($rate) || !is_finite((float) $rate) || (float) $rate <= 0) {
+                continue;
+            }
+
+            $inverse = money_div('1', money_sanitize(sprintf('%.14f', (float) $rate)), 8);
+            if (bccomp((string) $inverse, '0', 8) <= 0) {
+                continue;
+            }
+
+            ppUpdateExchangeRate($db, $db_prefix, $brandId, strtoupper($curLower), $inverse, $now);
+            $updated++;
+            if ($onlyLower !== null) {
+                break;
+            }
+        }
+
+        return ['status' => true, 'updated' => $updated, 'source' => $fetched['source'], 'error' => ''];
     }
 
     function pp_site_address(){
@@ -1800,23 +2612,25 @@
         }
     }
 
-    function pp_set_transaction_status($transactionid, $status = '', $gateway_id = '', $trxid = '', $source_info = []){
+    function pp_set_transaction_status($transactionid, $status = '', $gateway_id = '', $trxid = '', $source_info = [], array $aliases = [], ?array $verifiedPayment = null){
         global $db_prefix;
 
-        $params = [ ':ref' => $transactionid, ':status' => 'initiated' ];
-
-        $response_transaciton = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref AND status = :status','* FROM',$params),true);
+        if (!is_string($transactionid) || !preg_match('/^[A-Za-z0-9_-]{1,50}$/D', $transactionid)) return false;
+        $params = [':ref' => $transactionid, ':status' => 'initiated'];
+        $response_transaciton = $verifiedPayment === null
+            ? json_decode(getData($db_prefix.'transaction', 'WHERE ref = :ref AND status = :status LIMIT 2', '* FROM', $params), true)
+            : ['status' => $verifiedPayment['ref'] === $transactionid, 'response' => [$verifiedPayment]];
+        if (count($response_transaciton['response'] ?? []) !== 1) return false;
 
         if ($response_transaciton['status'] === true) {
             if($status == "canceled"){
-                $columns = ['status', 'updated_date'];
-                $values = ['canceled', getCurrentDatetime('Y-m-d H:i:s')];
-                $condition = 'id ="'.$response_transaciton['response'][0]['id'].'"'; 
-
-                updateData($db_prefix.'transaction', $columns, $values, $condition);
+                $payment = $response_transaciton['response'][0];
+                $cancel = connectDatabase()->prepare("UPDATE `{$db_prefix}transaction` SET status = 'canceled', updated_date = ? WHERE id = ? AND brand_id = ? AND status = 'initiated'");
+                $cancel->execute([getCurrentDatetime(), $payment['id'], $payment['brand_id']]);
+                if ($cancel->rowCount() !== 1) return false;
                 
-                $params_canceled = [ ':ref' => $response_transaciton['response'][0]['ref'], ':status' => 'canceled' ];
-                $response_transaction_canceled = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref AND status = :status ', '* FROM', $params_canceled),true);
+                $params_canceled = [ ':id' => $response_transaciton['response'][0]['id'], ':status' => 'canceled' ];
+                $response_transaction_canceled = json_decode(getData($db_prefix.'transaction','WHERE id = :id AND status = :status ', '* FROM', $params_canceled),true);
                 
                 if ($response_transaction_canceled['status'] === true && !empty($response_transaction_canceled['response'][0]['webhook_url']) && $response_transaction_canceled['response'][0]['webhook_url'] !== '--') {
                     $metadata = json_decode($response_transaction_canceled['response'][0]['metadata'], true) ?: [];
@@ -1851,7 +2665,7 @@
                     
                     foreach ($jobs as $job) {
                         $code = $results[$job['id']] ?? 0;
-                        if($code !== 200){
+                        if(!ppWebhookDelivered($code)){
                             $columns = ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'];
                             $values = [rand(), $response_brand['response'][0]['brand_id'], $payload, $response_transaction_canceled['response'][0]['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
                             insertData($db_prefix.'webhook_log', $columns, $values);
@@ -1901,26 +2715,12 @@
                     $txnAmount  = money_sanitize($response_transaciton['response'][0]['amount']);
                     $txnCurrency = $response_transaciton['response'][0]['currency'];
                     $gatewayCurrency = $response_gateway['response'][0]['currency'];
+                    $brandBaseRes = json_decode(getData($db_prefix.'brands', 'WHERE brand_id = "'.$response_gateway['response'][0]['brand_id'].'"'), true);
+                    $brandBaseCurrency = $brandBaseRes['response'][0]['currency_code'] ?? 'BDT';
 
-                    if ($txnCurrency === $gatewayCurrency ||
-                        (($txnCurrency === 'USDT' || $txnCurrency === 'USD') && ($gatewayCurrency === 'USDT' || $gatewayCurrency === 'USD'))
-                    ) {
-                        $convertedAmount = $txnAmount;
-                    } else {
-                        if ($txnCurrency === 'USDT' || $txnCurrency === 'USD') {
-                            $usdRate = $currencyRates['USD'] ?? ($currencyRates['USDT'] ?? '1');
-                            if (isset($currencyRates[$gatewayCurrency]) && $gatewayCurrency !== 'BDT') {
-                                $convertedAmount = money_div(money_mul($txnAmount, $usdRate), $currencyRates[$gatewayCurrency]);
-                            } else {
-                                $convertedAmount = money_mul($txnAmount, $usdRate);
-                            }
-                        } else {
-                            if (isset($currencyRates[$gatewayCurrency])) {
-                                $convertedAmount = money_div($txnAmount, $currencyRates[$gatewayCurrency]);
-                            } else {
-                                $convertedAmount = "0";
-                            }
-                        }
+                    $convertedAmount = pp_convert_currency($txnAmount, $txnCurrency, $gatewayCurrency, $currencyRates, $brandBaseCurrency);
+                    if ($convertedAmount === false || bccomp((string) $convertedAmount, '0', 8) <= 0) {
+                        return false;
                     }
 
                     $fixed_discount = money_sanitize( $response_gateway['response'][0]['fixed_discount']);
@@ -1947,20 +2747,25 @@
 
                 $columns = ['processing_fee', 'discount_amount', 'local_net_amount', 'local_currency', 'gateway_id', 'status', 'trx_id', 'source_info', 'updated_date'];
                 $values = [$totalProcessingFee, $totalDiscount, $convertedAmount, $response_gateway['response'][0]['currency'], $gateway_id, 'completed', $trxid, $final_source_info, getCurrentDatetime('Y-m-d H:i:s')];
-                $condition = 'id ="'.$response_transaciton['response'][0]['id'].'"'; 
-
-                updateData($db_prefix.'transaction', $columns, $values, $condition);
+                if (!empty($verifiedPayment['provider_quote'])) {
+                    $values[0] = $verifiedPayment['processing_fee'];
+                    $values[1] = $verifiedPayment['discount_amount'];
+                    $values[2] = $verifiedPayment['local_net_amount'];
+                    $values[3] = $verifiedPayment['local_currency'];
+                    $convertedAmount = $verifiedPayment['local_net_amount'];
+                }
+                if (!ppCommitPayment($response_transaciton['response'][0], $response_gateway['response'][0], array_combine($columns, $values), ['initiated'], null, $aliases)) return false;
 
                 if (function_exists('addNotification')) {
                     $cleanAmount = floatval($convertedAmount);
                     $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
                     $identifier = (isset($trxid) && $trxid !== '') ? $trxid : $response_transaciton['response'][0]['ref'];
-                    addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success");
+                    addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id'=>$response_gateway['response'][0]['brand_id'] ?? '', 'event_key'=>$response_transaciton['response'][0]['id'] ?? bin2hex(random_bytes(8))]);
                 }
 
-                $params = [ ':ref' => $response_transaciton['response'][0]['ref'], ':status' => 'completed' ];
+                $params = [ ':id' => $response_transaciton['response'][0]['id'], ':status' => 'completed' ];
 
-                $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE ref = :ref AND status = :status ', '* FROM', $params),true);
+                $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE id = :id AND status = :status ', '* FROM', $params),true);
 
                 $metadata = json_decode($response_transaction['response'][0]['metadata'], true) ?: [];
 
@@ -1989,24 +2794,21 @@
                     "local_net_amount" => money_round($response_transaction['response'][0]['local_net_amount']),
                     "currency" => $response_transaction['response'][0]['currency'],
                     "local_currency" => $response_transaction['response'][0]['local_currency'],
-                    "metadata" => $metadata, // ← AS-IS
+                    "metadata" => $metadata, 
                     "sender" => $response_transaction['response'][0]['sender'],
                     "transaction_id" => $response_transaction['response'][0]['trx_id'],
                     "status" => $response_transaction['response'][0]['status'],
                     "date" => convertUTCtoUserTZ($response_transaction['response'][0]['created_date'], ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y h:i A")
                 ];
 
-                $logFile = __DIR__ . '/../../payment_debug.log';
                 $time = date('Y-m-d H:i:s');
-                file_put_contents($logFile, "[$time] [IPN] Transaction {$response_transaction['response'][0]['ref']} marked as completed.\n", FILE_APPEND);
 
                 if (isset($all_transactions[0])) {
-                    file_put_contents($logFile, "[$time] [IPN] Calling sendCustomerEmailReceipt for {$all_transactions[0]['email_address']}\n", FILE_APPEND);
+
                     sendCustomerEmailReceipt($all_transactions[0], $response_brand['response'][0] ?? []);
                 }
 
                 if($response_transaction['response'][0]['webhook_url'] == "" || $response_transaction['response'][0]['webhook_url'] == "--"){
-
 
                 }else{
                     $ipnData = [
@@ -2022,7 +2824,7 @@
                         "local_net_amount" => money_round($response_transaction['response'][0]['local_net_amount']),
                         "currency" => $response_transaction['response'][0]['currency'],
                         "local_currency" => $response_transaction['response'][0]['local_currency'],
-                        "metadata" => $metadata, // ← AS-IS
+                        "metadata" => $metadata, 
                         "sender" => $response_transaction['response'][0]['sender'],
                         "transaction_id" => $response_transaction['response'][0]['trx_id'],
                         "status" => $response_transaction['response'][0]['status'],
@@ -2037,12 +2839,11 @@
                         'payload' => json_decode($payload, true),
                     ]];
 
-                    file_put_contents($logFile, "[$time] [WEBHOOK] Dispatching webhook to {$response_transaction['response'][0]['webhook_url']}\n", FILE_APPEND);
                     $results = sendIPNMulti($jobs);
 
                     foreach ($jobs as $job) {
                         $code = $results[$job['id']] ?? 0;
-                        $status = ($code === 200) ? 'completed' : 'pending';
+                        $status = (ppWebhookDelivered($code)) ? 'completed' : 'pending';
 
                         if($status == 'completed'){
 
@@ -2116,9 +2917,9 @@
             echo '
                 <script src="'.$site_url.'assets/js/tabler.min.js"></script>
                 <script src="'.$site_url.'assets/js/jquery-3.6.4.min.js"></script>
-                <script src="'.$site_url.'assets/js/custom-toast.js?v=1.5"></script>
+                <script src="'.$site_url.'assets/js/custom-toast.js?v=2.0"></script>
                 <script src="'.$site_url.'assets/js/choices.min.js"></script>
-                <script src="https://cdn.jsdelivr.net/npm/hugerte@1/hugerte.min.js"></script>
+                <script src="https://cdn.jsdelivr.net/npm/hugerte@1.0.15/hugerte.min.js" integrity="sha384-++SBz4ZNK6+Er6qC5+W/sGHuQz3OyR3PhHhoSCvXxuGruy5NYAaN4rkRfyZ1ne4o" crossorigin="anonymous"></script>
                 <script>
                     function pp_copy(text, msg = \'Copied!\', el = null) {
                         let origHtml = \'\';
@@ -2186,6 +2987,74 @@
         }
     }
 
+    
+    function pp_fetch_remote_content(string $url, int $max_bytes = 2097152): ?string {
+        if (!filter_var($url, FILTER_VALIDATE_URL) ||
+            !in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true) ||
+            !function_exists('curl_init') || $max_bytes <= 0) {
+            return null;
+        }
+
+        $options = ppPublicCurlOptions($url, false);
+        if ($options === null) return null;
+        $body = '';
+        $ch = curl_init($url);
+        if ($ch === false) return null;
+
+        curl_setopt_array($ch, $options + [
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_USERAGENT => 'Profess0rPay',
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, $max_bytes): int {
+                if (strlen($body) + strlen($chunk) > $max_bytes) return 0;
+                $body .= $chunk;
+                return strlen($chunk);
+            },
+        ]);
+        $result = curl_exec($ch);
+        $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        return $result !== false && $status >= 200 && $status < 300 ? $body : null;
+    }
+
+    
+    function pp_add_receipt_logo($pdf, string $logo): void {
+        $scheme = strtolower((string) parse_url($logo, PHP_URL_SCHEME));
+        $temporary_file = null;
+        try {
+            $media = realpath(dirname(__DIR__, 2).'/pp-media/storage');
+            $path = parse_url($logo, PHP_URL_PATH) ?: '';
+            $marker = '/pp-media/storage/';
+            $position = strpos($path, $marker);
+            $local = $position === false || !$media ? false : realpath($media.'/'.rawurldecode(substr($path, $position + strlen($marker))));
+            if ($local && str_starts_with($local, $media.DIRECTORY_SEPARATOR) && is_file($local)) {
+                $image = filesize($local) <= 2097152 ? file_get_contents($local) : null;
+            } elseif (in_array($scheme, ['http', 'https'], true)) {
+                $image = pp_fetch_remote_content($logo);
+            } else {
+                return;
+            }
+            {
+                if (!is_string($image)) return;
+                if ($image === null) return;
+                $info = @getimagesizefromstring($image);
+                $types = [IMAGETYPE_JPEG => 'JPG', IMAGETYPE_PNG => 'PNG', IMAGETYPE_GIF => 'GIF'];
+                $type = $types[$info[2] ?? 0] ?? null;
+                if ($type === null) return;
+                $temporary_file = @tempnam(sys_get_temp_dir(), 'pp-receipt-');
+                if ($temporary_file === false || @file_put_contents($temporary_file, $image) !== strlen($image)) return;
+                $pdf->Image($temporary_file, 10, 10, 35, 0, $type);
+            }
+        } catch (\Throwable $e) {
+            
+        } finally {
+            if (is_string($temporary_file) && is_file($temporary_file)) @unlink($temporary_file);
+        }
+    }
+
     function pp_downloadReceiptPDF($data = []){
 
         if (!$data) {
@@ -2202,7 +3071,7 @@
         $pdf->SetAutoPageBreak(true, 15);
 
         if (!empty($brand['logo'])) {
-            $pdf->Image($brand['logo'], 10, 10, 35);
+            pp_add_receipt_logo($pdf, (string) $brand['logo']);
         }
 
         $pdf->SetFont('Arial', 'B', 14);
@@ -2267,7 +3136,6 @@
         infoRow($pdf, 'Discount', money_round($tx['discount_amount'], 2).' '.$tx['currency']);
         infoRow($pdf, 'Processing Fee', money_round($tx['processing_fee'], 2).' '.$tx['currency']);
 
-
         $pdf->Ln(10);
         $pdf->SetFont('Arial', 'I', 9);
         $pdf->Cell(0, 6, 'This is a system generated receipt.', 0, 1, 'C');
@@ -2295,6 +3163,14 @@
             $sessionLang = $_SESSION['ui_language'];
             if (isset($supportedLanguages[$sessionLang])) {
                 return $sessionLang;
+            }
+        }
+
+        if (!empty($_COOKIE['pp_ui_lang'])) {
+            $cookieLang = preg_replace('/[^a-z]/', '', strtolower((string) $_COOKIE['pp_ui_lang']));
+            if ($cookieLang !== '' && isset($supportedLanguages[$cookieLang])) {
+                $_SESSION['ui_language'] = $cookieLang;
+                return $cookieLang;
             }
         }
 
@@ -2343,7 +3219,11 @@
                 }
             }
 
+            $brandTz = (string)($data['brand']['timezone'] ?? $data['brand']['locale']['timezone'] ?? 'Asia/Dhaka');
             foreach ($response_gateway['response'] as $row) {
+                if (pp_is_gateway_paused_now($row, $brandTz)) {
+                    continue;
+                }
                 if (!empty($allowedGateways) && !in_array($row['gateway_id'], $allowedGateways)) {
                     continue;
                 }
@@ -2351,33 +3231,18 @@
                 $txnAmount  = money_sanitize($data['transaction']['amount']);
                 $txnCurrency = $data['transaction']['currency'];
                 $gatewayCurrency = $row['currency'];
+                $brandBaseCurrency = $data['brand']['locale']['currency'] ?? 'BDT';
 
-                if ($txnCurrency === $gatewayCurrency ||
-                    (($txnCurrency === 'USDT' || $txnCurrency === 'USD') && ($gatewayCurrency === 'USDT' || $gatewayCurrency === 'USD'))
-                ) {
-                    $convertedAmount = $txnAmount;
-                } else {
-                    if ($txnCurrency === 'USDT' || $txnCurrency === 'USD') {
-                        $usdRate = $currencyRates['USD'] ?? ($currencyRates['USDT'] ?? '1');
-                        if (isset($currencyRates[$gatewayCurrency]) && $gatewayCurrency !== 'BDT') {
-                            $convertedAmount = money_div(money_mul($txnAmount, $usdRate), $currencyRates[$gatewayCurrency]);
-                        } else {
-                            $convertedAmount = money_mul($txnAmount, $usdRate);
-                        }
-                    } else {
-                        if (isset($currencyRates[$gatewayCurrency])) {
-                            $convertedAmount = money_div($txnAmount, $currencyRates[$gatewayCurrency]);
-                        } else {
-                            $convertedAmount = "0";
-                        }
-                    }
+                $convertedAmount = pp_convert_currency($txnAmount, $txnCurrency, $gatewayCurrency, $currencyRates, $brandBaseCurrency);
+                if ($convertedAmount === false) {
+                    continue;
                 }
 
-                $fixed_discount = money_sanitize( $response_gateway['response'][0]['fixed_discount']);
-                $percentage_discount = money_sanitize($response_gateway['response'][0]['percentage_discount']);
+                $fixed_discount = money_sanitize($row['fixed_discount']);
+                $percentage_discount = money_sanitize($row['percentage_discount']);
 
-                $fixed_charge = money_sanitize($response_gateway['response'][0]['fixed_charge']);
-                $percentage_charge = money_sanitize($response_gateway['response'][0]['percentage_charge']);
+                $fixed_charge = money_sanitize($row['fixed_charge']);
+                $percentage_charge = money_sanitize($row['percentage_charge']);
 
                 $percentageDiscountAmount = money_div(money_mul($convertedAmount, $percentage_discount, 8), "100", 8);
                 $totalDiscount = money_add($fixed_discount, $percentageDiscountAmount, 8);
@@ -2441,7 +3306,7 @@
 
                 if ($pA == $pB) {
                     if ($a['sort_order'] == $b['sort_order']) {
-                        return $a['id'] ?? 0 <=> $b['id'] ?? 0;
+                        return ($a['id'] ?? 0) <=> ($b['id'] ?? 0);
                     }
                     return $a['sort_order'] <=> $b['sort_order'];
                 }
@@ -2469,6 +3334,10 @@
 
         if ($response_gateway['status'] === true) {
             $row = $response_gateway['response'][0];
+            $brandTz = (string)($data['brand']['timezone'] ?? $data['brand']['locale']['timezone'] ?? 'Asia/Dhaka');
+            if (pp_is_gateway_paused_now($row, $brandTz)) {
+                return false;
+            }
             $currencyRates = [];
 
             $currencyRes = json_decode(getData($db_prefix.'currency', ' WHERE brand_id = "'.$data['brand']['id'].'"'), true);
@@ -2482,26 +3351,11 @@
             $txnAmount  = money_sanitize($data['transaction']['amount']);
             $txnCurrency = $data['transaction']['currency'];
             $gatewayCurrency = $row['currency'];
+            $brandBaseCurrency = $data['brand']['locale']['currency'] ?? 'BDT';
 
-            if ($txnCurrency === $gatewayCurrency ||
-                (($txnCurrency === 'USDT' || $txnCurrency === 'USD') && ($gatewayCurrency === 'USDT' || $gatewayCurrency === 'USD'))
-            ) {
-                $convertedAmount = $txnAmount;
-            } else {
-                if ($txnCurrency === 'USDT' || $txnCurrency === 'USD') {
-                    $usdRate = $currencyRates['USD'] ?? ($currencyRates['USDT'] ?? '1');
-                    if (isset($currencyRates[$gatewayCurrency]) && $gatewayCurrency !== 'BDT') {
-                        $convertedAmount = money_div(money_mul($txnAmount, $usdRate), $currencyRates[$gatewayCurrency]);
-                    } else {
-                        $convertedAmount = money_mul($txnAmount, $usdRate);
-                    }
-                } else {
-                    if (isset($currencyRates[$gatewayCurrency])) {
-                        $convertedAmount = money_div($txnAmount, $currencyRates[$gatewayCurrency]);
-                    } else {
-                        $convertedAmount = $txnAmount;
-                    }
-                }
+            $convertedAmount = pp_convert_currency($txnAmount, $txnCurrency, $gatewayCurrency, $currencyRates, $brandBaseCurrency);
+            if ($convertedAmount === false) {
+                return false;
             }
 
             $fixed_discount = money_sanitize( $response_gateway['response'][0]['fixed_discount']);
@@ -2573,6 +3427,7 @@
                     'btn_color'            => $row['btn_color'],
                     'btn_text_color'       => $row['btn_text_color'],
                     'tab'                  => $response_gateway['response'][0]['tab'],
+                    'gateway_type'         => $gateway_info['gateway_type'] ?? '',
                 ];
 
                 return [
@@ -2656,26 +3511,11 @@
             $txnAmount  = money_sanitize($data['transaction']['amount']);
             $txnCurrency = $data['transaction']['currency'];
             $gatewayCurrency = $response_gateway['response'][0]['currency'];
+            $brandBaseCurrency = $data['brand']['locale']['currency'] ?? 'BDT';
 
-            if ($txnCurrency === $gatewayCurrency ||
-                (($txnCurrency === 'USDT' || $txnCurrency === 'USD') && ($gatewayCurrency === 'USDT' || $gatewayCurrency === 'USD'))
-            ) {
-                $convertedAmount = $txnAmount;
-            } else {
-                if ($txnCurrency === 'USDT' || $txnCurrency === 'USD') {
-                    $usdRate = $currencyRates['USD'] ?? ($currencyRates['USDT'] ?? '1');
-                    if (isset($currencyRates[$gatewayCurrency]) && $gatewayCurrency !== 'BDT') {
-                        $convertedAmount = money_div(money_mul($txnAmount, $usdRate), $currencyRates[$gatewayCurrency]);
-                    } else {
-                        $convertedAmount = money_mul($txnAmount, $usdRate);
-                    }
-                } else {
-                    if (isset($currencyRates[$gatewayCurrency])) {
-                        $convertedAmount = money_div($txnAmount, $currencyRates[$gatewayCurrency]);
-                    } else {
-                        $convertedAmount = $txnAmount;
-                    }
-                }
+            $convertedAmount = pp_convert_currency($txnAmount, $txnCurrency, $gatewayCurrency, $currencyRates, $brandBaseCurrency);
+            if ($convertedAmount === false) {
+                $convertedAmount = '0';
             }
 
             $fixed_discount = money_sanitize($response_gateway['response'][0]['fixed_discount']);
@@ -2932,19 +3772,19 @@
             
             $language = resolveModuleLanguage($data['brand']['locale']['language'],$supported_languages);
 
-            // Build $lang array for developer
+            
             $lang = buildLangArray($lang_text, $language);
 
-            $data['lang']    = $lang; // or whatever new value
+            $data['lang']    = $lang; 
 
-            // If you also want to keep discount in sync (optional)
-            //$data['transaction']['discount_amount'] = number_format((float)$data['transaction']['discount_amount'],2,'.','');
+            
+            
 
             if (is_callable([$gateway, 'instructions'])) {
                 $instructions = $gateway->instructions($data);
             }
 
-            if ($response_gateway['response'][0]['tab'] == 'mfs') {
+            if ($response_gateway['response'][0]['tab'] == 'mfs' && empty($gateway_info['custom_checkout']) && (!isset($gateway_info['gateway_type']) || $gateway_info['gateway_type'] != 'api')) {
                 $response_qr_status = json_decode(getData($db_prefix.'gateways_parameter','WHERE gateway_id = :gateway_id AND brand_id = :brand_id AND option_name = "qr_code_status"', '* FROM', [':gateway_id' => $gateway_id, ':brand_id' => $data['brand']['id']]),true);
                 $qr_status_val = $response_qr_status['response'][0]['value'] ?? 'enabled';
                 if($qr_status_val == 'disabled'){
@@ -2955,7 +3795,7 @@
                 $textColor = $response_gateway['response'][0]['text_color'];
                 $slug = $response_gateway['response'][0]['slug'];
                 $g_logo = $response_gateway['response'][0]['logo'];
-                // Dynamic setup based on slug
+                
                 $cartBg = '#fff3e0';
                 $cartColor = $primaryColor;
                 $step2img = '';
@@ -2986,17 +3826,20 @@
                 
                 $step3text = 'কপি করা ' . $numberTextBn . ' নম্বর পেস্ট করুন এবং কাঙ্খিত এমাউন্ট ' . $step2action . ' করুন।';
 
+                $bkashBrandedHeader = false;
                 $nagadBrandedHeader = false;
                 $upayBrandedHeader = false;
+                $pathaoBrandedHeader = false;
                 
                 if (strpos(strtolower($slug), 'bkash') !== false) {
-                    $primaryColor = '#e2136e';
+                    $primaryColor = '#E1146D';
                     $step2img = 'assets/images/bkash_' . $appType . '.jpg';
                     $step2app = 'বিকাশ';
                     $step2appEn = 'bKash';
-                    $cartBg = '#f1f5f9';
-                    $cartColor = '#64748b';
+                    $cartBg = '#fff1e6';
+                    $cartColor = '#9c6114';
                     $g_logo = rtrim(pp_site_address(), '/') . '/assets/images/bkash.png?v='.(file_exists(__DIR__.'/../../../assets/images/bkash.png') ? filemtime(__DIR__.'/../../../assets/images/bkash.png') : time());
+                    $bkashBrandedHeader = true;
                 } elseif (strpos(strtolower($slug), 'nagad') !== false) {
                     $primaryColor = '#ed1c24';
                     $step2img = 'assets/images/nagad_' . $appType . '.jpg';
@@ -3031,6 +3874,15 @@
                     }
                     $cartBg = '#e6f3eb';
                     $cartColor = '#00803d';
+                } elseif (strpos(strtolower($slug), 'pathao') !== false) {
+                    $primaryColor = '#3b82de';
+                    $step2img = 'assets/images/pathaopay_' . ($appType === 'merchant' ? 'merchant' : 'personal') . '.png';
+                    $step2app = 'পাঠাও পে';
+                    $step2appEn = 'Pathao Pay';
+                    $cartBg = '#eff6ff';
+                    $cartColor = '#3b82de';
+                    $g_logo = rtrim(pp_site_address(), '/') . '/pp-content/pp-modules/pp-gateways/pathaopay-personal/assets/logo.svg?v='.(file_exists(__DIR__.'/../pp-modules/pp-gateways/pathaopay-personal/assets/logo.svg') ? filemtime(__DIR__.'/../pp-modules/pp-gateways/pathaopay-personal/assets/logo.svg') : time());
+                    $pathaoBrandedHeader = true;
                 }
                 
                 $amount = money_round($data['transaction']['local_net_amount'], 2).' '.$data['transaction']['local_currency'];
@@ -3039,9 +3891,11 @@
                 $personalNumber = $data['options']['mobile_number'] ?? '';
                 $mobileLength = (strpos(strtolower($slug), 'rocket') !== false) ? 12 : 11;
                 
-                $verification_method = $options['verification_method'] ?? 'trxid';
+                $verification_method = (!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount';
 
-                $cartIconSVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h2l2.1 9.2a2 2 0 0 0 1.9 1.4h9.2a2 2 0 0 0 1.9-1.4L22 6H7"></path><path d="M9 20a1 1 0 1 0 0 -2 1 1 0 0 0 0 2z"></path><path d="M20 20a1 1 0 1 0 0 -2 1 1 0 0 0 0 2z"></path></svg>';
+                $cartIconSVG = $bkashBrandedHeader
+                    ? '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="3 4.5 19.5 17" fill="none"><polygon points="4.6,9.2 17.4,9.2 15.8,15.8 6.8,15.8" fill="#f4e4d1"/><path d="M21 6.5h-2.8l-2.3 9.3H6.7L4.4 9.2h11.3" stroke="#9c6114" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8.6" cy="19.1" r="1.25" fill="#9c6114"/><circle cx="14.9" cy="19.1" r="1.25" fill="#9c6114"/></svg>'
+                    : '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h2l2.1 9.2a2 2 0 0 0 1.9 1.4h9.2a2 2 0 0 0 1.9-1.4L22 6H7"></path><path d="M9 20a1 1 0 1 0 0 -2 1 1 0 0 0 0 2z"></path><path d="M20 20a1 1 0 1 0 0 -2 1 1 0 0 0 0 2z"></path></svg>';
                 
                 $shopName = htmlspecialchars($data['brand']['name']);
                 if (empty($shopName) || strtolower($shopName) === 'default') {
@@ -3056,41 +3910,42 @@
                     margin: 0;
                     padding: 0;
                     min-height: 100vh;
-                    background: #e8e8e8;
+                    background: var(--pp-dark-raised, #9e9e9e) !important;
                     font-family: "Anek Bangla", "Inter", sans-serif;
                     -webkit-font-smoothing: antialiased;
                 }
                 .zini-page-wrapper {
                     min-height: 100vh;
-                    background: #e8e8e8;
+                    min-height: 100dvh;
+                    background: var(--pp-dark-raised, #9e9e9e);
                     display: flex;
-                    align-items: flex-start;
+                    align-items: center;
                     justify-content: center;
                     padding: 24px 16px;
                     box-sizing: border-box;
                 }
                 @media (max-width: 520px) {
                     .zini-page-wrapper {
-                        padding: 16px 12px;
-                        align-items: flex-start;
+                        padding: 18px 14px;
+                        align-items: center;
                     }
                 }
 
                 /* ===== CARD ===== */
                 .zini-gateway-card {
-                    background: #fff;
-                    border-radius: 16px;
+                    background: var(--pp-dark-surface, #fff);
+                    border-radius: 5px;
                     overflow: hidden;
-                    box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+                    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
                     width: 100%;
-                    max-width: 600px;
+                    max-width: 580px;
                     font-family: "Anek Bangla", "Inter", sans-serif;
                     display: flex;
                     flex-direction: column;
                 }
                 @media (max-width: 520px) {
                     .zini-gateway-card {
-                        border-radius: 12px;
+                        border-radius: 5px;
                     }
                 }
 
@@ -3115,7 +3970,7 @@
                     flex: 1;
                 }
                 .zini-pink-body::-webkit-scrollbar { width: 4px; }
-                .zini-pink-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.35); border-radius: 4px; }
+                .zini-pink-body::-webkit-scrollbar-thumb { background: var(--pp-dark-soft, rgba(255,255,255,0.35)); border-radius: 4px; }
 
                 /* Step 1 pink body centered layout */
                 .zini-step1-body {
@@ -3124,14 +3979,14 @@
                     flex-direction: column;
                     align-items: center;
                     justify-content: center;
-                    padding: 72px 30px 118px;
-                    min-height: 200px;
+                    padding: 108px 34px 108px;
+                    min-height: 260px;
                 }
                 .zini-step1-terms {
-                    margin-top: 14px;
-                    font-size: 15px;
+                    margin-top: 16px;
+                    font-size: 14px;
                     line-height: 1.4;
-                    font-weight: 700;
+                    font-weight: 500;
                     word-wrap: break-word;
                 }
                 .zini-step1-terms a {
@@ -3140,66 +3995,69 @@
                 }
                 @media (max-width: 520px) {
                     .zini-step1-body {
-                        padding: 40px 20px 80px;
+                        padding: 46px 18px 46px;
                     }
                 }
 
                 /* ===== WHITE FOOTER — always visible, never scrolls ===== */
                 .zini-white-footer {
-                    background: #fff;
-                    padding: 12px 20px 12px;
+                    background: var(--pp-dark-surface, #fff);
+                    padding: 14px 18px 16px;
                     flex-shrink: 0;
-                    border-top: 1px solid #f1f5f9;
+                    border-top: none;
                 }
 
                 /* ===== HEADER ===== */
                 .zini-white-header {
-                    padding: 16px 24px 12px;
-                    background: #fff;
+                    padding: 14px 20px 10px;
+                    background: var(--pp-dark-surface, #fff);
                 }
                 .zini-gateway-logo { text-align: center; }
                 .zini-gateway-logo img { height: 54px; object-fit: contain; }
 
                 /* ===== MERCHANT SECTION ===== */
-                .zini-hr { display: block; width: 100%; height: 1px; background: #e5e7eb; }
+                .zini-hr { display: block; width: 100%; height: 1px; background: var(--pp-dark-raised, #f0f0f0); }
                 .zini-merchant-section {
                     display: flex;
                     justify-content: space-between;
                     align-items: center;
-                    padding: 14px 24px 16px;
-                    background: #fff;
+                    gap: 10px;
+                    padding: 14px 18px 16px;
+                    background: var(--pp-dark-surface, #fff);
                 }
-                .zini-shop-block { display: flex; align-items: center; gap: 12px; }
+                .zini-shop-block { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }
                 .zini-shop-icon { width: 42px; height: 42px; border-radius: 50%; background: '.$cartBg.'; color: '.$cartColor.'; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-                .zini-shop-name { font-size: 15px; font-weight: 600; color: #1e293b; line-height: 1.2; }
-                .zini-shop-inv { font-size: 11px; color: #64748b; display: flex; align-items: center; gap: 4px; margin-top: 3px; }
-                .zini-shop-inv span { display: inline-block; vertical-align: middle; word-break: break-all; max-width: 250px; }
-                .zini-inv-text { display: inline-block; vertical-align: middle; word-break: break-all; max-width: 250px; }
-                .zini-total-amount { font-size: 26px; font-weight: 600; color: #0f172a; white-space: nowrap; font-family: "Inter", "Anek Bangla", sans-serif !important; }
+                .zini-shop-name { font-size: 16px; font-weight: 600; color: var(--pp-dark-ink, #333333); line-height: 1.25; }
+                .zini-shop-inv { font-size: 12px; color: var(--pp-dark-muted, #6c6c6c); display: flex; align-items: center; gap: 5px; margin-top: 3px; }
+                .zini-shop-inv span { display: inline-block; vertical-align: middle; max-width: none; }
+                .zini-inv-text { display: inline-block; vertical-align: middle; white-space: normal; word-break: break-all; max-width: none; }
+                .zini-total-amount { font-size: 24px; font-weight: 500; color: var(--pp-dark-ink, #263844); white-space: nowrap; font-family: "Inter", "Anek Bangla", sans-serif !important; flex-shrink: 0; }
 
                 /* Desktop Sizes for Logo & Merchant Section */
                 @media (min-width: 521px) {
-                    .zini-gateway-logo img { height: 84px; }
-                    .zini-merchant-section { padding: 16px 32px 18px; }
+                    .zini-gateway-logo img { height: 74px; }
+                    .zini-merchant-section { padding: 15px 32px 16px; }
+                    .zini-white-footer { padding: 18px 34px 20px; }
                     .zini-shop-icon { width: 52px; height: 52px; }
-                    .zini-shop-icon svg { width: 24px; height: 24px; }
+                    .zini-shop-icon svg { width: 32px; height: 32px; }
                     .zini-shop-name { font-size: 18px; }
-                    .zini-shop-inv { font-size: 13px; margin-top: 5px; }
-                    .zini-total-amount { font-size: 32px; }
-                    .zini-inv-text { max-width: 300px; }
+                    .zini-shop-inv { font-size: 13.5px; margin-top: 4px; }
+                    .zini-shop-inv span { max-width: none; }
+                    .zini-total-amount { font-size: 30px; }
+                    .zini-inv-text { max-width: none; white-space: nowrap; }
                 }
 
                 /* ===== NUMBER BOX ===== */
                 .zini-number-box { border: 1.5px solid rgba(255,255,255,0.4); background: rgba(0,0,0,0.12); border-radius: 10px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
                 .zini-number-box .title { font-size: 10px; text-transform: uppercase; margin-bottom: 4px; opacity: 0.85; letter-spacing: 1px; }
                 .zini-number-box .number { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; line-height: 1; }
-                .zini-copy-btn { background: rgba(255,255,255,0.2); padding: 10px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s; border: none; }
-                .zini-copy-btn:hover { background: rgba(255,255,255,0.35); }
+                .zini-copy-btn { background: var(--pp-dark-soft, rgba(255,255,255,0.2)); padding: 10px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s; border: none; }
+                .zini-copy-btn:hover { background: var(--pp-dark-soft, rgba(255,255,255,0.35)); }
 
                 /* ===== STEPS ===== */
                 .zini-steps { margin-bottom: 16px; }
                 .zini-step { display: flex; gap: 10px; margin-bottom: 14px; align-items: flex-start; }
-                .zini-step .circle { width: 24px; height: 24px; border-radius: 50%; background: #fff; color: '.$primaryColor.'; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+                .zini-step .circle { width: 24px; height: 24px; border-radius: 50%; background: var(--pp-dark-surface, #fff); color: '.$primaryColor.'; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; margin-top: 1px; }
                 .zini-step .text { font-size: 15.5px; font-weight: 500; line-height: 1.45; flex-grow: 1; font-family: "Anek Bangla", sans-serif; letter-spacing: -0.2px; }
                 .zini-step img { width: 80%; max-width: 280px; object-fit: contain; margin: 10px auto 0; display: block; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); transform: translateX(-17px); }
 
@@ -3209,53 +4067,90 @@
                 .zini-session { font-size: 13.5px; font-weight: 600; color: rgba(255,255,255,0.95); letter-spacing: 0.2px; }
 
                 /* ===== BUTTONS ===== */
-                .zini-form-actions { display: flex; gap: 10px; }
-                .zini-form-btn { flex: 1; height: 46px; border: none; font-weight: 600; font-size: 14px; border-radius: 8px; cursor: pointer; transition: 0.2s; display: flex; justify-content: center; align-items: center; gap: 6px; font-family: "Anek Bangla", "Inter", sans-serif; letter-spacing: 0.2px; }
-                .zini-cancel-btn { background: #f1f5f9; color: #475569; }
-                .zini-cancel-btn:hover { background: #e2e8f0; color: #1e293b; }
-                .zini-verify-btn { background: #E0E0E0; color: #999; pointer-events: none; }
+                .zini-form-actions { display: flex; gap: 11px; }
+                .zini-form-btn { flex: 1; height: 52px; border: none; font-weight: 500; font-size: 16px; border-radius: 4px; cursor: pointer; transition: 0.2s; display: flex; justify-content: center; align-items: center; gap: 6px; font-family: "Anek Bangla", "Inter", sans-serif; letter-spacing: 0.2px; }
+                .zini-cancel-btn { background: var(--pp-dark-soft, #f7f7f7); color: var(--pp-dark-muted, #333333); border: 1px solid var(--pp-dark-line, #e0e0e0); }
+                .zini-cancel-btn:hover { background: var(--pp-dark-raised, #ededed); color: var(--pp-dark-ink, #1e293b); }
+                .zini-verify-btn { background: var(--pp-dark-raised, #dedede); color: var(--pp-dark-muted, #8f8f8f); pointer-events: none; }
                 .zini-verify-btn.active-btn { background: '.$primaryColor.'; color: '.$textColor.'; pointer-events: auto; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
                 .zini-verify-btn.active-btn:hover { opacity: 0.92; }
 
                 /* ===== STEP 1 INPUT ===== */
                 .zini-step1-title {
-                    font-size: 18px;
-                    font-weight: 600;
-                    margin-bottom: 16px;
+                    font-size: 21px;
+                    font-weight: 500;
+                    margin-bottom: 18px;
                     color: #ffffff;
-                    font-family: "Anek Bangla", sans-serif;
+                    font-family: "Anek Bangla", "Inter", sans-serif;
                 }
                 .zini-step1-input {
-                    background: #fff;
+                    background: var(--pp-dark-surface, #fff);
                     border: none;
-                    border-radius: 8px;
+                    border-radius: 4px;
                     padding: 0 16px;
                     width: 100%;
                     max-width: 100%;
-                    height: 56px;
+                    height: 54px;
                     text-align: center;
                     font-size: 20px;
-                    font-weight: 600;
-                    color: #1f2937;
-                    margin: 0 0 14px 0;
+                    font-weight: 500;
+                    color: var(--pp-dark-ink, #1f2937);
+                    margin: 0;
                     display: block;
                     outline: none;
                     font-family: "Anek Bangla", "Inter", sans-serif;
-                    letter-spacing: 1px;
+                    letter-spacing: 0.6px;
+                    box-shadow: none;
+                    transition: box-shadow 0.15s ease;
                     box-sizing: border-box;
                 }
-                .zini-step1-input::placeholder { color: #9ca3af; letter-spacing: normal; font-weight: 600; font-size: 18px; }
+                .zini-step1-input:hover,
+                .zini-step1-input:focus {
+                    box-shadow: 0 0 0 3.5px rgba(255, 255, 255, 0.35);
+                }
+                .zini-step1-input::placeholder { color: var(--pp-dark-muted, #8e8e8e); letter-spacing: normal; font-weight: 400; font-size: 20px; }
                 .zini-step1-terms {
-                    font-size: 14px;
-                    color: rgba(255, 255, 255, 0.9);
-                    font-weight: 400;
-                    font-family: "Anek Bangla", sans-serif;
+                    font-size: 16px;
+                    color: #ffffff;
+                    font-weight: 500;
+                    font-family: "Anek Bangla", "Inter", sans-serif;
                 }
                 .zini-step1-terms a { color: #fff; text-decoration: underline; font-weight: 600; }
 
                 /* ===== MISC ===== */
-                .zini-form input { width: 100%; padding: 12px 15px; border: 1px solid #ddd; background: #f9f9f9; color: #333; border-radius: 8px; outline: none; text-align: center; font-size: 15px; margin-bottom: 12px; font-family: "Roboto", "Inter", sans-serif !important; font-weight: 500; letter-spacing: 0.5px; box-sizing: border-box; }
-                .zini-form input:focus { border-color: '.$primaryColor.'; background: #fff; }
+                .zini-form input {
+                    width: 100%;
+                    height: 48px;
+                    padding: 0 16px;
+                    border: 1.5px solid var(--pp-dark-line, #e2e8f0);
+                    background: var(--pp-dark-surface, #ffffff);
+                    color: var(--pp-dark-ink, #0f172a);
+                    border-radius: 12px;
+                    outline: none;
+                    text-align: center;
+                    font-size: 15.5px;
+                    margin-bottom: 14px;
+                    font-family: "Inter", "Roboto", sans-serif !important;
+                    font-weight: 600;
+                    letter-spacing: 1px;
+                    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+                    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+                    box-sizing: border-box;
+                }
+                .zini-form input::placeholder {
+                    color: var(--pp-dark-muted, #94a3b8);
+                    font-weight: 500;
+                    letter-spacing: 0.25px;
+                    font-size: 14.5px;
+                }
+                .zini-form input:hover {
+                    border-color: '.$primaryColor.'70;
+                }
+                .zini-form input:focus {
+                    border-color: '.$primaryColor.';
+                    background: var(--pp-dark-surface, #ffffff);
+                    box-shadow: 0 0 0 3.5px '.$primaryColor.'22;
+                }
                 .zini-footer-contact { text-align: center; margin-top: 8px; font-size: 13px; color: '.$primaryColor.'; font-weight: 500; display: flex; justify-content: center; align-items: center; gap: 6px; }
                 .zini-footer-copyright { text-align: center; margin-top: 2px; margin-bottom: 0; font-size: 11px; color: #aaa; }
                 .d-none { display: none !important; }
@@ -3288,18 +4183,19 @@
                     .zini-white-header { padding: 14px 16px 10px; }
                     .zini-gateway-logo img { height: 60px; }
                     .zini-merchant-section { padding: 12px 16px 12px; }
-                    .zini-shop-name { font-size: 13px; }
-                    .zini-shop-inv { font-size: 10px; }
-                    .zini-shop-inv span { max-width: calc(100vw - 200px); }
-                    .zini-total-amount { font-size: 19px; }
-                    .zini-shop-icon { width: 36px; height: 36px; }
+                    .zini-shop-name { font-size: 15px; }
+                    .zini-shop-inv { font-size: 11px; }
+                    .zini-shop-inv span { max-width: none; }
+                    .zini-total-amount { font-size: 25px; }
+                    .zini-shop-icon { width: 38px; height: 38px; }
                     .zini-pink-body { padding: 20px 16px 22px; }
                     .zini-step1-body { padding: 48px 16px 50px; }
-                    .zini-step1-title { font-size: 15px; }
+                    .zini-step1-title { font-size: 17px; }
                     .zini-step1-input { height: 50px; font-size: 18px; }
-                    .zini-step1-terms { font-size: 12px; margin-top: 10px; }
+                    .zini-step1-input::placeholder { font-size: 17px; }
+                    .zini-step1-terms { font-size: 13.5px; margin-top: 12px; }
                     .zini-number-box .number { font-size: 22px; }
-                    .zini-form-btn { height: 44px; font-size: 13px; }
+                    .zini-form-btn { height: 46px; font-size: 14.5px; }
                 }
                 </style>
                 <div class="zini-page-wrapper">
@@ -3314,7 +4210,7 @@
                     $charge   = money_round($data['transaction']['processing_fee'], 2);
                     $invoiceShort = strlen($invoice) > 26 ? substr($invoice, 0, 26) . '...' : $invoice;
                     
-                    // Inject CSS overrides for the entire card
+                    
                     echo '
                     <style>
                     /* Nagad Whole Card Styling */
@@ -3353,7 +4249,7 @@
                     }
                     /* Input Fields */
                     .zini-step1-input, #default-trxid-input, #trxid-input {
-                        background: #ffffff !important;
+                        background: var(--pp-dark-surface, #ffffff) !important;
                         color: #ab171c !important;
                         border: none !important;
                         border-radius: 4px !important;
@@ -3365,27 +4261,208 @@
                     }
                     /* Number Box */
                     .zini-number-box {
-                        background: rgba(255,255,255,0.1) !important;
-                        border: 1px solid rgba(255,255,255,0.2) !important;
+                        background: var(--pp-dark-soft, rgba(255,255,255,0.1)) !important;
+                        border: 1px solid var(--pp-dark-line, rgba(255,255,255,0.2)) !important;
                     }
                     .zini-number-box .number {
                         color: #ffffff !important;
                     }
                     .zini-number-box .zini-copy-btn {
                         background: #ed1c24 !important;
-                        border: 2px solid rgba(255,255,255,0.3) !important;
+                        border: 2px solid var(--pp-dark-line, rgba(255,255,255,0.3)) !important;
                         color: #ffffff !important;
                     }
                     /* Steps Circles */
                     .zini-steps .circle {
-                        background: #ffffff !important;
+                        background: var(--pp-dark-surface, #ffffff) !important;
                         color: #ed1c24 !important;
                     }
-                    /* Buttons */
-                    .zini-form-btn.zini-cancel-btn {
-                        background: transparent !important;
+                    /* Restore exact original Nagad layout, background, sizing & spacing */
+                    html, body {
+                        background: var(--pp-dark-raised, #e8e8e8) !important;
+                    }
+                    .zini-page-wrapper {
+                        background: var(--pp-dark-raised, #eef0f4) !important;
+                    }
+                    .zini-gateway-card {
+                        border-radius: 5px !important;
+                        border: 7px solid #1e1e1e !important;
+                        box-shadow: 0 14px 40px rgba(15, 23, 42, 0.14) !important;
+                    }
+                    .zini-step1-body {
+                        padding: 64px 26px 46px !important;
+                        min-height: 160px !important;
+                    }
+                    .zini-step1-title {
+                        color: #CCCCCC !important;
+                        font-size: 18.5px !important;
+                        font-weight: 700 !important;
+                        margin-bottom: 14px !important;
+                    }
+                    .zini-step1-input {
+                        font-size: 17px !important;
+                        font-weight: 600 !important;
+                        height: 44px !important;
+                        border-radius: 4px !important;
+                        margin: 0 0 14px 0 !important;
+                        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12) !important;
+                    }
+                    .zini-step1-input::placeholder {
+                        font-size: 15.5px !important;
+                        font-weight: 500 !important;
+                        color: #9ca3af !important;
+                    }
+                    .zini-step1-terms {
+                        font-size: 14px !important;
+                        font-weight: 400 !important;
+                        color: #cccccc !important;
+                        line-height: 1.45 !important;
+                        margin-top: 16px !important;
+                    }
+                    .zini-step1-terms a {
+                        color: #e5e5e5 !important;
+                        font-weight: 700 !important;
+                        text-decoration: none !important;
+                    }
+                    .nagad-box-inputs {
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 4px;
+                        width: 100%;
+                        margin: 4px 0 4px;
+                    }
+                    .nagad-digit-box {
+                        flex: 1 1 0;
+                        min-width: 0;
+                        max-width: 27px;
+                        height: 36px;
+                        background: #ffffff !important;
+                        color: #ab171c !important;
+                        border: none !important;
+                        border-radius: 4px !important;
+                        text-align: center !important;
+                        font-size: 16px !important;
+                        font-weight: 700 !important;
+                        padding: 0 !important;
+                        outline: none !important;
+                        box-shadow: 0 2px 6px rgba(0,0,0,0.16);
+                        font-family: "Inter", sans-serif !important;
+                        caret-color: #ab171c;
+                    }
+                    .nagad-digit-box:focus {
+                        box-shadow: 0 0 0 2px rgba(255,255,255,0.65);
+                    }
+                    .nagad-digit-dash {
+                        color: #cccccc;
+                        font-weight: 700;
+                        font-size: 16px;
+                        line-height: 1;
+                        flex-shrink: 0;
+                        user-select: none;
+                        padding: 0 1px;
+                    }
+                    .nagad-lang-switch {
+                        position: absolute;
+                        top: 0;
+                        right: 0;
+                        display: inline-flex;
+                        border: 1.5px solid #ffffff;
+                        border-radius: 5px;
+                        overflow: hidden;
+                        z-index: 10;
+                    }
+                    .nagad-lang-btn {
+                        border: none;
+                        background: #8f0c0e;
+                        color: #ffffff;
+                        font-size: 11px;
+                        font-weight: 700;
+                        padding: 3px 8px;
+                        cursor: pointer;
+                        line-height: 1.2;
+                        font-family: "Anek Bangla", "Inter", sans-serif;
+                        transition: background 0.15s ease;
+                    }
+                    .nagad-lang-btn + .nagad-lang-btn {
+                        border-left: 1.5px solid #ffffff;
+                    }
+                    .nagad-lang-btn.active {
+                        background: #ea3c23;
+                    }
+                    .zini-white-footer {
+                        padding: 10px 22px 26px !important;
+                    }
+                    .zini-form-actions {
+                        justify-content: center !important;
+                        gap: 48px !important;
+                    }
+                    .zini-pink-body:not(.zini-step1-body) {
+                        padding: 14px 22px 8px !important;
+                    }
+                    .zini-pink-body:not(.zini-step1-body) .zini-steps {
+                        margin-bottom: 0 !important;
+                    }
+                    .zini-pink-body:not(.zini-step1-body) .zini-step:last-child {
+                        margin-bottom: 0 !important;
+                    }
+                    #default-trxid-input,
+                    #trxid-input {
+                        height: 46px !important;
+                        border-radius: 6px !important;
+                        font-size: 15px !important;
+                        margin-bottom: 14px !important;
+                        box-shadow: 0 3px 10px rgba(0,0,0,0.14) !important;
+                    }
+                    #zini-step2 .zini-form-actions,
+                    .payment-form-submit .zini-form-actions {
+                        gap: 12px !important;
+                    }
+                    #zini-step2 .zini-form-btn,
+                    .payment-form-submit .zini-form-btn {
+                        flex: 1 1 0 !important;
+                        min-width: 0 !important;
+                        padding: 0 14px !important;
+                        height: 44px !important;
+                        font-size: 15px !important;
+                        border-radius: 6px !important;
+                        white-space: nowrap !important;
+                    }
+                    #zini-step2 .zini-cancel-btn,
+                    .payment-form-submit .zini-cancel-btn {
+                        background: rgba(255, 255, 255, 0.1) !important;
                         color: #ffffff !important;
-                        border: 1px solid #ffffff !important;
+                        border: 1.5px solid rgba(255, 255, 255, 0.55) !important;
+                    }
+                    #default-verify-btn:disabled {
+                        opacity: 0.7 !important;
+                    }
+                    /* Buttons */
+                    .zini-form-btn {
+                        flex: 0 1 auto !important;
+                        min-width: 118px !important;
+                        padding: 0 22px !important;
+                        height: 38px !important;
+                        font-size: 15.5px !important;
+                        font-weight: 700 !important;
+                        letter-spacing: 0.2px !important;
+                        border-radius: 5px !important;
+                    }
+                    @media (max-width: 520px) {
+                        .zini-gateway-card { border-radius: 5px !important; }
+                        .zini-step1-body { padding: 36px 20px 34px !important; }
+                    }
+                    @media (max-width: 480px) {
+                        .zini-step1-body { padding: 42px 16px 36px !important; }
+                        .zini-step1-title { font-size: 17px !important; }
+                        .zini-step1-terms { font-size: 13.5px !important; margin-top: 10px !important; }
+                        .zini-form-actions { gap: 36px !important; }
+                        .zini-form-btn { min-width: 110px !important; padding: 0 18px !important; height: 38px !important; font-size: 15px !important; }
+                    }
+                    .zini-form-btn.zini-cancel-btn {
+                        background: #ffffff !important;
+                        color: #ab171c !important;
+                        border: none !important;
                         opacity: 1 !important;
                     }
                     .zini-form-btn.zini-verify-btn, #step1-confirm-btn {
@@ -3399,15 +4476,19 @@
 
                     echo '
                     <!-- Nagad Branded Header Content -->
-                    <div style="position: relative; text-align: center; margin-top: 10px;">
+                    <div style="position: relative; text-align: center; margin-top: 4px;">
+                        <div class="nagad-lang-switch" id="nagad-lang-switch">
+                            <button type="button" class="nagad-lang-btn" data-lang="bn">বাং</button>
+                            <button type="button" class="nagad-lang-btn active" data-lang="en">Eng</button>
+                        </div>
                         <!-- Subtle bg orbs -->
-                        <div style="position:absolute;top:-50px;right:-40px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,0.05);pointer-events:none;"></div>
-                        <div style="position:absolute;bottom:-30px;left:-40px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,0.04);pointer-events:none;"></div>
+                        <div style="position:absolute;top:-50px;right:-40px;width:160px;height:160px;border-radius:50%;background:var(--pp-dark-soft, rgba(255,255,255,0.05));pointer-events:none;"></div>
+                        <div style="position:absolute;bottom:-30px;left:-40px;width:130px;height:130px;border-radius:50%;background:var(--pp-dark-soft, rgba(255,255,255,0.04));pointer-events:none;"></div>
 
                         <!-- Cart icon (nagad_cart) -->
-                        <div style="margin-bottom: 10px; position: relative; display: inline-block;">
+                        <div style="margin-bottom: 10px; position: relative; display: inline-block; margin-top: 6px;">
                             <img src="'.rtrim(pp_site_address(), '/').'/assets/images/nagad_cart.png" alt="cart"
-                                 style="width: 60px; height: 60px; object-fit: contain; filter: brightness(0) invert(1) opacity(0.85);">
+                                 style="width: 78px; height: 78px; object-fit: contain; filter: brightness(0) invert(1) opacity(0.9);">
                         </div>
 
                         <!-- Shop Name -->
@@ -3416,21 +4497,21 @@
                         </div>
 
                         <!-- Invoice Row -->
-                        <div style="font-size: 12px; color: rgba(255,255,255,0.7); font-family: \'Inter\', sans-serif; margin-bottom: 14px; font-weight: 400;">
-                            Invoice No: <span style="font-weight: 600; color: rgba(255,255,255,0.9);">'.$invoiceShort.'</span>
+                        <div style="font-size: 12px; color: rgba(255,255,255,0.7); font-family: \'Inter\', \'Anek Bangla\', sans-serif; margin-bottom: 14px; font-weight: 400; word-break: break-all;">
+                            <span id="nagad-lbl-inv">Invoice No:</span> <span style="font-weight: 600; color: rgba(255,255,255,0.9);">'.htmlspecialchars($invoice, ENT_QUOTES).'</span>
                         </div>
 
                         <!-- Amount Box -->
-                        <div style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.7); border-radius: 7px; padding: 10px 12px; margin-bottom: 0px; box-shadow: 0 6px 16px rgba(0,0,0,0.08); position: relative;">
+                        <div style="background: var(--pp-dark-soft, rgba(255,255,255,0.08)); border: 1px solid var(--pp-dark-line, rgba(255,255,255,0.7)); border-radius: 7px; padding: 10px 12px; margin-bottom: 0px; box-shadow: 0 6px 16px rgba(0,0,0,0.08); position: relative;">
                             <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
                                 <div>
-                                    <div style="font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(255,255,255,0.6); margin-bottom: 4px; font-family: \'Inter\', sans-serif; font-weight: 600; text-align: left;">TOTAL AMOUNT:</div>
+                                    <div id="nagad-lbl-amount" style="font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(255,255,255,0.6); margin-bottom: 4px; font-family: \'Inter\', \'Anek Bangla\', sans-serif; font-weight: 600; text-align: left;">TOTAL AMOUNT:</div>
                                     <div style="font-size: 24px; font-weight: 700; color: #ffffff; font-family: \'Inter\', sans-serif; letter-spacing: -0.5px; line-height: 1; text-align: left;">
                                         '.$currency.' '.$netAmount.'
                                     </div>
                                 </div>
                                 <button onclick="pp_copy(\''.$rawAmt.'\')" type="button"
-                                    style="width: 34px; height: 34px; border-radius: 4px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.16); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: 0.2s; padding:0;"
+                                    style="width: 34px; height: 34px; border-radius: 4px; background: var(--pp-dark-soft, rgba(255,255,255,0.1)); border: 1px solid var(--pp-dark-line, rgba(255,255,255,0.16)); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: 0.2s; padding:0;"
                                     onmouseover="this.style.background=\'rgba(255,255,255,0.2)\';" onmouseout="this.style.background=\'rgba(255,255,255,0.1)\';">
                                     <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="15px" width="15px" style="color: #ffffff;" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>
                                 </button>
@@ -3438,10 +4519,44 @@
                         </div>
 
                         <!-- Charge row -->
-                        <div style="font-size: 12px; color: rgba(255,255,255,0.65); font-family: \'Inter\', sans-serif; margin-top: 10px; text-align: left; font-weight: 400;">
-                            Charge: &nbsp;'.$currency.' '.$charge.'
+                        <div style="font-size: 13.5px; color: rgba(255,255,255,0.75); font-family: \'Inter\', \'Anek Bangla\', sans-serif; margin-top: 10px; text-align: left; font-weight: 400;">
+                            <span id="nagad-lbl-charge">Charge:</span> &nbsp;'.$currency.' '.$charge.'
                         </div>
                     </div>
+                    <script data-cfasync="false">
+                    document.addEventListener("DOMContentLoaded", function() {
+                        const langBtns = Array.from(document.querySelectorAll("#nagad-lang-switch .nagad-lang-btn"));
+                        if (!langBtns.length) return;
+                        const applyNagadLang = (code) => {
+                            langBtns.forEach(b => b.classList.toggle("active", b.dataset.lang === code));
+                            const isBn = code === "bn";
+                            const invEl = document.getElementById("nagad-lbl-inv");
+                            const amtEl = document.getElementById("nagad-lbl-amount");
+                            const chgEl = document.getElementById("nagad-lbl-charge");
+                            const titleEl = document.querySelector("#zini-step1 .zini-step1-title");
+                            const termsEl = document.querySelector("#zini-step1 .zini-step1-terms");
+                            const procBtn = document.getElementById("step1-confirm-btn");
+                            const verifyBtn = document.getElementById("default-verify-btn");
+                            const mainSubmitBtn = document.getElementById("main-submit-btn");
+                            const defTrxInput = document.getElementById("default-trxid-input");
+                            const trxInput = document.getElementById("trxid-input");
+                            if (invEl) invEl.textContent = isBn ? "চালান নং:" : "Invoice No:";
+                            if (amtEl) amtEl.textContent = isBn ? "সর্বমোট পরিমাণ:" : "TOTAL AMOUNT:";
+                            if (chgEl) chgEl.textContent = isBn ? "চার্জ:" : "Charge:";
+                            if (titleEl) titleEl.textContent = isBn ? "আপনার নগদ পার্সোনাল নম্বর" : "Your Nagad Personal Number";
+                            if (termsEl) termsEl.innerHTML = isBn ? "\"এগিয়ে যান\" ক্লিক/ট্যাপ করার মাধ্যমে আপনি<br>আমাদের <a href=\"#\">শর্তাবলীতে</a> সম্মতি দিচ্ছেন।" : "By clicking/tapping \"Proceed\" you are agreeing<br>to our <a href=\"#\">Terms and Conditions</a>";
+                            document.querySelectorAll(".zini-cancel-btn").forEach(btn => {
+                                btn.textContent = isBn ? "বাতিল" : "Close";
+                            });
+                            if (procBtn) procBtn.textContent = isBn ? "এগিয়ে যান" : "Proceed";
+                            if (verifyBtn) verifyBtn.textContent = isBn ? "ভেরিফাই করুন" : "Verify";
+                            if (mainSubmitBtn) mainSubmitBtn.textContent = isBn ? "পেমেন্ট করেছি - চেক করুন" : "I\x27ve Paid - Check Status";
+                            if (defTrxInput) defTrxInput.placeholder = isBn ? "TrxID লিখুন" : "Enter TrxID";
+                            if (trxInput) trxInput.placeholder = isBn ? "TrxID লিখুন" : "Enter TrxID";
+                        };
+                        langBtns.forEach(b => b.addEventListener("click", () => applyNagadLang(b.dataset.lang)));
+                    });
+                    </script>
                     ';
                 } elseif ($upayBrandedHeader) {
                     $currency = $data['transaction']['local_currency'];
@@ -3451,14 +4566,15 @@
                     <style>
                     /* ===== UPAY PAGE BACKGROUND ===== */
                     body, .zini-page-wrapper {
-                        background: linear-gradient(180deg, #fefbd8 0%, #fbeb7a 100%) !important;
+                        background: var(--pp-dark-page, linear-gradient(180deg, #fefbd8 0%, #fbeb7a 100%)) !important;
                         min-height: 100vh;
                     }
                     /* ===== UPAY CARD ===== */
                     .zini-gateway-card {
-                        background: #FFD302 !important;
-                        border: none !important;
-                        color: #111827 !important;
+                        background: var(--pp-dark-amber-bg, #FFD302) !important;
+                        border: 1.5px solid rgba(2, 76, 161, 0.35) !important;
+                        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08) !important;
+                        color: var(--pp-dark-ink, #111827) !important;
                         max-width: 400px !important;
                         margin: 0 auto !important;
                         border-radius: 22px !important;
@@ -3466,8 +4582,8 @@
                     }
                     /* ===== CARD TOP (Yellow section with logo) ===== */
                     .zini-card-top {
-                        background: #FFD302 !important;
-                        padding: 30px 24px 20px !important;
+                        background: var(--pp-dark-amber-bg, #FFD302) !important;
+                        padding: 20px 24px 14px !important;
                         text-align: center !important;
                         position: relative !important;
                     }
@@ -3477,7 +4593,7 @@
                         border: none !important;
                         box-shadow: none !important;
                         color: #33475F !important;
-                        padding-top: 5px !important;
+                        padding-top: 6px !important;
                     }
                     /* ===== COPY BUTTON (solid blue) ===== */
                     .zini-copy-btn {
@@ -3489,12 +4605,12 @@
                     }
                     /* ===== QR BUTTON (solid blue) ===== */
                     button[onclick="showQrModal()"] {
-                        background: #ffffff !important;
+                        background: var(--pp-dark-surface, #ffffff) !important;
                         border: 1px solid #024ca1 !important;
                         color: #024ca1 !important;
                     }
                     button[onclick="showQrModal()"]:hover {
-                        background: #f1f5f9 !important;
+                        background: var(--pp-dark-soft, #f1f5f9) !important;
                     }
                     /* ===== WAITING & TRXBOX (dark text for yellow bg) ===== */
                     .zini-waiting-text { color: #33475F !important; }
@@ -3502,73 +4618,113 @@
                     #trxid-fallback-btn { background: rgba(51,71,95,0.15) !important; color: #33475F !important; font-weight: 700 !important; }
                     #trxid-fallback-btn:hover { background: rgba(51,71,95,0.25) !important; }
                     #trxid-input { color: #33475F !important; font-weight: 700 !important; }
-                    /* ===== WHITE FOOTER ===== */
+                    /* ===== TWO-TONE FOOTER (Grey button band + White 16268 strip) ===== */
                     .zini-white-footer {
-                        background: #ffffff !important;
+                        background: var(--pp-dark-raised, #e5e7eb) !important;
                         border-radius: 0 0 22px 22px !important;
-                        padding: 20px 24px 24px !important;
+                        padding: 18px 24px 0 !important;
                         box-shadow: none !important;
                         border: none !important;
                     }
+                    .upay-helpline-bar {
+                        margin: 18px -24px 0;
+                        padding: 10px 16px;
+                        background: var(--pp-dark-surface, #ffffff);
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 7px;
+                        color: #024ca1;
+                        font-weight: 800;
+                        font-size: 15px;
+                        font-family: "Inter", sans-serif;
+                    }
+                    .upay-phone-badge {
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 5px;
+                        background: #024ca1;
+                        color: #ffffff;
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                    }
                     /* ===== INPUT FIELD ===== */
                     .zini-step1-input, #default-trxid-input, #trxid-input {
-                        background: #EBEBEB !important;
-                        color: #111827 !important;
+                        background: var(--pp-dark-raised, #e8e8e8) !important;
+                        color: var(--pp-dark-ink, #111827) !important;
                         border: none !important;
                         border-radius: 50px !important;
                         text-align: center !important;
-                        font-weight: 500 !important;
-                        font-size: 15px !important;
-                        height: 50px !important;
+                        font-weight: 700 !important;
+                        font-size: 16px !important;
+                        height: 46px !important;
                         width: 100% !important;
                         box-sizing: border-box !important;
+                        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08) !important;
                         outline: none !important;
                     }
-                    .zini-step1-input::placeholder { color: rgba(17,24,39,0.45) !important; }
+                    .zini-step1-input::placeholder { color: #6b7280 !important; font-weight: 800 !important; font-size: 16px !important; letter-spacing: 0.4px !important; }
                     /* ===== TITLE ===== */
                     .zini-step1-title {
-                        color: #024ca1 !important;
+                        color: #6C6C6C !important;
                         font-weight: 700 !important;
-                        font-size: 15px !important;
-                        margin-bottom: 14px !important;
+                        font-size: 16px !important;
+                        margin-bottom: 10px !important;
                         text-align: center !important;
                     }
                     /* ===== TERMS ===== */
                     .zini-step1-terms {
-                        color: #33475F !important;
+                        color: #4A4048E0 !important;
                         font-weight: 600 !important;
-                        font-size: 13px !important;
+                        font-size: 15px !important;
+                        line-height: 1.45 !important;
                         text-align: center !important;
-                        margin-top: 18px !important;
+                        margin-top: 16px !important;
                     }
-                    .zini-step1-terms a { color: #024ca1 !important; font-weight: 700 !important; text-decoration: underline !important; }
+                    .zini-step1-terms a { color: #4A4048E0 !important; font-weight: 800 !important; text-decoration: underline !important; }
                     /* ===== BUTTONS ===== */
-                    .zini-form-actions {
-                        display: grid !important;
-                        grid-template-columns: 1fr 1fr !important;
+                    #zini-step1 .zini-form-actions {
+                        display: flex !important;
+                        justify-content: center !important;
+                        gap: 44px !important;
+                        padding: 0 !important;
+                    }
+                    #zini-step2 .zini-form-actions,
+                    .payment-form-submit .zini-form-actions {
+                        display: flex !important;
                         gap: 12px !important;
                         padding: 0 !important;
                     }
-                    .zini-form-btn.zini-cancel-btn {
-                        background: #ffffff !important;
-                        color: #2951a8 !important;
-                        border: 1.5px solid #2951a8 !important;
-                        border-radius: 50px !important;
-                        opacity: 1 !important;
+                    #zini-step1 .zini-form-btn {
+                        flex: 0 0 auto !important;
+                        min-width: 114px !important;
+                        padding: 0 22px !important;
+                        height: 42px !important;
+                        border-radius: 7px !important;
+                        font-size: 15.5px !important;
                         font-weight: 700 !important;
-                        height: 46px !important;
-                        font-size: 15px !important;
+                    }
+                    #zini-step2 .zini-form-btn,
+                    .payment-form-submit .zini-form-btn {
+                        flex: 1 1 0 !important;
+                        height: 42px !important;
+                        border-radius: 7px !important;
+                        font-size: 14px !important;
+                        font-weight: 700 !important;
+                    }
+                    .zini-form-btn.zini-cancel-btn {
+                        background: var(--pp-dark-surface, #ffffff) !important;
+                        color: #024ca1 !important;
+                        border: 1.5px solid #024ca1 !important;
+                        opacity: 1 !important;
                     }
                     /* Confirm btn - INACTIVE (grey by default) */
                     .zini-form-btn.zini-verify-btn, #step1-confirm-btn {
-                        background: #c9cdd1 !important;
+                        background: #8e949c !important;
                         color: #ffffff !important;
                         border: none !important;
-                        border-radius: 50px !important;
                         opacity: 1 !important;
-                        font-weight: 700 !important;
-                        height: 46px !important;
-                        font-size: 15px !important;
                         cursor: not-allowed !important;
                         transition: background 0.25s ease, box-shadow 0.25s ease !important;
                     }
@@ -3577,7 +4733,7 @@
                         background: #024ca1 !important;
                         color: #ffffff !important;
                         cursor: pointer !important;
-                        box-shadow: 0 4px 14px rgba(2, 76, 161, 0.4) !important;
+                        box-shadow: 0 4px 12px rgba(2, 76, 161, 0.35) !important;
                     }
                     #step1-confirm-btn.active-btn:hover, .zini-verify-btn.active-btn:hover, #main-submit-btn.active-btn:hover {
                         background: #023b80 !important;
@@ -3588,18 +4744,32 @@
                     }
                     /* ===== HIDE UNNEEDED ===== */
                     .zini-hr { display: none !important; }
-                    .zini-step1-body { padding: 0px 20px 10px !important; }
+                    .zini-step1-body { padding: 12px 24px 20px !important; min-height: 0 !important; }
                     /* ===== INPUT BOLD ===== */
                     #sender_mobile_input {
                         font-weight: 700 !important;
-                        font-size: 18px !important;
-                        letter-spacing: 1px !important;
-                        color: #111827 !important;
+                        font-size: 17px !important;
+                        letter-spacing: 0.8px !important;
+                        color: var(--pp-dark-ink, #111827) !important;
+                    }
+                    /* ===== UPAY STEP CIRCLE & SUCCESS SCREEN CONTRAST ===== */
+                    .zini-step .circle {
+                        background: #024ca1 !important;
+                        color: #ffffff !important;
+                    }
+                    #zini-step-success,
+                    #zini-step-success h2,
+                    #zini-step-success p,
+                    #zini-step-success div {
+                        color: var(--pp-dark-ink, #1e293b) !important;
+                    }
+                    #zini-step-success svg {
+                        stroke: #024ca1 !important;
                     }
                     </style>
 
                     <!-- ===== UPAY LOGO SECTION ===== -->
-                    <div style="text-align: center; padding: 12px 24px 0px; position: relative; overflow: hidden;">
+                    <div style="text-align: center; padding: 6px 0 0; position: relative; overflow: hidden;">
 
                         <!-- Simple SVG Logo -->
                         <div style="margin: 0 auto; display: flex; justify-content: center; align-items: center; width: 100%; max-width: 350px;">
@@ -3607,15 +4777,247 @@
                         </div>
 
                         <!-- Info Box (Grey card) -->
-                        <div style="background: #EBEBEB; border-radius: 16px; padding: 16px 20px 14px; margin-top: 20px; text-align: center; position: relative; z-index: 5;">
-                            <div style="font-size: 14px; font-weight: 900; color: #111827; font-family: \'Inter\', sans-serif; text-transform: uppercase; letter-spacing: 0.5px;">
+                        <div style="background: var(--pp-dark-raised, #ededed); border-radius: 16px; padding: 18px 18px; margin-top: 14px; text-align: center; position: relative; z-index: 5;">
+                            <div style="font-size: 16px; font-weight: 800; color: var(--pp-dark-ink, #111827); font-family: \'Inter\', sans-serif; text-transform: uppercase; letter-spacing: 0.3px;">
                                 '.$shopName.'
                             </div>
-                            <div style="font-size: 15px; font-weight: 800; color: #111827; margin-top: 5px; font-family: \'Inter\', sans-serif;">
-                                Amount: <strong>BDT '.$netAmount.'</strong>
+                            <div style="font-size: 14px; font-weight: 500; color: var(--pp-dark-ink, #374151); margin-top: 6px; font-family: \'Inter\', sans-serif;">
+                                Invoice Number:
+                            </div>
+                            <div style="font-size: 14.5px; font-weight: 800; color: var(--pp-dark-ink, #111827); margin-top: 2px; font-family: \'Inter\', sans-serif; word-break: break-all;">
+                                '.htmlspecialchars($invoice, ENT_QUOTES).'
+                            </div>
+                            <div style="font-size: 16px; font-weight: 500; color: var(--pp-dark-ink, #111827); margin-top: 6px; font-family: \'Inter\', sans-serif;">
+                                Amount: <strong style="font-weight: 800;">'.htmlspecialchars($currency, ENT_QUOTES).' '.$netAmount.'</strong>
                             </div>
                         </div>
                     </div>
+                    ';
+                } elseif ($pathaoBrandedHeader) {
+                    $pathaoAmt = number_format((float) money_round($data['transaction']['local_net_amount'], 2), 2, '.', '');
+                    $hasQr = !empty($data['options']['qr_code']);
+                    echo '
+                    <style>
+                    html, body, .zini-page-wrapper {
+                        background: var(--pp-dark-page, #333333) !important;
+                    }
+                    .zini-gateway-card {
+                        background: var(--pp-dark-surface, #ffffff) !important;
+                        max-width: 500px !important;
+                        border-radius: 12px !important;
+                        box-shadow: 0 20px 54px rgba(0, 0, 0, 0.36) !important;
+                        border: 1px solid var(--pp-dark-line, rgba(255, 255, 255, 0.08)) !important;
+                    }
+                    .zini-card-top {
+                        background: var(--pp-dark-surface, #ffffff) !important;
+                    }
+                    .pathao-header {
+                        text-align: center;
+                        padding: 22px 24px 16px;
+                        border-bottom: 1px solid var(--pp-dark-line, #f1f5f9);
+                    }
+                    .pathao-header img {
+                        height: 40px;
+                        object-fit: contain;
+                        display: inline-block;
+                    }
+                    .pathao-merchant {
+                        padding: 16px 22px 14px;
+                        text-align: center;
+                    }
+                    .pathao-shop-row {
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 10px;
+                        max-width: 100%;
+                    }
+                    .pathao-shop-badge {
+                        width: 34px;
+                        height: 34px;
+                        border-radius: 8px;
+                        background: var(--pp-dark-soft, #eff6ff);
+                        color: #3b82de;
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        flex-shrink: 0;
+                    }
+                    .pathao-shop-meta {
+                        text-align: left;
+                        min-width: 0;
+                    }
+                    .pathao-shop-name {
+                        font-size: 14.5px;
+                        font-weight: 600;
+                        color: var(--pp-dark-ink, #1e293b);
+                        line-height: 1.25;
+                    }
+                    .pathao-inv-row {
+                        display: flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 12px;
+                        color: var(--pp-dark-muted, #64748b);
+                        margin-top: 2px;
+                        word-break: break-all;
+                    }
+                    .pathao-amount-box {
+                        margin: 14px 26px 18px;
+                        padding: 16px 20px;
+                        background: var(--pp-dark-soft, #f4f7fc);
+                        border-radius: 10px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 12px;
+                    }
+                    .pathao-amount-val {
+                        font-size: 28px;
+                        font-weight: 700;
+                        color: var(--pp-dark-ink, #0f172a);
+                        font-family: "Inter", sans-serif;
+                        letter-spacing: -0.02em;
+                    }
+                    .pathao-qr-pill {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 8px;
+                        padding: 7px 12px;
+                        background: var(--pp-dark-surface, #ffffff);
+                        border: 1px solid var(--pp-dark-line, #e2e8f0);
+                        border-radius: 8px;
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: var(--pp-dark-muted, #475569);
+                        cursor: pointer;
+                        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+                    }
+                    .pathao-divider {
+                        height: 1px;
+                        background: var(--pp-dark-line, #eef2f6);
+                        margin: 0;
+                    }
+                    /* Step 1 clean white body */
+                    #zini-step1 .zini-pink-body {
+                        background: var(--pp-dark-surface, #ffffff) !important;
+                        color: var(--pp-dark-ink, #1e293b) !important;
+                        padding: 26px 28px 20px !important;
+                        min-height: 0 !important;
+                    }
+                    #zini-step1 .zini-step1-title {
+                        color: var(--pp-dark-ink, #1e293b) !important;
+                        font-size: 16px !important;
+                        font-weight: 600 !important;
+                        margin-bottom: 14px !important;
+                    }
+                    #zini-step1 .zini-step1-input {
+                        background: var(--pp-dark-surface, #ffffff) !important;
+                        color: var(--pp-dark-ink, #0f172a) !important;
+                        border: 1.25px solid var(--pp-dark-line-strong, #cbd5e1) !important;
+                        border-radius: 8px !important;
+                        height: 50px !important;
+                        text-align: left !important;
+                        padding: 0 16px !important;
+                        font-size: 16px !important;
+                        font-weight: 500 !important;
+                        box-shadow: none !important;
+                    }
+                    #zini-step1 .zini-step1-input:focus {
+                        border-color: #3b82de !important;
+                        box-shadow: 0 0 0 3px rgba(59, 130, 222, 0.16) !important;
+                    }
+                    #zini-step1 .zini-step1-input::placeholder {
+                        color: #94a3b8 !important;
+                        font-size: 16px !important;
+                        font-weight: 400 !important;
+                    }
+                    #zini-step1 .zini-step1-terms {
+                        display: none !important;
+                    }
+                    .zini-white-footer {
+                        padding: 10px 28px 24px !important;
+                        background: var(--pp-dark-surface, #ffffff) !important;
+                    }
+                    .zini-form-actions {
+                        gap: 14px !important;
+                    }
+                    .zini-form-btn {
+                        height: 54px !important;
+                        border-radius: 999px !important;
+                        font-size: 17px !important;
+                        font-weight: 700 !important;
+                    }
+                    .zini-cancel-btn {
+                        background: var(--pp-dark-soft, #e5e7eb) !important;
+                        color: var(--pp-dark-ink, #1e293b) !important;
+                        border: none !important;
+                    }
+                    .zini-cancel-btn:hover {
+                        background: var(--pp-dark-raised, #d1d5db) !important;
+                    }
+                    .zini-verify-btn, #step1-confirm-btn {
+                        background: #8bb3e8 !important;
+                        color: #ffffff !important;
+                        border: none !important;
+                    }
+                    .zini-verify-btn.active-btn, #step1-confirm-btn.active-btn {
+                        background: #3b82de !important;
+                        color: #ffffff !important;
+                        box-shadow: 0 4px 12px rgba(59, 130, 222, 0.3) !important;
+                    }
+                    .pathao-footer-meta {
+                        text-align: center;
+                        margin-top: 16px;
+                        font-size: 13.5px;
+                        color: var(--pp-dark-muted, #64748b);
+                        line-height: 1.7;
+                    }
+                    .pathao-footer-meta a {
+                        color: var(--pp-dark-ink, #334155);
+                        text-decoration: underline;
+                    }
+                    .pathao-footer-hotline {
+                        color: #3b82de;
+                        font-weight: 700;
+                        text-decoration: none;
+                    }
+                    </style>
+
+                    <div class="pathao-header">
+                        <img src="'.$g_logo.'" alt="Pathao Pay">
+                    </div>
+                    <div class="pathao-merchant">
+                        <div class="pathao-shop-row">
+                            <span class="pathao-shop-badge">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h2l2.1 9.2a2 2 0 0 0 1.9 1.4h9.2a2 2 0 0 0 1.9-1.4L22 6H7"/><circle cx="9" cy="19" r="1"/><circle cx="20" cy="19" r="1"/></svg>
+                            </span>
+                            <div class="pathao-shop-meta">
+                                <div class="pathao-shop-name">'.$shopName.'</div>
+                                <div class="pathao-inv-row">
+                                    <span>Invoice: '.htmlspecialchars($invoice, ENT_QUOTES).'</span>
+                                    <span style="cursor:pointer; color:#3b82de; display:inline-flex; align-items:center;" onclick="pp_copy(\''.htmlspecialchars($invoice, ENT_QUOTES).'\', \'Invoice Copied!\', this)" title="Copy Invoice">
+                                        <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="12px" width="12px" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="pathao-amount-box">
+                        <div class="pathao-amount-val"><span style="font-size:0.8em; font-weight:600; margin-right:3px;">৳</span>'.$pathaoAmt.'</div>
+                        <div style="display:inline-flex; align-items:center; gap:8px;">
+                            '.($hasQr ? '
+                            <button type="button" class="pathao-qr-pill" onclick="showQrModal()">
+                                <span>Pay with</span>
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-3"/><path d="M14 20h6"/></svg>
+                            </button>
+                            ' : '').'
+                            <button type="button" onclick="pp_copy(\''.((floor((float)$pathaoAmt) == (float)$pathaoAmt) ? number_format((float)$pathaoAmt, 0, '.', '') : $pathaoAmt).'\', \'Amount Copied!\', this)" title="Copy Amount" style="width:36px; height:36px; border-radius:8px; background:var(--pp-dark-surface, #ffffff); border:1px solid var(--pp-dark-line, #dbe4f3); color:#3b82de; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0; box-shadow:0 2px 6px rgba(15,23,42,0.05); transition:0.15s; padding:0;">
+                                <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="15px" width="15px" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="pathao-divider"></div>
                     ';
                 } else {
                     echo '
@@ -3631,10 +5033,10 @@
                                 '.$cartIconSVG.'
                             </div>
                             <div>
-                                <div class="zini-shop-name" style="font-size: 15px;">'.$shopName.'</div>
+                                <div class="zini-shop-name">'.$shopName.'</div>
                                 <div class="zini-shop-inv" style="display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0;">
                                     <span style="display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1;">
-                                        <span style="white-space: nowrap; flex-shrink: 0;">Inv:</span>
+                                        <span style="white-space: nowrap; flex-shrink: 0;">Inv No:</span>
                                         <span class="zini-inv-text">'.$invoice.'</span>
                                     </span>
                                     <span style="cursor:pointer; color:'.$primaryColor.'; flex-shrink: 0; display: inline-flex; align-items: center; transform: translateY(-1.5px);" onclick="pp_copy(\''.$invoice.'\', \'Invoice Copied!\', this)">
@@ -3643,8 +5045,8 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="zini-total-amount" style="font-family: \'Inter\', sans-serif !important; font-size: 28px !important; font-weight: 600 !important;">
-                            <span style="margin-right: 3px; font-weight: 500 !important; font-size: 24px !important;">৳</span>'.(floor((float)money_round($data['transaction']['local_net_amount'], 2)) == (float)money_round($data['transaction']['local_net_amount'], 2) ? number_format((float)money_round($data['transaction']['local_net_amount'], 2), 0, '.', '') : money_round($data['transaction']['local_net_amount'], 2)).'
+                        <div class="zini-total-amount" style="font-family: \'Inter\', sans-serif !important; font-weight: 500 !important;">
+                            <span style="margin-right: 3px; font-weight: 500 !important; font-size: 0.88em !important;">৳</span>'.(floor((float)money_round($data['transaction']['local_net_amount'], 2)) == (float)money_round($data['transaction']['local_net_amount'], 2) ? number_format((float)money_round($data['transaction']['local_net_amount'], 2), 0, '.', '') : money_round($data['transaction']['local_net_amount'], 2)).'
                         </div>
                     </div>
                     ';
@@ -3656,35 +5058,118 @@
                     ';
 
                 if ($verification_method === 'number_amount') {
-                    // NUMBER & AMOUNT UI
+                    
                     echo '
                     <div id="zini-step1">
                         <div class="zini-pink-body zini-step1-body">
                             '.($upayBrandedHeader ? '
-                            <div class="zini-step1-title" style="color: #33475F !important; font-weight: 800 !important; font-size: 15px !important; margin-bottom: 12px;">Enter Your upay Personal Number</div>
+                            <div class="zini-step1-title">Enter Your upay Personal Number</div>
+                            ' : ($pathaoBrandedHeader ? '
+                            <div class="zini-step1-title">Enter your Pathao Pay mobile number</div>
                             ' : '
                             <div class="zini-step1-title">Your '.$step2appEn.' Personal Number</div>
+                            ')).'
+                            '.($nagadBrandedHeader ? '
+                            <input type="hidden" id="sender_mobile_input" value="">
+                            <div class="nagad-box-inputs" id="nagad-digit-group" aria-label="Nagad Mobile Number">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="0" autocomplete="off">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="1" autocomplete="off">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="2" autocomplete="off">
+                                <span class="nagad-digit-dash">-</span>
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="3" autocomplete="off">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="4" autocomplete="off">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="5" autocomplete="off">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="6" autocomplete="off">
+                                <span class="nagad-digit-dash">-</span>
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="7" autocomplete="off">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="8" autocomplete="off">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="9" autocomplete="off">
+                                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="nagad-digit-box" data-idx="10" autocomplete="off">
+                            </div>
+                            <script data-cfasync="false">
+                            (function(){
+                                const boxes = Array.from(document.querySelectorAll("#nagad-digit-group .nagad-digit-box"));
+                                const hidden = document.getElementById("sender_mobile_input");
+                                if (!boxes.length || !hidden) return;
+                                const sync = () => {
+                                    hidden.value = boxes.map(b => b.value).join("");
+                                    hidden.dispatchEvent(new Event("input", { bubbles: true }));
+                                };
+                                const fillFrom = (startIdx, raw) => {
+                                    let digits = (raw || "").replace(/\D/g, "");
+                                    if (digits.length >= 13 && digits.startsWith("880")) digits = digits.slice(2);
+                                    for (let i = 0; i < digits.length && (startIdx + i) < boxes.length; i++) {
+                                        boxes[startIdx + i].value = digits[i];
+                                    }
+                                    const nextIdx = Math.min(startIdx + digits.length, boxes.length - 1);
+                                    boxes[nextIdx].focus();
+                                    sync();
+                                };
+                                boxes.forEach((box, idx) => {
+                                    box.addEventListener("input", (e) => {
+                                        const v = box.value.replace(/\D/g, "");
+                                        if (v.length > 1) { fillFrom(idx, v); return; }
+                                        box.value = v;
+                                        if (v && idx < boxes.length - 1) boxes[idx + 1].focus();
+                                        sync();
+                                    });
+                                    box.addEventListener("keydown", (e) => {
+                                        if (e.key === "Backspace") {
+                                            if (!box.value && idx > 0) {
+                                                boxes[idx - 1].value = "";
+                                                boxes[idx - 1].focus();
+                                                sync();
+                                                e.preventDefault();
+                                            }
+                                        } else if (e.key === "ArrowLeft" && idx > 0) {
+                                            boxes[idx - 1].focus();
+                                            e.preventDefault();
+                                        } else if (e.key === "ArrowRight" && idx < boxes.length - 1) {
+                                            boxes[idx + 1].focus();
+                                            e.preventDefault();
+                                        } else if (e.key === "Enter") {
+                                            const btn = document.getElementById("step1-confirm-btn");
+                                            if (btn) btn.click();
+                                        }
+                                    });
+                                    box.addEventListener("paste", (e) => {
+                                        const text = (e.clipboardData || window.clipboardData).getData("text");
+                                        if (text) { e.preventDefault(); fillFrom(0, text); }
+                                    });
+                                    box.addEventListener("focus", () => box.select());
+                                });
+                            })();
+                            </script>
+                            ' : '
+                            <input type="text" id="sender_mobile_input" class="zini-step1-input" placeholder="'.($pathaoBrandedHeader ? '01XXXXXXXXX' : ($mobileLength === 12 ? 'e.g 01XXXXXXXXXX' : 'e.g 01XXXXXXXXX')).'" autocomplete="off">
                             ').'
-                            <input type="text" id="sender_mobile_input" class="zini-step1-input" placeholder="e.g 01XXXXXXXXX" autocomplete="off">
                             '.($upayBrandedHeader ? '
-                            <div class="zini-step1-terms" style="color: #33475F;">By clicking on Confirm, you are agreeing<br>to the <a href="#" style="color: #024ca1; text-decoration: underline;">terms & conditions</a></div>
+                            <div class="zini-step1-terms">By clicking on <strong style="font-weight:800;">Confirm</strong>, you are<br>agreeing to the <a href="#">terms & conditions</a></div>
+                            ' : ($nagadBrandedHeader ? '
+                            <div class="zini-step1-terms">By clicking/tapping "Proceed" you are agreeing<br>to our <a href="#">Terms and Conditions</a></div>
                             ' : '
                             <div class="zini-step1-terms">Confirm and proceed, <a href="#">terms & conditions</a></div>
-                            ').'
+                            ')).'
                         </div>
                         <div class="zini-white-footer">
                             <div class="zini-form-actions">
-                                <button class="zini-form-btn zini-cancel-btn" type="button" onclick="showCancelModal(true)">Cancel</button>
-                                <button class="zini-form-btn zini-verify-btn" type="button" id="step1-confirm-btn">Confirm</button>
+                                <button class="zini-form-btn zini-cancel-btn" type="button" onclick="showCancelModal(true)">'.(($nagadBrandedHeader || $upayBrandedHeader) ? 'Close' : 'Cancel').'</button>
+                                <button class="zini-form-btn zini-verify-btn" type="button" id="step1-confirm-btn">'.($nagadBrandedHeader ? 'Proceed' : ($pathaoBrandedHeader ? 'Continue' : 'Confirm')).'</button>
                             </div>
+                            '.($pathaoBrandedHeader ? '
+                            <div class="pathao-footer-meta">
+                                By continuing, you agree to our <a href="#">Terms &amp; Conditions</a> and <a href="#">Privacy Policy</a><br>
+                                Support hotline <span class="pathao-footer-hotline">09610003036</span>
+                            </div>
+                            ' : '').'
                             '.($nagadBrandedHeader ? '
-                            <div style="text-align:center; margin-top: 20px;">
-                                <img src="'.rtrim(pp_site_address(), '/').'/assets/images/nagad.png?v='.(file_exists(__DIR__.'/../../../assets/images/nagad.png') ? filemtime(__DIR__.'/../../../assets/images/nagad.png') : time()).'" alt="নগদ" style="width: 100px; height: auto; object-fit: contain; opacity: 0.85; filter: brightness(0) invert(1);">
+                            <div style="text-align:center; margin-top: 32px;">
+                                <img src="'.rtrim(pp_site_address(), '/').'/assets/images/nagad.png?v='.(file_exists(__DIR__.'/../../../assets/images/nagad.png') ? filemtime(__DIR__.'/../../../assets/images/nagad.png') : time()).'" alt="নগদ" style="width: 132px; height: auto; object-fit: contain; opacity: 0.95; filter: brightness(0) invert(1);">
                             </div>
                             ' : '').'
                             '.($upayBrandedHeader ? '
-                            <div style="text-align:center; margin-top: 15px; display: flex; align-items: center; justify-content: center; gap: 6px; color: #024ca1; font-weight: 700; font-family: \'Inter\', sans-serif;">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>
+                            <div class="upay-helpline-bar">
+                                <span class="upay-phone-badge"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></span>
                                 16268
                             </div>
                             ' : '').'
@@ -3704,10 +5189,18 @@
                             </div>
                             
                             '.(!empty($data['options']['qr_code']) ? '
-                            <div style="text-align: center; margin-bottom: 20px;">
-                                <button onclick="showQrModal()" type="button" style="background: rgba(255,255,255,0.25); border: 1px solid rgba(255,255,255,0.4); color: #fff; padding: 12px 24px; border-radius: 50px; cursor: pointer; font-family: \'Inter\', sans-serif; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 10px; transition: all 0.3s ease; box-shadow: 0 4px 15px rgba(0,0,0,0.1);" onmouseover="this.style.background=\'rgba(255,255,255,0.35)\'; this.style.transform=\'translateY(-2px)\';" onmouseout="this.style.background=\'rgba(255,255,255,0.25)\'; this.style.transform=\'translateY(0)\';">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M14 7l6 0" /><path d="M17 4l0 6" /></svg>
-                                    Scan QR Code
+                            <div style="margin-bottom: 18px;">
+                                <button onclick="showQrModal()" type="button" style="width: 100%; background: rgba(255,255,255,0.16); border: 1.5px solid rgba(255,255,255,0.38); color: #ffffff; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-family: \'Inter\', \'Anek Bangla\', sans-serif; display: flex; align-items: center; justify-content: space-between; gap: 10px; transition: all 0.2s ease; box-sizing: border-box;" onmouseover="this.style.background=\'rgba(255,255,255,0.24)\';" onmouseout="this.style.background=\'rgba(255,255,255,0.16)\';">
+                                    <span style="display: inline-flex; align-items: center; gap: 10px;">
+                                        <span style="width: 32px; height: 32px; border-radius: 8px; background: #ffffff; color: '.$primaryColor.'; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-3"/><path d="M14 20h6"/></svg>
+                                        </span>
+                                        <span style="text-align: left; line-height: 1.2;">
+                                            <span style="display: block; font-size: 14px; font-weight: 700;">Scan QR Code</span>
+                                            <span style="display: block; font-size: 11.5px; opacity: 0.85; font-weight: 400;">Pay faster using '.$step2appEn.' app</span>
+                                        </span>
+                                    </span>
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.85; flex-shrink: 0;"><path d="M9 18l6-6-6-6"/></svg>
                                 </button>
                             </div>
                             ' : '').'
@@ -3735,8 +5228,8 @@
                                     Waiting for payment...
                                 </div>
                                 <div class="zini-session">
-                                    Session expires in <span id="countdown">10:00</span>
-                                    <span id="trxid-fallback-btn" class="d-none" style="margin-left:10px; cursor:pointer; background:rgba(255,255,255,0.2); padding:4px 8px; border-radius:4px; transition:0.2s;">Add Transaction ID</span>
+                                    Session expires in <span id="countdown">'.sprintf('%02d:00', max(1, min(1440, (int)($data['options']['payment_window'] ?? 15)))).'</span>
+                                    <span id="trxid-fallback-btn" class="d-none" style="margin-left:10px; cursor:pointer; background:var(--pp-dark-soft, rgba(255,255,255,0.2)); padding:4px 8px; border-radius:4px; transition:0.2s;">Add Transaction ID</span>
                                 </div>
                             </div>
                         </div>
@@ -3753,20 +5246,26 @@
                                 </div>
 
                                 <div class="zini-form-actions">
-                                    <button class="zini-form-btn zini-cancel-btn" type="button" onclick="showCancelModal(true)">Cancel</button>
+                                    <button class="zini-form-btn zini-cancel-btn" type="button" onclick="showCancelModal(true)">'.(($nagadBrandedHeader || $upayBrandedHeader) ? 'Close' : 'Cancel').'</button>
                                     <button class="zini-form-btn zini-verify-btn active-btn" type="submit" id="main-submit-btn">I\'ve Paid - Check Status</button>
                                 </div>
                             </form>
                             '.($nagadBrandedHeader ? '
-                            <div style="text-align:center; margin-top: 20px;">
-                                <img src="'.rtrim(pp_site_address(), '/').'/assets/images/nagad.png?v='.(file_exists(__DIR__.'/../../../assets/images/nagad.png') ? filemtime(__DIR__.'/../../../assets/images/nagad.png') : time()).'" alt="নগদ" style="width: 100px; height: auto; object-fit: contain; opacity: 0.85; filter: brightness(0) invert(1);">
+                            <div style="text-align:center; margin-top: 32px;">
+                                <img src="'.rtrim(pp_site_address(), '/').'/assets/images/nagad.png?v='.(file_exists(__DIR__.'/../../../assets/images/nagad.png') ? filemtime(__DIR__.'/../../../assets/images/nagad.png') : time()).'" alt="নগদ" style="width: 132px; height: auto; object-fit: contain; opacity: 0.95; filter: brightness(0) invert(1);">
+                            </div>
+                            ' : '').'
+                            '.($upayBrandedHeader ? '
+                            <div class="upay-helpline-bar">
+                                <span class="upay-phone-badge"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></span>
+                                16268
                             </div>
                             ' : '').'
                         </div>
                     </div>
                     ';
                 } else {
-                    // DEFAULT TRXID UI
+                    
                     echo '
                     <div id="zini-step-default">
                     <div class="zini-pink-body">
@@ -3781,10 +5280,18 @@
                         </div>
                         
                         '.(!empty($data['options']['qr_code']) ? '
-                        <div style="text-align: center; margin-bottom: 20px;">
-                            <button onclick="showQrModal()" type="button" style="background: rgba(255,255,255,0.25); border: 1px solid rgba(255,255,255,0.4); color: #fff; padding: 12px 24px; border-radius: 50px; cursor: pointer; font-family: \'Inter\', sans-serif; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 10px; transition: all 0.3s ease; box-shadow: 0 4px 15px rgba(0,0,0,0.1);" onmouseover="this.style.background=\'rgba(255,255,255,0.35)\'; this.style.transform=\'translateY(-2px)\';" onmouseout="this.style.background=\'rgba(255,255,255,0.25)\'; this.style.transform=\'translateY(0)\';">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M14 7l6 0" /><path d="M17 4l0 6" /></svg>
-                                Scan QR Code
+                        <div style="margin-bottom: 18px;">
+                            <button onclick="showQrModal()" type="button" style="width: 100%; background: rgba(255,255,255,0.16); border: 1.5px solid rgba(255,255,255,0.38); color: #ffffff; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-family: \'Inter\', \'Anek Bangla\', sans-serif; display: flex; align-items: center; justify-content: space-between; gap: 10px; transition: all 0.2s ease; box-sizing: border-box;" onmouseover="this.style.background=\'rgba(255,255,255,0.24)\';" onmouseout="this.style.background=\'rgba(255,255,255,0.16)\';">
+                                <span style="display: inline-flex; align-items: center; gap: 10px;">
+                                    <span style="width: 32px; height: 32px; border-radius: 8px; background: #ffffff; color: '.$primaryColor.'; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-3"/><path d="M14 20h6"/></svg>
+                                    </span>
+                                    <span style="text-align: left; line-height: 1.2;">
+                                        <span style="display: block; font-size: 14px; font-weight: 700;">Scan QR Code</span>
+                                        <span style="display: block; font-size: 11.5px; opacity: 0.85; font-weight: 400;">Pay faster using '.$step2appEn.' app</span>
+                                    </span>
+                                </span>
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.85; flex-shrink: 0;"><path d="M9 18l6-6-6-6"/></svg>
                             </button>
                         </div>
                         ' : '').'
@@ -3816,18 +5323,18 @@
                             <input type="text" name="trxid" id="default-trxid-input" placeholder="Enter TrxID" required autocomplete="off">
                             
                             <div class="zini-form-actions">
-                                <button class="zini-form-btn zini-cancel-btn" type="button" onclick="showCancelModal(true)">Cancel</button>
+                                <button class="zini-form-btn zini-cancel-btn" type="button" onclick="showCancelModal(true)">'.(($nagadBrandedHeader || $upayBrandedHeader) ? 'Close' : 'Cancel').'</button>
                                 <button class="zini-form-btn zini-verify-btn" type="submit" id="default-verify-btn" disabled>Verify</button>
                             </div>
                         </form>
                         '.($nagadBrandedHeader ? '
-                        <div style="text-align:center; margin-top: 20px;">
-                            <img src="'.rtrim(pp_site_address(), '/').'/assets/images/nagad.png" alt="নগদ" style="width: 100px; height: auto; object-fit: contain; opacity: 0.85; filter: brightness(0) invert(1);">
+                        <div style="text-align:center; margin-top: 26px;">
+                            <img src="'.rtrim(pp_site_address(), '/').'/assets/images/nagad.png?v='.(file_exists(__DIR__.'/../../../assets/images/nagad.png') ? filemtime(__DIR__.'/../../../assets/images/nagad.png') : time()).'" alt="নগদ" style="width: 132px; height: auto; object-fit: contain; opacity: 0.95; filter: brightness(0) invert(1);">
                         </div>
                         ' : '').'
                         '.($upayBrandedHeader ? '
-                        <div style="text-align:center; margin-top: 15px; display: flex; align-items: center; justify-content: center; gap: 6px; color: #024ca1; font-weight: 700; font-family: \'Inter\', sans-serif;">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>
+                        <div class="upay-helpline-bar">
+                            <span class="upay-phone-badge"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></span>
                             16268
                         </div>
                         ' : '').'
@@ -3836,7 +5343,7 @@
                     ';
                 }
 
-                // SUCCESS SCREEN (Hidden by default)
+                
                 echo '
                 <style>
                     @keyframes ziniPopIn {
@@ -3852,38 +5359,148 @@
                 </style>
                 <div id="zini-step-success" class="d-none">
                     <div class="zini-pink-body" style="text-align: center; padding-top: 40px; padding-bottom: 40px; min-height: 480px; display: flex; flex-direction: column; justify-content: center;">
-                        <div style="background: #fff; width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; animation: ziniPopIn 0.5s ease-out forwards, pulseRing 2s infinite 0.5s;">
+                        <div style="background: var(--pp-dark-surface, #fff); width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; animation: ziniPopIn 0.5s ease-out forwards, pulseRing 2s infinite 0.5s;">
                             <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="'.$primaryColor.'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>
                         </div>
                         <h2 style="color: #fff; font-weight: 700; margin-bottom: 10px; font-size: 26px;">Payment Successful</h2>
                         <p style="color: rgba(255,255,255,0.95); font-size: 15px; margin-bottom: 30px;">Your payment of <strong>৳'.money_round($data['transaction']['local_net_amount'], 2).'</strong> has been confirmed.</p>
                         
-                        <div style="background: rgba(0,0,0,0.1); border-radius: 8px; padding: 25px 20px; margin-bottom: 30px;">
+                        <div style="background: var(--pp-dark-hover, rgba(0,0,0,0.1)); border-radius: 8px; padding: 25px 20px; margin-bottom: 30px;">
                             <div style="color: #fff; font-size: 14px; margin-bottom: 15px;">Redirecting to merchant website in</div>
                             <div id="success-timer-val" style="color: #fff; font-size: 36px; font-weight: 700; margin-bottom: 15px;">8</div>
                             <div style="color: rgba(255,255,255,0.7); font-size: 12px; letter-spacing: 2px;">SECONDS</div>
                         </div>
                         
                         <div style="color: rgba(255,255,255,0.8); font-size: 14px; margin-bottom: 20px;">Please do not close this page.</div>
-                        <a href="javascript:void(0)" onclick="downloadReceiptImage()" style="display: inline-block; padding: 12px 24px; background: rgba(255,255,255,0.2); color: #fff; text-decoration: none; border-radius: 6px; font-weight: 500; font-size: 14px; transition: 0.3s; margin: 0 auto; border: 1px solid rgba(255,255,255,0.3);">Download Receipt</a>
+                        <a href="javascript:void(0)" onclick="downloadReceiptImage()" style="display: inline-block; padding: 12px 24px; background: var(--pp-dark-soft, rgba(255,255,255,0.2)); color: #fff; text-decoration: none; border-radius: 6px; font-weight: 500; font-size: 14px; transition: 0.3s; margin: 0 auto; border: 1px solid var(--pp-dark-line, rgba(255,255,255,0.3));">Download Receipt</a>
                     </div>
                 </div>';
+
+                if ($bkashBrandedHeader) {
+                    echo '
+                    <div id="zini-step-cancel" class="d-none" style="display:flex; flex-direction:column; flex:1;">
+                        <div class="zini-pink-body zini-step1-body">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 8px;">
+                                <path d="M18 11V6a1.5 1.5 0 0 0-3 0"/>
+                                <path d="M15 10V4.5a1.5 1.5 0 0 0-3 0V10"/>
+                                <path d="M12 10.5V5.5a1.5 1.5 0 0 0-3 0V11"/>
+                                <path d="M9 11.5V8a1.5 1.5 0 0 0-3 0v7a6.5 6.5 0 0 0 6.5 6.5h.5a6.5 6.5 0 0 0 6.5-6.5v-2.5a1.5 1.5 0 0 0-3 0V14"/>
+                                <path d="M16.5 14a4 4 0 0 0-3.2 1.8"/>
+                            </svg>
+                            <div style="color: #ffffff; font-size: 20px; font-weight: 500; line-height: 1.3; font-family: \'Inter\', \'Anek Bangla\', sans-serif;">
+                                Are you sure you want to cancel<br>this payment?
+                            </div>
+                        </div>
+                        <div class="zini-white-footer">
+                            <div class="zini-form-actions">
+                                <button class="zini-form-btn" type="button" onclick="confirmBkashCancel()" style="background: var(--pp-dark-soft, #fdf2f6); color: var(--pp-dark-ink, #333333); border: 1px solid var(--pp-dark-line, #f0d7e1);">Yes</button>
+                                <button class="zini-form-btn" type="button" onclick="dismissBkashCancel()" style="background: '.$primaryColor.'; color: #ffffff; border: none;">No</button>
+                            </div>
+                        </div>
+                    </div>
+                    <script data-cfasync="false">
+                    document.addEventListener("DOMContentLoaded", function() {
+                        const cancelStep = document.getElementById("zini-step-cancel");
+                        if (!cancelStep) return;
+                        const card = cancelStep.closest(".zini-gateway-card");
+                        const step1El = document.getElementById("zini-step1");
+                        let step1CardHeight = 0;
+                        function measureStep1Height() {
+                            if (card && step1El && !step1El.classList.contains("d-none") && getComputedStyle(step1El).display !== "none") {
+                                const h = card.getBoundingClientRect().height;
+                                if (h > 0) step1CardHeight = h;
+                            }
+                        }
+                        measureStep1Height();
+                        window.addEventListener("load", measureStep1Height);
+                        let prevVisibleEls = [];
+                        let bkashCancelInstant = true;
+
+                        window.showCancelModal = function(instant) {
+                            bkashCancelInstant = !!instant;
+                            prevVisibleEls = [];
+                            const onStep1 = !!(step1El && !step1El.classList.contains("d-none") && getComputedStyle(step1El).display !== "none");
+                            if (card && onStep1) {
+                                step1CardHeight = card.getBoundingClientRect().height;
+                            }
+                            if (card) {
+                                if (step1CardHeight > 0) {
+                                    card.style.height = step1CardHeight + "px";
+                                } else {
+                                    card.style.removeProperty("height");
+                                }
+                                Array.from(card.children).forEach(function(ch) {
+                                    if (ch.classList.contains("zini-card-top") || ch.id === "zini-step-cancel" || ch.id === "zini-step-success" || ch.tagName === "STYLE" || ch.tagName === "SCRIPT") return;
+                                    if (!ch.classList.contains("d-none") && getComputedStyle(ch).display !== "none") {
+                                        prevVisibleEls.push(ch);
+                                    }
+                                });
+                            }
+                            const cancelBody = cancelStep.querySelector(".zini-pink-body");
+                            if (cancelBody) {
+                                cancelBody.style.padding = "24px 32px";
+                                cancelBody.style.minHeight = step1CardHeight > 0 ? "0" : "260px";
+                                cancelBody.style.flex = "1";
+                            }
+                            prevVisibleEls.forEach(function(el) { el.classList.add("d-none"); });
+                            cancelStep.classList.remove("d-none");
+                            try { window.scrollTo(0, 0); } catch (e) {}
+                        };
+
+                        window.dismissBkashCancel = function() {
+                            cancelStep.classList.add("d-none");
+                            prevVisibleEls.forEach(function(el) { el.classList.remove("d-none"); });
+                            prevVisibleEls = [];
+                            if (card) card.style.removeProperty("height");
+                        };
+
+                        window.confirmBkashCancel = function() {
+                            if (typeof window.processCancel === "function") {
+                                if (typeof cancelIsInstant !== "undefined") cancelIsInstant = bkashCancelInstant;
+                                window.processCancel();
+                            } else {
+                                location.replace('.json_encode(strtok((string)pp_checkout_address(), '?')).');
+                            }
+                        };
+                    });
+                    </script>';
+                }
                 
                 if (!empty($data['options']['qr_code'])) {
+                    $qrNetAmt = (floor((float)money_round($data['transaction']['local_net_amount'], 2)) == (float)money_round($data['transaction']['local_net_amount'], 2)) ? number_format((float)money_round($data['transaction']['local_net_amount'], 2), 0, '.', '') : money_round($data['transaction']['local_net_amount'], 2);
                     echo '
-                    <div id="zini-qr-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10000; align-items:center; justify-content:center; backdrop-filter: blur(3px);">
-                        <div style="background:#fff; border-radius:12px; width:90%; max-width:350px; padding:20px; text-align:center; position:relative; box-shadow:0 10px 40px rgba(0,0,0,0.2);">
-                            <div onclick="closeQrModal()" style="position:absolute; top:-12px; right:-12px; width:32px; height:32px; background:#e63946; color:#fff; border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; font-weight:bold; font-size:20px; box-shadow:0 4px 10px rgba(0,0,0,0.2);">
-                                &times;
+                    <style>
+                        @keyframes ppQrPop { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+                    </style>
+                    <div id="zini-qr-modal" onclick="if(event.target===this) closeQrModal();" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.58); z-index:10000; align-items:center; justify-content:center; padding:16px; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);">
+                        <div style="background:var(--pp-dark-surface, #ffffff); border:1px solid var(--pp-dark-line, rgba(15,23,42,0.08)); border-radius:18px; width:100%; max-width:348px; padding:22px 20px 18px; text-align:center; position:relative; box-shadow:0 24px 60px rgba(15,23,42,0.28); font-family:\'Inter\', \'Anek Bangla\', sans-serif; animation:ppQrPop 0.18s cubic-bezier(0.16,1,0.3,1); box-sizing:border-box;">
+                            <button type="button" onclick="closeQrModal()" aria-label="Close" style="position:absolute; top:14px; right:14px; width:30px; height:30px; border-radius:8px; border:none; background:var(--pp-dark-soft, #f1f5f9); color:var(--pp-dark-muted, #64748b); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; transition:0.15s;">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>
+                            </button>
+                            <div style="margin-bottom:14px; padding-right:20px; text-align:left;">
+                                <h3 style="margin:0; font-size:16.5px; font-weight:700; color:var(--pp-dark-ink, #0f172a); letter-spacing:-0.01em;">Scan QR Code</h3>
+                                <p style="margin:3px 0 0; font-size:12.5px; color:var(--pp-dark-muted, #64748b);">Open '.$step2appEn.' app &amp; scan to pay</p>
                             </div>
-                            <h3 style="margin:0 0 15px; font-family:\'Inter\', sans-serif; font-size:18px; color:#333; font-weight:600;">Scan QR Code</h3>
-                            <img src="'.$data['options']['qr_code'].'" alt="QR Code" style="width:100%; max-width:300px; border-radius:8px; display:block; margin:0 auto;">
+                            <div style="background:#ffffff; border:1.5px solid var(--pp-dark-line, #e2e8f0); border-radius:14px; padding:14px; margin-bottom:14px; box-shadow:inset 0 1px 4px rgba(15,23,42,0.04);">
+                                <img src="'.$data['options']['qr_code'].'" alt="QR Code" style="width:100%; max-width:250px; border-radius:8px; display:block; margin:0 auto;">
+                            </div>
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--pp-dark-soft, #f8fafc); border:1px solid var(--pp-dark-line, #e2e8f0); border-radius:10px; padding:9px 12px; margin-bottom:14px; font-size:13px;">
+                                <span style="color:var(--pp-dark-muted, #64748b); font-weight:500;">Amount: <strong style="color:var(--pp-dark-ink, #0f172a); font-weight:700;">৳'.$qrNetAmt.'</strong></span>
+                                <span style="font-family:ui-monospace,monospace; font-weight:700; color:'.$primaryColor.';">'.htmlspecialchars($personalNumber, ENT_QUOTES).'</span>
+                            </div>
+                            <div style="display:flex; gap:10px;">
+                                <a href="'.$data['options']['qr_code'].'" download="'.$step2appEn.'_QR.png" style="flex:1; height:40px; border-radius:10px; background:var(--pp-dark-soft, #f1f5f9); color:var(--pp-dark-ink, #1e293b); border:1px solid var(--pp-dark-line, #e2e8f0); font-size:13px; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    Save QR
+                                </a>
+                                <button type="button" onclick="closeQrModal()" style="flex:1; height:40px; border-radius:10px; background:'.$primaryColor.'; color:#ffffff; border:none; font-size:13px; font-weight:600; cursor:pointer;">Done</button>
+                            </div>
                         </div>
                     </div>
                     ';
                 }
 
-                echo '</div></div>'; // End zini-gateway-card + zini-page-wrapper
+                echo '</div></div>'; 
                 
                 if ($nagadBrandedHeader) {
                     echo '
@@ -3918,29 +5535,41 @@
                         }
                         if($pID) $final_return_url = $site_url.$path_payment_link.'/'.$pID;
                     } elseif($data['transaction']['source'] == 'payment-link-default') {
-                        $final_return_url = $site_url.$path_payment_link.'/default/'.$data['transaction']['brand_id'];
+                        $final_return_url = $site_url.$path_payment_link.'/default/'.pp_get_default_payment_link_code($data['transaction']['brand_id']);
                     } elseif($data['transaction']['source'] == 'invoice') {
                         $final_return_url = $site_url.'invoice/'.$data['transaction']['ref'];
                     }
                 }
 
-                // Add the JS logic
+                
                 $r_slug = strtolower($slug ?? '');
                 $r_logo = '';
                 if (strpos($r_slug, 'bkash') !== false) $r_logo = pp_site_address() . 'assets/images/bkash.png';
                 elseif (strpos($r_slug, 'nagad') !== false) $r_logo = pp_site_address() . 'assets/images/nagad.png';
                 elseif (strpos($r_slug, 'rocket') !== false) $r_logo = pp_site_address() . 'assets/images/rocket.png';
                 elseif (strpos($r_slug, 'upay') !== false) $r_logo = pp_site_address() . 'assets/images/upay_logo.svg';
+                elseif (strpos($r_slug, 'pathao') !== false) $r_logo = pp_site_address() . 'assets/images/pathaopay.png';
 
-                $timezone = $response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka';
-                date_default_timezone_set($timezone);
+                $timezone = $data['brand']['timezone'] ?? ($data['brand']['locale']['timezone'] ?? 'Asia/Dhaka');
+                $rRawDate = $data['transaction']['updated_date'] ?? ($data['transaction']['created_date'] ?? '');
+                $rDateStr = date('d M Y');
+                $rTimeStr = date('h:i A');
+                if (!empty($rRawDate) && $rRawDate !== '--') {
+                    try {
+                        $rDt = new DateTime($rRawDate, new DateTimeZone('UTC'));
+                        $rDt->setTimezone(new DateTimeZone($timezone ?: 'Asia/Dhaka'));
+                        $rDateStr = $rDt->format('d M Y');
+                        $rTimeStr = $rDt->format('h:i A');
+                    } catch (Exception $e) {}
+                }
 
                 $receiptData = [
                     'amount' => money_round($data['transaction']['local_net_amount'], 2),
                     'currency' => $data['transaction']['currency'] ?? 'BDT',
-                    'trxid' => '--', // Pending status doesn't have TrxID yet
-                    'date' => date('d M Y', strtotime($data['transaction']['created_at'] ?? 'now')),
-                    'time' => date('h:i A', strtotime($data['transaction']['created_at'] ?? 'now')),
+                    'invoice' => $invoice,
+                    'trxid' => '--', 
+                    'date' => $rDateStr,
+                    'time' => $rTimeStr,
                     'method' => ucwords(trim(str_replace(['-', 'personal', 'merchant', 'agent'], [' ', '', '', ''], $r_slug))),
                     'method_logo' => $r_logo,
                     'sender' => $data['transaction']['customer_phone'] ?? '--',
@@ -4015,10 +5644,111 @@
                         }
                     };
 
-
                     document.addEventListener("DOMContentLoaded", function() {
                         const step1 = document.getElementById("zini-step1");
                         const step2 = document.getElementById("zini-step2");
+                        // Lock only the payment-instructions step, and fit the complete card
+                        // so the header and payment buttons remain visible without scrolling.
+                        if (step2) {
+                            const card = step2.closest(".zini-gateway-card");
+                            const wrapper = step2.closest(".zini-page-wrapper");
+                            if (card && wrapper) {
+                                const qrModal = document.getElementById("zini-qr-modal");
+                                if (qrModal && card.contains(qrModal)) document.body.appendChild(qrModal);
+                                const vpMeta = document.querySelector("meta[name=viewport]");
+                                if (vpMeta && vpMeta.content && vpMeta.content.indexOf("interactive-widget") === -1) {
+                                    vpMeta.content = vpMeta.content + ", interactive-widget=resizes-content";
+                                }
+                                const lockStyle = document.createElement("style");
+                                lockStyle.textContent = `
+                                    html.pp-instructions-locked,
+                                    html.pp-instructions-locked body {
+                                        overflow: hidden !important;
+                                        overscroll-behavior: none;
+                                        height: 100% !important;
+                                    }
+                                    html.pp-instructions-locked .zini-page-wrapper {
+                                        position: fixed !important;
+                                        left: 0 !important;
+                                        right: 0 !important;
+                                        top: var(--pp-instructions-top, 0px) !important;
+                                        height: var(--pp-instructions-height, 100%) !important;
+                                        min-height: 0 !important;
+                                        overflow: hidden !important;
+                                        padding: 12px !important;
+                                    }
+                                    html.pp-instructions-locked .zini-gateway-card {
+                                        position: absolute !important;
+                                        left: 50% !important;
+                                        top: 50% !important;
+                                        width: calc(100% - 24px) !important;
+                                        flex-shrink: 0;
+                                        transform-origin: center center;
+                                        transform: translate(-50%, -50%) scale(var(--pp-instructions-scale, 1));
+                                    }
+                                    html.pp-instructions-locked #zini-step2 .zini-pink-body {
+                                        overflow: visible !important;
+                                    }
+                                    html.pp-instructions-locked.pp-kb-overflow .zini-page-wrapper {
+                                        overflow-y: auto !important;
+                                        -webkit-overflow-scrolling: touch;
+                                    }
+                                    html.pp-instructions-locked.pp-kb-overflow .zini-gateway-card {
+                                        position: relative !important;
+                                        left: auto !important;
+                                        top: auto !important;
+                                        width: 100% !important;
+                                        margin: 0 auto !important;
+                                        transform: none !important;
+                                    }
+                                `;
+                                document.head.appendChild(lockStyle);
+                                let fitFrame = 0;
+                                const isShown = (el) => !!el && !el.classList.contains("d-none") && getComputedStyle(el).display !== "none";
+                                const fitInstructions = () => {
+                                    cancelAnimationFrame(fitFrame);
+                                    fitFrame = requestAnimationFrame(() => {
+                                        const cancelStepEl = document.getElementById("zini-step-cancel");
+                                        const active = isShown(step1) || isShown(cancelStepEl);
+                                        document.documentElement.classList.toggle("pp-instructions-locked", active);
+                                        if (!active) {
+                                            document.documentElement.classList.remove("pp-kb-overflow");
+                                            wrapper.style.removeProperty("--pp-instructions-top");
+                                            wrapper.style.removeProperty("--pp-instructions-height");
+                                            card.style.removeProperty("--pp-instructions-scale");
+                                            return;
+                                        }
+                                        const vv = window.visualViewport;
+                                        const innerH = window.innerHeight || 0;
+                                        const vvH = vv ? vv.height : innerH;
+                                        const useVisualViewport = !!vv && (innerH - vvH >= 100);
+                                        const viewportHeight = useVisualViewport ? vvH : innerH;
+                                        const viewportTop = useVisualViewport ? vv.offsetTop : 0;
+                                        wrapper.style.setProperty("--pp-instructions-top", viewportTop + "px");
+                                        wrapper.style.setProperty("--pp-instructions-height", useVisualViewport ? (viewportHeight + "px") : "100%");
+                                        const needsScrollFallback = card.offsetHeight > viewportHeight - 8;
+                                        document.documentElement.classList.toggle("pp-kb-overflow", needsScrollFallback);
+                                        card.style.setProperty("--pp-instructions-scale", "1");
+                                    });
+                                };
+                                const mo = new MutationObserver(fitInstructions);
+                                if (step1) mo.observe(step1, { attributes: true, attributeFilter: ["class", "style"] });
+                                const cancelStepObserve = document.getElementById("zini-step-cancel");
+                                if (cancelStepObserve) mo.observe(cancelStepObserve, { attributes: true, attributeFilter: ["class", "style"] });
+                                mo.observe(step2, { attributes: true, attributeFilter: ["class", "style"] });
+                                if (window.ResizeObserver) new ResizeObserver(fitInstructions).observe(card);
+                                window.addEventListener("resize", fitInstructions);
+                                window.addEventListener("pageshow", fitInstructions);
+                                if (window.visualViewport) {
+                                    window.visualViewport.addEventListener("resize", fitInstructions);
+                                    window.visualViewport.addEventListener("scroll", fitInstructions);
+                                }
+                                card.addEventListener("load", fitInstructions, true);
+                                if (document.fonts) document.fonts.ready.then(fitInstructions);
+                                fitInstructions();
+                            }
+                        }
+
                         const step1ConfirmBtn = document.getElementById("step1-confirm-btn");
                         const senderMobileInput = document.getElementById("sender_mobile_input");
                         const hiddenMobileNumber = document.getElementById("hidden_mobile_number");
@@ -4060,44 +5790,67 @@
                             });
                         }
 
+                        const step2StateKey = "pp_mfs_step2_" + '.json_encode((string)($data['transaction']['ref'] ?? '')).' + "_" + '.json_encode((string)($data['gateway']['gateway_id'] ?? ($_GET['gateway'] ?? ''))).';
+
+                        function enterStep2(mobile) {
+                            if (senderMobileInput) senderMobileInput.value = mobile;
+                            if (hiddenMobileNumber) hiddenMobileNumber.value = mobile;
+                            if (step1) step1.classList.add("d-none");
+                            if (step2) step2.classList.remove("d-none");
+                            try { sessionStorage.setItem(step2StateKey, JSON.stringify({ mobile: mobile })); } catch (e) {}
+                            startCountdown('.(max(1, min(1440, (int)($data['options']['payment_window'] ?? 15))) * 60).');
+                            startPolling();
+                        }
+
                         if(step1ConfirmBtn) {
                             step1ConfirmBtn.addEventListener("click", function() {
                                 const mobile = senderMobileInput.value.trim();
                                 if(mobile.length < '.$mobileLength.') {
                                     return;
                                 }
-                                hiddenMobileNumber.value = mobile;
-                                step1.classList.add("d-none");
-                                step2.classList.remove("d-none");
-                                
-                                startCountdown(10 * 60); // 10 minutes
-                                startPolling();
+                                enterStep2(mobile);
                             });
                         }
 
+                        // Restore Step 2 automatically after page refresh so the customer stays on Step 2
+                        try {
+                            const savedRaw = sessionStorage.getItem(step2StateKey);
+                            if (savedRaw && step1 && step2) {
+                                const saved = JSON.parse(savedRaw);
+                                if (saved && typeof saved.mobile === "string" && saved.mobile.length >= '.$mobileLength.') {
+                                    enterStep2(saved.mobile);
+                                }
+                            }
+                        } catch (e) {}
+
                         function startCountdown(duration) {
-                            let timer = duration, minutes, seconds;
-                            timerInterval = setInterval(function () {
-                                minutes = parseInt(timer / 60, 10);
-                                seconds = parseInt(timer % 60, 10);
-
-                                minutes = minutes < 10 ? "0" + minutes : minutes;
-                                seconds = seconds < 10 ? "0" + seconds : seconds;
-
+                            const timerKey = "pp_timer_mfs_" + '.json_encode((string)($data['transaction']['ref'] ?? '')).' + "_" + duration;
+                            let expiresAt = 0;
+                            try { expiresAt = parseInt(localStorage.getItem(timerKey) || "0", 10); } catch (e) {}
+                            if (!expiresAt || isNaN(expiresAt)) {
+                                expiresAt = Date.now() + (duration * 1000);
+                                try { localStorage.setItem(timerKey, String(expiresAt)); } catch (e) {}
+                            }
+                            function tickCountdown() {
+                                const timer = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+                                const minutes = String(Math.floor(timer / 60)).padStart(2, "0");
+                                const seconds = String(timer % 60).padStart(2, "0");
                                 if(countdownEl) countdownEl.textContent = minutes + ":" + seconds;
 
                                 // Show fallback TrxID button after 30 seconds
-                                if (timer === 9 * 60 + 30) {
+                                if (timer <= (duration - 30)) {
                                     if(trxidFallbackBtn) trxidFallbackBtn.classList.remove("d-none");
                                 }
 
-                                if (--timer < 0) {
+                                if (timer <= 0) {
                                     clearInterval(timerInterval);
                                     stopPolling();
-                                    // Redirect to session expired or show error
-                                    window.location.href = "'.pp_checkout_address().'"; 
+                                    try { localStorage.removeItem(timerKey); sessionStorage.removeItem(step2StateKey); } catch (e) {}
+                                    window.location.href = "'.pp_checkout_address().'";
                                 }
-                            }, 1000);
+                            }
+                            tickCountdown();
+                            timerInterval = setInterval(tickCountdown, 1000);
                         }
 
                         if(trxidFallbackBtn) {
@@ -4184,7 +5937,7 @@
 
                                         if (rTitle) {
                                             if (rIconContainer) {
-                                                rIconContainer.style.background = "#dcfce7";
+                                                rIconContainer.style.background = "var(--pp-dark-green-bg, #dcfce7)";
                                             }
                                             if (rIconSvg) {
                                                 rIconSvg.setAttribute("stroke", "#22c55e");
@@ -4194,7 +5947,7 @@
                                             if (rSubtitle) rSubtitle.textContent = "Payment Completed";
                                             if (rStatus) {
                                                 rStatus.textContent = "Completed";
-                                                rStatus.style.color = "#22c55e";
+                                                rStatus.style.color = "var(--pp-dark-green, #22c55e)";
                                             }
                                             if (rTrxid && data.trxid) rTrxid.textContent = data.trxid;
                                             if (rSender && data.sender) rSender.textContent = data.sender;
@@ -4207,6 +5960,7 @@
                                         const successTimerVal = document.getElementById("success-timer-val");
                                         
                                         if (toast) toast.classList.add("show");
+                                        try { sessionStorage.removeItem(step2StateKey); } catch (e) {}
                                         if (document.getElementById("zini-step1")) document.getElementById("zini-step1").style.display = "none";
                                         if (document.getElementById("zini-step2")) document.getElementById("zini-step2").style.display = "none";
                                         if (document.getElementById("zini-step-default")) document.getElementById("zini-step-default").style.display = "none";
@@ -4216,7 +5970,7 @@
                                         }
                                         window.scrollTo({ top: 0, behavior: "smooth" });
                                         
-                                        let redirectTimer = 10;
+                                        let redirectTimer = 5;
                                         if(successTimerVal) successTimerVal.textContent = redirectTimer;
                                         
                                         const merchantUrl = "'.$real_return_url.'";
@@ -4257,7 +6011,7 @@
                                         if(typeof createToast === "function") {
                                             createToast({
                                                 title: "Action Required",
-                                                description: "Please click \"Verify with TrxID instead\" below and enter your TrxID.",
+                                                description: "Please click \"Add Transaction ID\" below and enter your TrxID.",
                                                 svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
                                                 timeout: 4000,
                                                 top: 20
@@ -4307,7 +6061,7 @@
                                         if (rTitle) {
                                             if (data.status === "true") {
                                                 if (rIconContainer) {
-                                                    rIconContainer.style.background = "#dcfce7";
+                                                    rIconContainer.style.background = "var(--pp-dark-green-bg, #dcfce7)";
                                                 }
                                                 if (rIconSvg) {
                                                     rIconSvg.setAttribute("stroke", "#22c55e");
@@ -4317,7 +6071,7 @@
                                                 if (rSubtitle) rSubtitle.textContent = "Payment Completed";
                                                 if (rStatus) {
                                                     rStatus.textContent = "Completed";
-                                                    rStatus.style.color = "#22c55e";
+                                                    rStatus.style.color = "var(--pp-dark-green, #22c55e)";
                                                 }
                                             }
                                             if (rTrxid && data.trxid) rTrxid.textContent = data.trxid;
@@ -4328,6 +6082,7 @@
                                         // Show Success Animation UI
                                         const successScreen = document.getElementById("zini-step-success");
                                         const successTimerVal = document.getElementById("success-timer-val");
+                                        try { sessionStorage.removeItem(step2StateKey); } catch (e) {}
                                         
                                         if (document.getElementById("zini-step1")) document.getElementById("zini-step1").style.display = "none";
                                         if (document.getElementById("zini-step2")) document.getElementById("zini-step2").style.display = "none";
@@ -4341,7 +6096,7 @@
                                         ';
 
                                         echo '
-                                        let redirectTimer = 8;
+                                        let redirectTimer = 5;
                                         if(successTimerVal) successTimerVal.textContent = redirectTimer;
                                         
                                         const merchantUrl = "'.$real_return_url.'";
@@ -4349,7 +6104,6 @@
                                         if (merchantUrl !== "" && merchantUrl !== "--") {
                                             finalRedirect = merchantUrl + (merchantUrl.includes("?") ? "&" : "?") + "pp_status=completed&transaction_ref='.$data['transaction']['ref'].'";
                                         }
-
 
                                         const redirectInterval = setInterval(() => {
                                             redirectTimer--;
@@ -4403,60 +6157,85 @@
                     });
                 </script>
                 ';
+            } elseif (!empty($gateway_info['custom_checkout']) && is_callable([$gateway, 'process_payment'])) {
+                $data['gateway'] = $response_gateway['response'][0];
+                $gateway->process_payment($data);
             } elseif (isset($gateway_info['gateway_type']) && $gateway_info['gateway_type'] == 'manual') {
                 $primaryColor = $response_gateway['response'][0]['primary_color'] ?? '#0284c7';
-                $textColor = '#ffffff'; // Force white text to avoid black on black
+                $textColor = '#ffffff';
                 $g_logo = $response_gateway['response'][0]['logo'];
-                $raw_amount = money_round($data['transaction']['local_net_amount'], 0);
+                $raw_amount_num = (float) money_round($data['transaction']['local_net_amount'], 2);
+                $raw_amount = (floor($raw_amount_num) == $raw_amount_num) ? number_format($raw_amount_num, 0, '.', '') : number_format($raw_amount_num, 2, '.', '');
                 $amount = $raw_amount.' '.$data['transaction']['local_currency'];
-                $amount_copy_btn = '<div class="zini-copy-btn" onclick="pp_copy(\''.htmlspecialchars($raw_amount, ENT_QUOTES).'\', \'Amount Copied!\', this)" title="Copy"><svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="14px" width="14px" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg></div>';
+                $clipboardSvg = '<svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="14px" width="14px" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>';
+                $amount_copy_btn = '<div class="zini-copy-btn" onclick="pp_copy(\''.htmlspecialchars($raw_amount, ENT_QUOTES).'\', \'Amount Copied!\', this)" title="Copy">'.$clipboardSvg.'</div>';
                 $g_name = $response_gateway['response'][0]['display'];
-                $g_type_label = ($response_gateway['response'][0]['tab'] == 'bank') ? 'Bank Transfer / NPSB' : 'Manual Payment';
+                $is_bank_tab = (($response_gateway['response'][0]['tab'] ?? '') == 'bank');
+                $g_type_label = $is_bank_tab ? 'Bank Transfer / NPSB' : 'Manual Payment';
                 
                 echo '
                 <link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
                 <style>
+                '.($is_bank_tab ? '.zini-gateway-card { max-width: 410px !important; border-radius: 22px !important; padding: 26px 24px 22px !important; box-shadow: 0 14px 40px -10px rgba(15, 23, 42, 0.08) !important; } .zini-gateway-card .footer-branding { margin-top: 20px !important; padding-top: 14px; border-top: 1px solid var(--pp-dark-line, #f1f5f9); }' : '').'
                 .zini-manual-card {
-                    background: transparent; margin: 0 auto; width: 100%; max-width: 500px; font-family: "Anek Bangla", "Inter", sans-serif;
+                    background: transparent; margin: 0 auto; width: 100%; max-width: 460px; font-family: "Inter", "Anek Bangla", sans-serif;
                 }
-                .zini-manual-header { 
-                    display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;
-                    padding: 8px 0; border-bottom: 1px solid #f1f5f9;
+                .zini-manual-logo-top {
+                    text-align: center;
+                    margin: -30px auto 18px;
+                    pointer-events: none;
                 }
-                .zini-manual-header-left { display: flex; align-items: center; gap: 12px; }
-                .zini-manual-header-left img { height: 44px; object-fit: contain; border-radius: 4px; }
-                .zini-manual-title { font-size: 18px; font-weight: 700; color: #1e293b; margin: 0; line-height: 1.2; }
-                .zini-manual-subtitle { font-size: 13px; color: #64748b; margin: 0; font-weight: 500; margin-top: 2px; }
-                .zini-manual-amount { font-size: 20px; font-weight: 700; color: #059669; display: flex; align-items: center; gap: 8px; }
+                .zini-manual-logo-top img {
+                    height: 54px;
+                    max-width: 210px;
+                    object-fit: contain;
+                    border-radius: 8px;
+                    background: #ffffff;
+                    padding: 4px 10px;
+                    display: inline-block;
+                }
+                .zini-manual-header {
+                    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                    margin-bottom: 18px; padding: 15px 16px;
+                    background: var(--pp-dark-soft, #f8fafc);
+                    border: 1px solid var(--pp-dark-line, #e5e7eb);
+                    border-radius: 14px;
+                }
+                .zini-manual-header-left { display: flex; flex-direction: column; min-width: 0; }
+                .zini-manual-title { font-size: 16px; font-weight: 700; letter-spacing: -0.015em; color: var(--pp-dark-ink, #0f172a); margin: 0; line-height: 1.25; }
+                .zini-manual-subtitle { font-size: 12px; color: var(--pp-dark-muted, #64748b); margin: 3px 0 0; font-weight: 500; }
+                .zini-manual-amount { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: '.$primaryColor.'; display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; font-family: "Inter", sans-serif; }
                 
-                .zini-instruction-box { background: #f8fafc; border: 1px solid #f1f5f9; border-radius: 10px; padding: 12px 16px; margin-bottom: 24px; }
-                .zini-instruction-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+                .zini-instruction-box { background: var(--pp-dark-surface, #ffffff); border: 1px solid var(--pp-dark-line, #e5e7eb); border-radius: 14px; padding: 4px 16px; margin-bottom: 18px; }
+                .zini-instruction-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--pp-dark-line, #f1f5f9); font-size: 13.5px; }
                 .zini-instruction-item:last-child { border-bottom: none; }
-                .zini-instruction-label { color: #64748b; font-weight: 500; font-size: 13px; }
-                .zini-instruction-value { color: #0f172a; font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 10px; text-align: right; }
-                .zini-copy-btn { color: #64748b; cursor: pointer; padding: 6px 8px; border-radius: 6px; transition: 0.2s; background: #f1f5f9; display: flex; align-items: center; justify-content: center; border: 1px solid #e2e8f0; }
-                .zini-copy-btn:hover { background: #e2e8f0; color: #0f172a; border-color: #cbd5e1; }
+                .zini-instruction-label { color: var(--pp-dark-muted, #64748b); font-weight: 500; font-size: 13px; flex-shrink: 0; }
+                .zini-instruction-value { color: var(--pp-dark-ink, #0f172a); font-weight: 600; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; text-align: right; word-break: break-word; }
+                .zini-instruction-value.mono { font-family: "Inter", ui-monospace, SFMono-Regular, monospace; font-weight: 700; letter-spacing: 0.2px; font-variant-numeric: tabular-nums; }
+                .zini-copy-btn { color: '.$primaryColor.'; cursor: pointer; width: 30px; height: 30px; border-radius: 8px; transition: all 0.15s ease; background: var(--pp-dark-soft, #f1f5f9); display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--pp-dark-line, #e2e8f0); flex-shrink: 0; }
+                .zini-copy-btn:hover { background: '.$primaryColor.'; color: #ffffff; border-color: '.$primaryColor.'; }
                 
-                .zini-form-group { margin-bottom: 16px; }
-                .zini-form-control { width: 100%; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px; outline: none; transition: 0.2s; box-sizing: border-box; background: #fff; font-weight: 500; }
-                .zini-form-control::placeholder { color: #94a3b8; }
-                .zini-form-control:focus { border-color: '.$primaryColor.'; box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.1); }
+                .zini-form-group { margin-bottom: 12px; }
+                .zini-form-control { width: 100%; padding: 13px 14px; border: 1px solid var(--pp-dark-line, #e5e7eb); border-radius: 11px; font-size: 14px; outline: none; transition: 0.15s; box-sizing: border-box; background: var(--pp-dark-surface, #fff); color: var(--pp-dark-ink, #0f172a); font-weight: 500; }
+                .zini-form-control::placeholder { color: var(--pp-dark-muted, #94a3b8); }
+                .zini-form-control:focus { border-color: '.$primaryColor.'; box-shadow: 0 0 0 3px '.$primaryColor.'1e; }
                 
-                .custom-file-upload { display: flex; align-items: center; justify-content: center; width: 100%; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px; background: #fff; cursor: pointer; color: #475569; font-weight: 500; transition: 0.2s; text-align: center; margin-bottom: 16px; }
-                .custom-file-upload:hover { border-color: #cbd5e1; background: #f8fafc; }
+                .custom-file-upload { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 14px 14px; border: 1.5px dashed var(--pp-dark-line-strong, #cbd5e1); border-radius: 11px; font-size: 13.5px; background: var(--pp-dark-soft, #f8fafc); cursor: pointer; color: var(--pp-dark-muted, #475569); font-weight: 600; transition: 0.15s; text-align: center; margin-bottom: 14px; box-sizing: border-box; }
+                .custom-file-upload:hover { border-color: '.$primaryColor.'; color: '.$primaryColor.'; background: var(--pp-dark-surface, #ffffff); }
+                .custom-file-upload.has-file { border-style: solid; border-color: #10b981; color: #059669; background: var(--pp-dark-green-bg, #ecfdf5); }
                 
-                .zini-btn-submit { width: 100%; padding: 16px; background: #10b981; color: #ffffff; border: none; border-radius: 50px; font-size: 15px; font-weight: 600; cursor: pointer; transition: 0.2s; margin-top: 8px; }
-                .zini-btn-submit:hover { opacity: 0.9; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+                .zini-btn-submit { width: 100%; height: 48px; padding: 0 18px; background: '.$primaryColor.'; color: #ffffff; border: none; border-radius: 11px; font-size: 14.5px; font-weight: 700; cursor: pointer; transition: 0.18s; margin-top: 4px; box-shadow: 0 6px 18px '.$primaryColor.'30; }
+                .zini-btn-submit:hover { opacity: 0.94; transform: translateY(-1px); box-shadow: 0 8px 22px '.$primaryColor.'40; }
                 </style>
                 
                 <div class="zini-manual-card">
+                    <div class="zini-manual-logo-top">
+                        <img src="'.$g_logo.'" alt="'.htmlspecialchars((string)$g_name, ENT_QUOTES).'">
+                    </div>
                     <div class="zini-manual-header">
                         <div class="zini-manual-header-left">
-                            <img src="'.$g_logo.'" alt="Logo">
-                            <div>
-                                <h3 class="zini-manual-title">'.$g_name.'</h3>
-                                <p class="zini-manual-subtitle">'.$g_type_label.'</p>
-                            </div>
+                            <h3 class="zini-manual-title">'.htmlspecialchars((string)$g_name, ENT_QUOTES).'</h3>
+                            <p class="zini-manual-subtitle">'.$g_type_label.'</p>
                         </div>
                         <div class="zini-manual-amount"><span>'.$amount.'</span>'.$amount_copy_btn.'</div>
                     </div>
@@ -4475,26 +6254,42 @@
                                 $label = str_replace($k, $v, $label);
                             }
                         }
-                        // Skip empty values, placeholders, and unwanted fields
-                        if (empty($val) || $val == '--' || in_array($ins['text'], ['bank_step_slip', 'bank_step_bank_name', 'bank_step_amount'])) {
-                            continue;
-                        }
                         
                         $parts = explode(':', $label, 2);
                         $clean_label = trim($parts[0]);
-                        
-                        $copyHtml = '';
-                        // Only show copy button for specific fields
-                        $allow_copy = in_array($ins['text'], ['bank_step_account_name', 'bank_step_account_number', 'bank_step_branch_name', 'bank_step_routing_number']);
-                        if (!empty($ins['copy']) && $allow_copy) {
-                            $copyHtml = '<div class="zini-copy-btn" onclick="pp_copy(\''.htmlspecialchars($val, ENT_QUOTES).'\', \''.htmlspecialchars($clean_label, ENT_QUOTES).' Copied!\')" title="Copy"><svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="14px" width="14px" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg></div>';
+
+                        if ($is_bank_tab) {
+                            if (empty($val) || $val == '--' || in_array($ins['text'], ['bank_step_slip', 'bank_step_bank_name', 'bank_step_amount']) || stripos($clean_label, 'transfer exact amount') !== false) {
+                                continue;
+                            }
+                        } else {
+                            if ($val == '--') continue;
+                            if (empty($val) && trim(strip_tags($label)) === '') continue;
                         }
                         
-                        echo '
-                        <div class="zini-instruction-item">
-                            <span class="zini-instruction-label">'.$clean_label.'</span>
-                            <span class="zini-instruction-value">'.$val.' '.$copyHtml.'</span>
-                        </div>';
+                        $copyHtml = '';
+                        $isBankCopyField = $is_bank_tab && (
+                            in_array($ins['text'], ['bank_step_account_name', 'bank_step_account_number', 'bank_step_branch_name', 'bank_step_routing_number', 'bank_step_swift_code'])
+                            || preg_match('/account|branch|routing|swift|iban/i', $clean_label)
+                        );
+                        $shouldCopy = !empty($val) && ($isBankCopyField || (!$is_bank_tab && !empty($ins['copy'])));
+                        if ($shouldCopy) {
+                            $copyHtml = '<div class="zini-copy-btn" onclick="pp_copy(\''.htmlspecialchars($val, ENT_QUOTES).'\', \''.htmlspecialchars($clean_label, ENT_QUOTES).' Copied!\', this)" title="Copy">'.$clipboardSvg.'</div>';
+                        }
+                        $isMonoVal = (bool) preg_match('/number|routing|swift|iban/i', $clean_label);
+                        
+                        if (empty($val)) {
+                            echo '
+                            <div class="zini-instruction-item">
+                                <span class="zini-instruction-label" style="width:100%; text-align:left;">'.$label.'</span>
+                            </div>';
+                        } else {
+                            echo '
+                            <div class="zini-instruction-item">
+                                <span class="zini-instruction-label">'.$clean_label.'</span>
+                                <span class="zini-instruction-value'.($isMonoVal ? ' mono' : '').'"><span>'.$val.'</span>'.$copyHtml.'</span>
+                            </div>';
+                        }
                     }
                 }
                 
@@ -4508,17 +6303,77 @@
                             <input type="hidden" name="transaction-id" value="'.$data['transaction']['ref'].'">
                 ';
                 
+                $isAutoBank = false;
                 if (isset($gateway_info['verify_by']) && $gateway_info['verify_by'] == 'trxid') {
+                    $isAutoBank = (($gateway_info['tab'] ?? '') === 'bank' && !empty($gateway_info['sender_key']) && (($data['options']['verification_mode'] ?? 'manual') === 'auto'));
+                    $trxPlaceholder = $is_bank_tab ? ($lang['enter_transaction_id'] . ' (Optional)') : $lang['enter_transaction_id'];
+                    $trxRequiredAttr = $is_bank_tab ? '' : ' required';
+                    if ($isAutoBank) {
+                        try {
+                            pp_register_bank_auto_checkout($data['transaction']['ref'], $response_gateway['response'][0],
+                                $convertedAmount, $totalProcessingFee, $totalDiscount);
+                        } catch (Throwable $error) {
+                            error_log('Could not register bank checkout for SMS verification.');
+                        }
+                        echo '
+                            <style>
+                                @keyframes bankSpin { to { transform: rotate(360deg); } }
+                                @keyframes bankSlideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+                                @keyframes bankPillPop { 0% { transform: scale(0.96); } 55% { transform: scale(1.025); } 100% { transform: scale(1); } }
+                                @keyframes bankBadgePop { 0% { transform: scale(0.45); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+                                @keyframes bankBadgeRipple { 0% { transform: scale(0.85); opacity: 0.8; } 100% { transform: scale(1.45); opacity: 0; } }
+                                @keyframes bankDrawTick { to { stroke-dashoffset: 0; } }
+                                @keyframes bankPillProgress { to { width: 100%; } }
+                                @keyframes bankPillSheen { to { left: 125%; } }
+                                .bank-anim-in { animation: bankSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+                                .bank-proof-link { color: '.$primaryColor.'; font-weight: 600; text-decoration: underline; background: none; border: none; padding: 0; cursor: pointer; font-size: 12.5px; }
+                                #bank-auto-wait { position: relative; overflow: hidden; transition: background 0.3s ease, border-color 0.3s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease; }
+                                #bank-auto-wait.is-received { background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%) !important; border-color: #34d399 !important; box-shadow: 0 6px 20px -4px rgba(16, 185, 129, 0.25), 0 0 0 4px rgba(16, 185, 129, 0.12); animation: bankPillPop 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+                                [data-bs-theme="dark"] #bank-auto-wait.is-received { background: linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(5, 150, 105, 0.24) 100%) !important; border-color: rgba(52, 211, 153, 0.5) !important; }
+                                #bank-auto-wait.is-received::before { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 0%; background: linear-gradient(90deg, #10b981, #059669); animation: bankPillProgress 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+                                #bank-auto-wait.is-received::after { content: ""; position: absolute; top: 0; left: -60%; width: 45%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent); animation: bankPillSheen 0.85s ease 0.15s forwards; pointer-events: none; }
+                                .bank-check-badge { position: relative; width: 24px; height: 24px; border-radius: 999px; background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 2px 8px rgba(5, 150, 105, 0.35); animation: bankBadgePop 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+                                .bank-check-badge::after { content: ""; position: absolute; inset: -4px; border-radius: 999px; border: 2px solid rgba(16, 185, 129, 0.45); animation: bankBadgeRipple 0.75s ease-out 0.12s forwards; }
+                                .bank-check-badge svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+                                .bank-check-badge path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: bankDrawTick 0.36s cubic-bezier(0.25, 0.9, 0.35, 1) 0.14s forwards; }
+                                .bank-redir-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #047857; }
+                                [data-bs-theme="dark"] .bank-redir-label { color: #6ee7b7; }
+                                .bank-redir-spin { width: 12px; height: 12px; border-radius: 999px; border: 2px solid rgba(5, 150, 105, 0.25); border-top-color: #059669; animation: bankSpin 0.7s linear infinite; }
+                            </style>
+                            <div id="bank-auto-section" class="bank-anim-in">
+                                <div id="bank-auto-wait" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:13px 16px; margin-bottom:14px; border-radius:12px; background:'.$primaryColor.'10; border:1px solid '.$primaryColor.'28; font-size:13.5px; color:var(--pp-dark-ink, #1e293b);">
+                                    <span style="display:inline-flex; align-items:center; gap:9px; font-weight:600;">
+                                        <span style="width:14px; height:14px; border:2px solid '.$primaryColor.'35; border-top-color:'.$primaryColor.'; border-radius:50%; display:inline-block; animation:bankSpin 0.8s linear infinite;"></span>
+                                        Waiting for your payment...
+                                    </span>
+                                    <span style="font-weight:700; font-family:\'Inter\', monospace; color:'.$primaryColor.';" id="bank-auto-countdown">10:00</span>
+                                </div>
+                                <div id="bank-auto-note" style="text-align:center; font-size:12.5px; color:var(--pp-dark-muted, #64748b); line-height:1.7; margin-bottom:6px;">
+                                    Please wait. Your payment will be verified automatically.<br>
+                                    Taking too long to verify? <button type="button" class="bank-proof-link" onclick="bankToggleProof(true)">Submit your transaction proof</button>
+                                </div>
+                            </div>
+                            <div id="bank-proof-section" class="bank-anim-in" style="display:none;">
+                        ';
+                    }
                     echo '
                             <div class="zini-form-group">
-                                <input type="text" name="trxid" class="zini-form-control" placeholder="'.$lang['enter_transaction_id'].'" required>
+                                <input type="text" name="trxid" class="zini-form-control" placeholder="'.$trxPlaceholder.'"'.$trxRequiredAttr.'>
                             </div>
                     ';
+                    if ($is_bank_tab) {
+                        echo '
+                            <label class="custom-file-upload" id="bank-slip-label">
+                                <input type="file" name="slip" accept="image/*,.pdf" style="display: none;" onchange="if(this.files[0]){this.parentElement.classList.add(\'has-file\'); this.parentElement.style.borderColor=\'\'; this.nextElementSibling.innerHTML = \'&#10003; \' + this.files[0].name;}">
+                                <span style="display:inline-flex; align-items:center; gap:7px;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload Payment Slip / Screenshot <span style="color:#ef4444;">*</span></span>
+                            </label>
+                        ';
+                    }
                 } elseif (isset($gateway_info['verify_by']) && $gateway_info['verify_by'] == 'slip') {
                     echo '
                             <label class="custom-file-upload">
-                                <input type="file" name="slip" accept="image/*" style="display: none;" onchange="this.nextElementSibling.innerHTML = \'&#10003; File Selected: \' + this.files[0].name;" required>
-                                <span>Payment Slip / Screenshot</span>
+                                <input type="file" name="slip" accept="image/*" style="display: none;" onchange="if(this.files[0]){this.parentElement.classList.add(\'has-file\'); this.nextElementSibling.innerHTML = \'&#10003; \' + this.files[0].name;}" required>
+                                <span style="display:inline-flex; align-items:center; gap:7px;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload Payment Slip / Screenshot</span>
                             </label>
                             
                             <div class="zini-form-group">
@@ -4531,14 +6386,107 @@
                 }
                 
                 echo '
-                            <button type="submit" class="zini-btn-submit">Submit Bank Payment</button>
+                            <button type="submit" class="zini-btn-submit">'.($is_bank_tab ? 'Submit Bank Payment' : 'Submit Payment').'</button>
+                            '.($isAutoBank ? '<button type="button" class="bank-proof-link btr-proof-return" onclick="bankToggleProof(false)">Back to payment status</button></div>' : '').'
                         </form>
                     </div>
                 </div>
                 
                 <script>
+                window.bankToggleProof = function(show) {
+                    const autoSec = document.getElementById("bank-auto-section");
+                    const proofSec = document.getElementById("bank-proof-section");
+                    if (!proofSec) return;
+                    if (show) {
+                        if (autoSec) autoSec.style.display = "none";
+                        proofSec.style.display = "block";
+                        document.getElementById("bank-proof-heading")?.focus();
+                    } else {
+                        proofSec.style.display = "none";
+                        if (autoSec) autoSec.style.display = "block";
+                        autoSec?.querySelector(".btr-proof-action")?.focus();
+                    }
+                };
+                window.bankPreviewReceived = function() {
+                    const autoSec = document.getElementById("bank-auto-section");
+                    const proofSec = document.getElementById("bank-proof-section");
+                    if (autoSec) autoSec.style.display = "block";
+                    if (proofSec) proofSec.style.display = "none";
+                    const pill = document.getElementById("bank-auto-wait");
+                    if (pill) {
+                        pill.classList.remove("is-received");
+                        void pill.offsetWidth;
+                        pill.classList.add("is-received");
+                        pill.innerHTML = \'<span style="display:inline-flex;align-items:center;gap:9px;font-size:14px;font-weight:700;color:#065f46;"><span class="bank-check-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></span>Payment Received!</span><span class="bank-redir-label"><span class="bank-redir-spin" aria-hidden="true"></span>Redirecting</span>\';
+                    }
+                    const note = document.getElementById("bank-auto-note") || autoSec?.querySelector(".btr-status-note");
+                    if (note) note.textContent = "Your payment is confirmed. Taking you to the next page…";
+                };
+                (function() {
+                    const waitBar = document.getElementById("bank-auto-wait");
+                    const cdEl = document.getElementById("bank-auto-countdown");
+                    const formEl = document.getElementById("zini-manual-form");
+                    let bankRedirecting = false;
+                    let polling = false;
+                    if (waitBar && formEl) {
+                        const timerKey = "pp_timer_bank_" + '.json_encode((string)($data['transaction']['ref'] ?? '')).';
+                        let expiresAt = 0;
+                        try { expiresAt = parseInt(localStorage.getItem(timerKey) || "0", 10); } catch (e) {}
+                        if (!expiresAt || isNaN(expiresAt)) {
+                            expiresAt = Date.now() + (10 * 60 * 1000);
+                            try { localStorage.setItem(timerKey, String(expiresAt)); } catch (e) {}
+                        }
+                        const tickBank = () => {
+                            const secs = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+                            const m = String(Math.floor(secs / 60)).padStart(2, "0");
+                            const s = String(secs % 60).padStart(2, "0");
+                            if (cdEl) cdEl.textContent = secs > 0 ? (m + ":" + s) : "00:00";
+                            if (secs <= 0) { clearInterval(cdTimer); clearInterval(pollTimer); }
+                        };
+                        const cdTimer = setInterval(tickBank, 1000);
+                        const pollBank = () => {
+                            if (bankRedirecting || polling || Date.now() >= expiresAt) return;
+                            polling = true;
+                            const fd = new FormData(formEl);
+                            fd.set("poll_only", "1");
+                            fetch("", { method: "POST", body: fd })
+                                .then(r => r.json())
+                                .then(d => {
+                                    if (d && d.status === "true") {
+                                        bankRedirecting = true;
+                                        clearInterval(cdTimer);
+                                        clearInterval(pollTimer);
+                                        try { localStorage.removeItem(timerKey); } catch (e) {}
+                                        window.bankPreviewReceived();
+                                        setTimeout(() => {
+                                            window.location.href = d.redirect || "'.pp_checkout_address().'";
+                                        }, 3500);
+                                    }
+                                })
+                                .catch(() => {})
+                                .finally(() => { polling = false; });
+                        };
+                        const pollTimer = setInterval(pollBank, 5000);
+                        tickBank();
+                        pollBank();
+                    }
+                })();
                 document.getElementById("zini-manual-form").addEventListener("submit", function(e) {
                     e.preventDefault();
+                    '.($is_bank_tab ? '
+                    const bankSlipInput = this.querySelector("input[name=\\"slip\\"]");
+                    const bankSlipLabel = document.getElementById("bank-slip-label");
+                    if (bankSlipInput && (!bankSlipInput.files || !bankSlipInput.files.length)) {
+                        if (bankSlipLabel) {
+                            bankSlipLabel.style.borderColor = "#ef4444";
+                            setTimeout(() => { bankSlipLabel.style.borderColor = ""; }, 2000);
+                        }
+                        if (typeof createToast === "function") {
+                            createToast({ title: "Payment Slip Required", description: "Please upload your Payment Slip / Screenshot before submitting.", type: "warning", timeout: 3000 });
+                        }
+                        return;
+                    }
+                    ' : '').'
                     const btn = this.querySelector(".zini-btn-submit");
                     const originalText = btn.innerHTML;
                     btn.innerHTML = "Processing...";
@@ -4582,8 +6530,14 @@
                 });
                 </script>
                 ';
-            } elseif (isset($gateway) && is_object($gateway) && method_exists($gateway, 'process_payment')) {
-                $gateway->process_payment($data);
+            } elseif (isset($gateway) && is_object($gateway)) {
+                if (isset($_GET['pp_callback'])) {
+                    if (method_exists($gateway, 'callback')) {
+                        $gateway->callback($data);
+                    }
+                } elseif (method_exists($gateway, 'process_payment')) {
+                    $gateway->process_payment($data);
+                }
             }
         }
     }
@@ -4614,14 +6568,7 @@
         return $value;
     }
 
-    /*
-    add_filter('invoice.total', function ($total, $invoice) {
-        return $total + 10;
-    });
-    add_action('invoice.updated', function ($invoice) {
-        error_log('Wallet credited for invoice '.$invoice['id']);
-    });
-    */
+    
 
     class DB
     {
@@ -4630,7 +6577,7 @@
         protected static function pdo(): PDO
         {
             if (!self::$pdo) {
-                self::$pdo = connectDatabase(); // your existing function
+                self::$pdo = connectDatabase(); 
             }
             return self::$pdo;
         }
@@ -4641,9 +6588,7 @@
             return new QueryBuilder($db_prefix . $table, self::pdo());
         }
 
-        /* ========================
-        TRANSACTIONS
-        ======================== */
+        
 
         public static function beginTransaction(): void
         {
@@ -4678,9 +6623,7 @@
             $this->pdo   = $pdo;
         }
 
-        /* ========================
-        WHERE
-        ======================== */
+        
 
         public function where(string $column, $operator, $value = null): self
         {
@@ -4718,9 +6661,7 @@
             return $this;
         }
 
-        /* ========================
-        ORDER / LIMIT
-        ======================== */
+        
 
         public function orderBy(string $column, string $direction = 'ASC'): self
         {
@@ -4740,9 +6681,7 @@
             return $this;
         }
 
-        /* ========================
-        READ
-        ======================== */
+        
 
         public function get(): array
         {
@@ -4781,9 +6720,7 @@
             return $this->count() > 0;
         }
 
-        /* ========================
-        INSERT
-        ======================== */
+        
 
         public function insert(array $data): bool
         {
@@ -4797,9 +6734,7 @@
             return $this->run($sql, false, false, array_values($data));
         }
 
-        /* ========================
-        UPDATE
-        ======================== */
+        
 
         public function update(array $data): bool
         {
@@ -4819,9 +6754,7 @@
             return $result;
         }
 
-        /* ========================
-        DELETE
-        ======================== */
+        
 
         public function delete(): bool
         {
@@ -4834,9 +6767,7 @@
             return $result;
         }
 
-        /* ========================
-        INTERNAL
-        ======================== */
+        
 
         protected function buildSelect(): string
         {
@@ -4903,49 +6834,80 @@ if (!function_exists('pp_renderFormFields')) {
     function pp_renderFormFields($type, $data = []) {
         $html = '';
 
-        // Add essential hidden fields for form submission
+        
         $html .= '<input type="hidden" name="action-v2" value="' . htmlspecialchars($type) . '">';
         $html .= '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($_SESSION['csrf_token'] ?? '') . '">';
         
-        // Set itemid based on type - using correct data keys from index.php
+        
         if ($type === 'payment-link-default') {
-            // Default payment link: brand id is in $data['brand']['id']
+            
             $html .= '<input type="hidden" name="itemid" value="' . htmlspecialchars($data['brand']['id'] ?? '') . '">';
         } elseif ($type === 'payment-link') {
-            // Custom payment link: link id is in $data['paymentLink']['pid']
+            
             $html .= '<input type="hidden" name="itemid" value="' . htmlspecialchars($data['paymentLink']['pid'] ?? '') . '">';
         } elseif ($type === 'invoice') {
             $html .= '<input type="hidden" name="itemid" value="' . htmlspecialchars($data['invoice']['iid'] ?? '') . '">';
         }
 
-        // Amount field - always show
-        $isReadonly = false;
-        $amountValue = '';
+        
+        if ($type !== 'invoice') {
+            $isReadonly = false;
+            $amountValue = '';
 
-        if ($type === 'payment-link' || $type === 'payment-link-default') {
-            if (isset($data['paymentLink']['total']) && floatval($data['paymentLink']['total']) > 0) {
-                $isReadonly = true;
-                $amountValue = $data['paymentLink']['total'];
+            if ($type === 'payment-link' || $type === 'payment-link-default') {
+                if (isset($data['paymentLink']['total']) && floatval($data['paymentLink']['total']) > 0) {
+                    $isReadonly = true;
+                    $amountValue = $data['paymentLink']['total'];
+                }
+            }
+
+            
+
+            $html .= '<div class="mb-3">';
+            $html .= '<label class="form-label" style="text-align: left; display: block; font-weight: 500;">' . ($data['lang']['amount'] ?? 'Amount') . ' <span class="text-danger">*</span></label>';
+            $html .= '<div class="input-group input-group-lg">';
+            $currency = $data['paymentLink']['currency'] ?? ($data['brand']['locale']['currency'] ?? 'BDT');
+            $html .= '<span class="input-group-text" style="border-radius: 8px 0 0 8px;">' . htmlspecialchars($currency) . '</span>';
+            
+            $readonlyAttr = $isReadonly ? 'readonly' : '';
+            $valueAttr = $amountValue !== '' ? 'value="' . htmlspecialchars($amountValue) . '"' : '';
+            
+            $html .= '<input type="text" inputmode="text" pattern="^\$?\d+(\.\d+)?\$?$" title="Enter amount, e.g. 500 or 5$" name="amount" class="form-control form-control-lg" required ' . $readonlyAttr . ' ' . $valueAttr . ' style="border-radius: 0 8px 8px 0; background-color: ' . ($isReadonly ? '#f3f4f6' : '#fff') . ';">';
+            $html .= '</div>';
+            $html .= '</div>';
+        }
+
+        
+        if ($type === 'payment-link-default') {
+            $defBrandId = $data['brand']['id'] ?? '';
+            if ($defBrandId !== '') {
+                $collectName  = get_env('payment-link-default-collect-name', $defBrandId) === '1';
+                $collectEmail = get_env('payment-link-default-collect-email', $defBrandId) === '1';
+                $collectPhone = get_env('payment-link-default-collect-phone', $defBrandId) === '1';
+
+                if ($collectName) {
+                    $html .= '<div class="mb-3">';
+                    $html .= '<label class="form-label" style="text-align: left; display: block; font-weight: 500;">' . ($data['lang']['full_name'] ?? 'Full Name') . ' <span class="text-danger">*</span></label>';
+                    $html .= '<input type="text" name="full-name" class="form-control" placeholder="Enter your full name" autocomplete="name" required>';
+                    $html .= '</div>';
+                }
+                if ($collectEmail) {
+                    $html .= '<div class="mb-3">';
+                    $html .= '<label class="form-label" style="text-align: left; display: block; font-weight: 500;">' . ($data['lang']['email_address'] ?? 'Email Address') . ' <span class="text-danger">*</span></label>';
+                    $html .= '<input type="email" name="email-address" class="form-control" placeholder="you@example.com" autocomplete="email" required>';
+                    $html .= '</div>';
+                }
+                if ($collectPhone) {
+                    $html .= '<div class="mb-3">';
+                    $html .= '<label class="form-label" style="text-align: left; display: block; font-weight: 500;">' . ($data['lang']['phone_number'] ?? 'Phone Number') . ' <span class="text-danger">*</span></label>';
+                    $html .= '<input type="tel" name="mobile-number" class="form-control" placeholder="01XXXXXXXXX" autocomplete="tel" required>';
+                    $html .= '</div>';
+                }
             }
         }
 
-        // Standard customer fields removed as per request. Only custom fields will be rendered.
-
-        $html .= '<div class="mb-3">';
-        $html .= '<label class="form-label" style="text-align: left; display: block; font-weight: 500;">' . ($data['lang']['amount'] ?? 'Amount') . ' <span class="text-danger">*</span></label>';
-        $html .= '<div class="input-group input-group-lg">';
-        $currency = $data['paymentLink']['currency'] ?? ($data['brand']['locale']['currency'] ?? 'BDT');
-        $html .= '<span class="input-group-text" style="border-radius: 8px 0 0 8px;">' . htmlspecialchars($currency) . '</span>';
         
-        $readonlyAttr = $isReadonly ? 'readonly' : '';
-        $valueAttr = $amountValue !== '' ? 'value="' . htmlspecialchars($amountValue) . '"' : '';
         
-        $html .= '<input type="text" inputmode="text" pattern="^\$?\d+(\.\d+)?\$?$" title="Enter amount, e.g. 500 or 5$" name="amount" class="form-control form-control-lg" required ' . $readonlyAttr . ' ' . $valueAttr . ' style="border-radius: 0 8px 8px 0; background-color: ' . ($isReadonly ? '#f3f4f6' : '#fff') . ';">';
-        $html .= '</div>';
-        $html .= '</div>';
-
-        // Custom fields created by admin (only for payment-link type)
-        // The data key is 'fields' (set in index.php line 1664), NOT 'customFields'
         if ($type === 'payment-link' && isset($data['paymentLink']['fields']) && is_array($data['paymentLink']['fields'])) {
             foreach ($data['paymentLink']['fields'] as $field) {
                 $fieldName = $field['name'] ?? '';
@@ -4995,7 +6957,7 @@ if (!function_exists('pp_renderFormFields')) {
             }
         }
 
-        // Invoice custom fields use 'customFields' key
+        
         if ($type === 'invoice' && isset($data['invoice']['customFields']) && is_array($data['invoice']['customFields'])) {
             foreach ($data['invoice']['customFields'] as $field) {
                 $required = (isset($field['required']) && $field['required'] === 'true') ? 'required' : '';
@@ -5029,55 +6991,252 @@ if (!function_exists('pp_renderFormFields')) {
     }
 }
 
+    
+    function ppSendTelegramAlert(string $brandId, string $title, string $message, string $eventType = 'completed', ?array $overrideConfig = null): array {
+        if ($brandId === '' && $overrideConfig === null) {
+            return ['ok' => false, 'error' => 'Missing brand ID'];
+        }
+        try {
+            if ($overrideConfig !== null) {
+                $status = (string)($overrideConfig['status'] ?? 'enabled');
+                $botToken = trim((string)($overrideConfig['bot_token'] ?? ''));
+                $chatId = trim((string)($overrideConfig['chat_id'] ?? ''));
+                $allowCompleted = true;
+                $allowPending = true;
+            } else {
+                $status = (string)get_env('telegram_alert_status', $brandId, 'disabled');
+                if ($status !== 'enabled') {
+                    return ['ok' => false, 'error' => 'Disabled'];
+                }
+                $botToken = trim((string)get_env('telegram_bot_token', $brandId, ''));
+                $chatId = trim((string)get_env('telegram_chat_id', $brandId, ''));
+                $allowCompleted = get_env('telegram_alert_completed', $brandId, '1') !== '0';
+                $allowPending = get_env('telegram_alert_pending', $brandId, '1') !== '0';
+                if ($eventType === 'completed' && !$allowCompleted) {
+                    return ['ok' => false, 'error' => 'Completed alerts disabled'];
+                }
+                if ($eventType === 'pending' && !$allowPending) {
+                    return ['ok' => false, 'error' => 'Pending alerts disabled'];
+                }
+            }
 
+            if ($botToken === '' || $botToken === '--' || $chatId === '' || $chatId === '--') {
+                return ['ok' => false, 'error' => 'Bot Token and Chat ID are required.'];
+            }
+            if (!preg_match('/^\d+:[A-Za-z0-9_-]{20,}$/', $botToken)) {
+                return ['ok' => false, 'error' => 'Invalid Telegram Bot Token format.'];
+            }
+            if (!preg_match('/^(-?\d{5,20}|@[A-Za-z0-9_]{5,64})$/', $chatId)) {
+                return ['ok' => false, 'error' => 'Invalid Telegram Chat ID format.'];
+            }
 
-    // Notification System Helper Function
-    function addNotification($title, $message, $type = "info") {
-        global $db_prefix;
-        $columns = ["title", "message", "type", "created_at"];
-        $values = [$title, $message, $type, getCurrentDatetime("Y-m-d H:i:s")];
-        return insertData($db_prefix."notifications", $columns, $values);
+            global $db_prefix;
+            $brandName = 'Profess0rPay';
+            $tz = 'Asia/Dhaka';
+            if ($brandId !== '') {
+                $bRes = json_decode(getData($db_prefix . 'brands', 'WHERE brand_id = :bid', '* FROM', [':bid' => $brandId]), true);
+                if (!empty($bRes['status']) && !empty($bRes['response'][0])) {
+                    $bRow = $bRes['response'][0];
+                    $bn = trim((string)($bRow['name'] ?? ''));
+                    if ($bn !== '' && $bn !== '--') {
+                        $brandName = $bn;
+                    } elseif (!empty($bRow['identify_name'])) {
+                        $brandName = (string)$bRow['identify_name'];
+                    }
+                    $btz = trim((string)($bRow['timezone'] ?? ''));
+                    if ($btz !== '' && $btz !== '--') $tz = $btz;
+                }
+            }
+
+            $badge = $eventType === 'pending' ? '🟡' : ($eventType === 'test' ? '🔔' : '✅');
+            $timeStr = convertUTCtoUserTZ(getCurrentDatetime('Y-m-d H:i:s'), $tz, 'M d, Y h:i A');
+            $text = $badge . ' <b>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . "</b>\n"
+                . '<b>Brand:</b> ' . htmlspecialchars($brandName, ENT_QUOTES, 'UTF-8') . "\n"
+                . '<b>Details:</b> ' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . "\n"
+                . '<b>Time:</b> ' . htmlspecialchars($timeStr, ENT_QUOTES, 'UTF-8');
+
+            $ch = curl_init('https://api.telegram.org/bot' . $botToken . '/sendMessage');
+            if ($ch === false) {
+                return ['ok' => false, 'error' => 'Could not initialize cURL.'];
+            }
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 2,
+                CURLOPT_TIMEOUT => 3,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                CURLOPT_POSTFIELDS => json_encode([
+                    'chat_id' => $chatId,
+                    'text' => $text,
+                    'parse_mode' => 'HTML',
+                    'disable_web_page_preview' => true,
+                ], JSON_UNESCAPED_UNICODE),
+            ]);
+            $raw = curl_exec($ch);
+            $curlErr = curl_error($ch);
+            curl_close($ch);
+
+            if ($raw === false) {
+                return ['ok' => false, 'error' => $curlErr !== '' ? $curlErr : 'Network error'];
+            }
+            $decoded = json_decode((string)$raw, true);
+            if (is_array($decoded) && !empty($decoded['ok'])) {
+                return ['ok' => true];
+            }
+            return ['ok' => false, 'error' => (string)($decoded['description'] ?? 'Telegram API rejected the request.')];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    function addNotification($title, $message, $type = "info", $context = []) {
+        require_once __DIR__.'/pp-notifications.php';
+        $stored = storeNotification($title, $message, $type, $context);
+        try {
+            $brandId = trim((string)($context['brand_id'] ?? ''));
+            if ($brandId !== '') {
+                $tLower = strtolower((string)$title);
+                if (strpos($tLower, 'payment successful') !== false || strpos($tLower, 'payment received') !== false || strpos($tLower, 'payment approved') !== false) {
+                    ppSendTelegramAlert($brandId, (string)$title, (string)$message, 'completed');
+                } elseif (strpos($tLower, 'pending review') !== false || strpos($tLower, 'payment pending') !== false) {
+                    ppSendTelegramAlert($brandId, (string)$title, (string)$message, 'pending');
+                }
+            }
+        } catch (Throwable $ignore) {}
+        return $stored;
     }
 
 function sendCustomerEmailReceipt($ipnData, $brandData) {
-    $logFile = __DIR__ . '/../../payment_debug.log';
-    $time = date('Y-m-d H:i:s');
-    file_put_contents($logFile, "[$time] [EMAIL] Starting sendCustomerEmailReceipt for " . ($ipnData['transaction_id'] ?? 'Unknown') . "\n", FILE_APPEND);
-
     if (($brandData['email_receipt'] ?? 'enabled') !== 'enabled') {
-        file_put_contents($logFile, "[$time] [EMAIL] Aborted: email_receipt is not enabled for this brand.\n", FILE_APPEND);
         return false;
     }
     
     $to = $ipnData['email_address'] ?? '';
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
-        file_put_contents($logFile, "[$time] [EMAIL] Aborted: Invalid or empty email address provided: '$to'\n", FILE_APPEND);
         return false;
     }
     
-    $brand_name = $brandData['name'] !== '--' ? $brandData['name'] : $brandData['identify_name'];
+    $brand_name = ($brandData['name'] ?? '--') !== '--' && trim((string)($brandData['name'] ?? '')) !== ''
+        ? (string)$brandData['name']
+        : (string)($brandData['identify_name'] ?? 'Profess0rPay');
     $subject = "Payment Receipt - $brand_name";
-    
-    $message = "
-    <html>
-    <head><title>Payment Receipt</title></head>
-    <body style='font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;'>
-        <div style='max-width: 600px; margin: 0 auto; background: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); text-align: center;'>
-            <h2 style='color: #4361ee; margin-top: 0;'>Payment Successful</h2>
-            <p style='color: #555; font-size: 16px;'>Hello {$ipnData['full_name']},</p>
-            <p style='color: #555; font-size: 16px;'>Your payment to <strong>$brand_name</strong> has been successfully processed.</p>
-            <div style='background: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0; text-align: left;'>
-                <p style='margin: 5px 0;'><strong>Transaction ID:</strong> {$ipnData['transaction_id']}</p>
-                <p style='margin: 5px 0;'><strong>Order ID:</strong> {$ipnData['pp_id']}</p>
-                <p style='margin: 5px 0;'><strong>Amount:</strong> {$ipnData['total']} {$ipnData['currency']}</p>
-                <p style='margin: 5px 0;'><strong>Date:</strong> {$ipnData['date']}</p>
-                <p style='margin: 5px 0;'><strong>Method:</strong> {$ipnData['gateway']}</p>
+
+    $e = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    $safeBrand     = $e($brand_name);
+    $safeCustomer  = $e($ipnData['full_name'] ?? 'Customer');
+    $safeTrxId     = $e($ipnData['transaction_id'] ?? '—');
+    $safeOrderId   = $e($ipnData['pp_id'] ?? '—');
+    $safeGateway   = $e($ipnData['gateway'] ?? '—');
+    $safeDate      = $e($ipnData['date'] ?? date('M d, Y h:i A'));
+    $safeCurrency  = $e($ipnData['currency'] ?? 'BDT');
+    $safeTotal     = $e($ipnData['total'] ?? $ipnData['amount'] ?? '0.00');
+    $safeAmount    = $e($ipnData['amount'] ?? $safeTotal);
+    $feeNum        = (float)($ipnData['fee'] ?? 0);
+    $discNum       = (float)($ipnData['discount_amount'] ?? 0);
+    $safeFee       = $e(number_format($feeNum, 2));
+    $safeDiscount  = $e(number_format($discNum, 2));
+
+    $logoUrl = trim((string)($brandData['logo'] ?? ''));
+    $hasLogo = ($logoUrl !== '' && $logoUrl !== '--' && preg_match('#^https?://#i', $logoUrl));
+    $logoHtml = $hasLogo
+        ? '<img src="' . $e($logoUrl) . '" alt="' . $safeBrand . '" style="max-height:34px;max-width:160px;display:block;border:0;">'
+        : '<span style="font-size:18px;font-weight:700;color:#0f172a;letter-spacing:-0.02em;">' . $safeBrand . '</span>';
+
+    $supportEmailRaw = trim((string)($brandData['support_email_address'] ?? ''));
+    $supportLine = ($supportEmailRaw !== '' && $supportEmailRaw !== '--' && filter_var($supportEmailRaw, FILTER_VALIDATE_EMAIL))
+        ? 'Questions about this receipt? Contact us at <a href="mailto:' . $e($supportEmailRaw) . '" style="color:#2563eb;text-decoration:none;font-weight:600;">' . $e($supportEmailRaw) . '</a>.'
+        : 'Please keep this email for your payment records.';
+
+    $feeRow = $feeNum > 0
+        ? '<tr><td style="padding:10px 0;font-size:13.5px;color:#64748b;border-bottom:1px solid #f1f5f9;">Processing Fee</td><td align="right" style="padding:10px 0;font-size:13.5px;color:#0f172a;font-weight:500;border-bottom:1px solid #f1f5f9;">' . $safeFee . ' ' . $safeCurrency . '</td></tr>'
+        : '';
+    $discRow = $discNum > 0
+        ? '<tr><td style="padding:10px 0;font-size:13.5px;color:#64748b;border-bottom:1px solid #f1f5f9;">Discount</td><td align="right" style="padding:10px 0;font-size:13.5px;color:#059669;font-weight:600;border-bottom:1px solid #f1f5f9;">-' . $safeDiscount . ' ' . $safeCurrency . '</td></tr>'
+        : '';
+    $year = date('Y');
+
+    $message = <<<HTML
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Payment Receipt - {$safeBrand}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#0f172a;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f5f7;padding:32px 14px;">
+  <tr>
+    <td align="center">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;">
+        <tr>
+          <td style="height:4px;background-color:#2563eb;font-size:0;line-height:0;">&nbsp;</td>
+        </tr>
+        <tr>
+          <td style="padding:26px 30px 20px;border-bottom:1px solid #f1f5f9;">
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+              <tr>
+                <td valign="middle">{$logoHtml}</td>
+                <td align="right" valign="middle">
+                  <span style="display:inline-block;padding:4px 11px;border-radius:999px;background-color:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:12px;font-weight:700;letter-spacing:0.02em;">&#10003; PAID</span>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:28px 30px 22px;text-align:center;background-color:#fafbff;border-bottom:1px solid #f1f5f9;">
+            <div style="font-size:12.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:6px;">Amount Paid</div>
+            <div style="font-size:32px;font-weight:800;color:#0f172a;letter-spacing:-0.02em;line-height:1.15;">{$safeTotal} <span style="font-size:17px;font-weight:700;color:#475569;">{$safeCurrency}</span></div>
+            <div style="font-size:13.5px;color:#64748b;margin-top:8px;">Receipt from <strong style="color:#0f172a;">{$safeBrand}</strong> &middot; {$safeDate}</div>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:24px 30px 8px;">
+            <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">Hi <strong style="color:#0f172a;">{$safeCustomer}</strong>, thank you for your payment. Here is a summary of your transaction for your records.</p>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+              <tr>
+                <td style="padding:10px 0;font-size:13.5px;color:#64748b;border-bottom:1px solid #f1f5f9;">Payment Method</td>
+                <td align="right" style="padding:10px 0;font-size:13.5px;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;">{$safeGateway}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;font-size:13.5px;color:#64748b;border-bottom:1px solid #f1f5f9;">Transaction ID</td>
+                <td align="right" style="padding:10px 0;font-size:13px;color:#1d4ed8;font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border-bottom:1px solid #f1f5f9;">{$safeTrxId}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;font-size:13.5px;color:#64748b;border-bottom:1px solid #f1f5f9;">Order Reference</td>
+                <td align="right" style="padding:10px 0;font-size:13px;color:#0f172a;font-weight:500;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border-bottom:1px solid #f1f5f9;">{$safeOrderId}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;font-size:13.5px;color:#64748b;border-bottom:1px solid #f1f5f9;">Subtotal</td>
+                <td align="right" style="padding:10px 0;font-size:13.5px;color:#0f172a;font-weight:500;border-bottom:1px solid #f1f5f9;">{$safeAmount} {$safeCurrency}</td>
+              </tr>
+              {$feeRow}
+              {$discRow}
+              <tr>
+                <td style="padding:14px 0 6px;font-size:14.5px;color:#0f172a;font-weight:700;">Total Paid</td>
+                <td align="right" style="padding:14px 0 6px;font-size:15px;color:#0f172a;font-weight:800;">{$safeTotal} {$safeCurrency}</td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:18px 30px 24px;">
+            <div style="padding:12px 14px;border-radius:10px;background-color:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;line-height:1.55;color:#64748b;text-align:center;">
+              {$supportLine}
             </div>
-            <p style='color: #888; font-size: 14px;'>Thank you for your business!</p>
-        </div>
-    </body>
-    </html>
-    ";
+          </td>
+        </tr>
+      </table>
+      <div style="max-width:560px;margin:14px auto 0;text-align:center;font-size:12px;color:#94a3b8;">
+        &copy; {$year} {$safeBrand}. Automated payment receipt.
+      </div>
+    </td>
+  </tr>
+</table>
+</body>
+</html>
+HTML;
     
     global $db_prefix;
     $domain = $brandData['support_website'] ?? '';
@@ -5106,9 +7265,9 @@ function sendCustomerEmailReceipt($ipnData, $brandData) {
             $mail->Port       = get_env('smtp_port', $brandData['brand_id']);
             $mail->SMTPOptions = array(
                 'ssl' => array(
-                    'verify_peer' => false,
-                    'verify_peer_name' => false,
-                    'allow_self_signed' => true
+                    'verify_peer' => true,
+                    'verify_peer_name' => true,
+                    'allow_self_signed' => false
                 )
             );
             
@@ -5119,10 +7278,9 @@ function sendCustomerEmailReceipt($ipnData, $brandData) {
             $mail->Body    = $message;
             
             $result = $mail->send();
-            file_put_contents($logFile, "[$time] [EMAIL] SMTP Success! Email sent to $to\n", FILE_APPEND);
             return $result;
         } catch (\Exception $e) {
-            file_put_contents($logFile, "[$time] [EMAIL] SMTP FAILED. To: $to. Error: {$mail->ErrorInfo}\n", FILE_APPEND);
+            error_log('Customer email receipt SMTP failed: ' . $mail->ErrorInfo);
             return false;
         }
     } else {
@@ -5131,13 +7289,10 @@ function sendCustomerEmailReceipt($ipnData, $brandData) {
         $headers .= "From: $brand_name <$fromEmail>" . "\r\n";
         
         $result = @mail($to, $subject, $message, $headers, "-f $fromEmail");
-        if(!$result) {
-            file_put_contents($logFile, "[$time] [EMAIL] PHP mail() FAILED. To: $to, From: $fromEmail. Error: " . print_r(error_get_last(), true) . "\n", FILE_APPEND);
-        } else {
-            file_put_contents($logFile, "[$time] [EMAIL] PHP mail() Success! Sent to $to\n", FILE_APPEND);
+        if (!$result) {
+            error_log('Customer email receipt mail() failed.');
         }
         return $result;
     }
 }
-
 

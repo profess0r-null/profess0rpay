@@ -31,25 +31,27 @@
                     'name'  => 'recipient_country',
                     'label' => 'Enter recipient country',
                     'type'  => 'text',
+                    'required' => true,
                 ],
                 [
                     'name'  => 'payment_method',
                     'label' => 'Payment Method',
                     'type'  => 'select',
                     'options' => [
-                        'Bkash'  => 'Bkash',
+                        'Bkash'  => 'bKash',
                         'Nagad' => 'Nagad',
                         'Rocket' => 'Rocket',
                         'Upay' => 'Upay',
                     ],
                     'value' => 'Bkash',
-                    'required' => false,
+                    'required' => true,
                     'multiple' => false,
                 ],
                 [
-                    'name'  => 'mfs_number',
-                    'label' => 'MFS Number',
-                    'type'  => 'text',
+                    'name'     => 'mfs_number',
+                    'label'    => 'MFS Number',
+                    'type'     => 'text',
+                    'required' => true,
                 ]
             ];
         }
@@ -74,6 +76,7 @@
                     'hi' => 'अपने TapTap Send मोबाइल ऐप पर जाएं',
                     'ur' => 'اپنی TapTap Send موبائل ایپ پر جائیں',
                     'ar' => 'انتقل إلى تطبيق TapTap Send على هاتفك',
+                    'required' => true,
                 ],
 
                 '2' => [
@@ -84,7 +87,6 @@
                     'ar' => 'اختر بلد المستلم "{recipient_country}"',
                 ],
 
-                // Step: Enter amount
                 '3' => [
                     'en' => 'Enter amount: {amount} {currency}',
                     'bn' => 'পরিমাণ লিখুন: {amount} {currency}',
@@ -93,7 +95,6 @@
                     'ar' => 'أدخل المبلغ: {amount} {currency}',
                 ],
 
-                // Step: Choose payout method
                 '4' => [
                     'en' => 'Choose the recipient payout method: {payment_method}',
                     'bn' => 'প্রাপকের পেমেন্ট পদ্ধতি নির্বাচন করুন: {payment_method}',
@@ -102,7 +103,6 @@
                     'ar' => 'اختر طريقة استلام المستلم: {payment_method}',
                 ],
 
-                // Step: Enter payout number
                 '5' => [
                     'en' => 'Enter the recipient payout number: {mfs_number}',
                     'bn' => 'প্রাপকের পেআউট নম্বর লিখুন: {mfs_number}',
@@ -111,7 +111,6 @@
                     'ar' => 'أدخل رقم استلام المستلم: {mfs_number}',
                 ],
 
-                // Step: Confirm transfer
                 '6' => [
                     'en' => 'Check all details carefully and confirm the transfer',
                     'bn' => 'সব তথ্য ভালোভাবে যাচাই করে ট্রান্সফার নিশ্চিত করুন',
@@ -120,7 +119,6 @@
                     'ar' => 'تحقق من جميع التفاصيل بعناية ثم أكد التحويل',
                 ],
 
-                // Step: Submit transaction ID
                 '7' => [
                     'en' => 'Enter the transaction ID in the box below and click "Submit"',
                     'bn' => 'নিচের বক্সে ট্রানজ্যাকশন আইডি লিখুন এবং "Submit" চাপুন',

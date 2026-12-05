@@ -1,181 +1,225 @@
-<p align="center">
-  <img src="assets/images/logo-light.png" alt="Profess0rPay Logo" width="400">
-</p>
-<p align="center">
-  <strong>The Ultimate Open-Source Self-Hosted Payment Automation Platform</strong><br>
-  Unify payment gateways, wallets, and SMS-based verification into one seamless, white-labeled system you fully control.
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/images/logo-light.png" />
+  <img src="assets/images/logo-light.png" alt="Profess0rPay" width="320" />
+</picture>
+
+<br />
+<br />
+
+<p>
+  <strong>Self-Hosted Payment Automation &amp; Multi-Brand MFS Gateway</strong><br />
+  Accept bKash, Nagad, Rocket, Upay, PathaoPay, Bangla QR, Bangladeshi Banks &amp; Crypto directly into your own accounts &mdash; with <strong>0% platform fees</strong>.
 </p>
 
-<p align="center">
-  <a href="#-installation--deployment">
-    <img src="https://img.shields.io/badge/_Get_Started-000000?style=for-the-badge&logo=rocket&logoColor=white" alt="Get Started">
+<p>
+  <a href="https://github.com/profess0r-null/profess0rpay/releases/latest">
+    <img src="https://img.shields.io/github/v/release/profess0r-null/profess0rpay?style=for-the-badge&color=0151F9&label=Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/profess0r-null/profess0rpay/releases">
+    <img src="https://img.shields.io/github/downloads/profess0r-null/profess0rpay/total?style=for-the-badge&color=16A34A&label=Downloads" alt="Downloads" />
+  </a>
+  <img src="https://img.shields.io/badge/PHP-8.3%20%E2%80%93%208.4-777BB4?style=for-the-badge&logo=php&logoColor=white" alt="PHP 8.3 - 8.4" />
+  <a href="https://github.com/profess0r-null/profess0rpay-app">
+    <img src="https://img.shields.io/badge/Android_App-v2.0.1-3DDC84?style=for-the-badge&logo=android&logoColor=0F172A" alt="Android Companion App" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=for-the-badge&logo=gnu&logoColor=white" alt="AGPL-3.0 License">
+    <img src="https://img.shields.io/badge/License-AGPL--3.0-7C3AED?style=for-the-badge" alt="AGPL-3.0 License" />
   </a>
+  <a href="https://t.me/profess0rpay_bot">
+    <img src="https://img.shields.io/badge/Support-%40profess0rpay__bot-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram Support" />
+  </a>
+</p>
+
+<p>
+  <a href="#-why-profess0rpay">Why Profess0rPay</a> &bull;
+  <a href="#-supported-gateways">Gateways</a> &bull;
+  <a href="#-core-features-v200">Features</a> &bull;
+  <a href="#-official-plugins--sdks">Plugins &amp; SDKs</a> &bull;
+  <a href="#-installation--deployment">Install Guide</a> &bull;
+  <a href="https://github.com/profess0r-null/profess0rpay-app">Android App</a> &bull;
+  <a href="docs/API_DOCUMENTATION.md">API Docs</a>
+</p>
+
+</div>
+
+---
+
+## ✨ Why Profess0rPay?
+
+Traditional payment gateways take a percentage of every sale, delay settlements, and lock you into their rules. **Profess0rPay** gives merchants, agencies, and developers a fast, white-labeled, self-hosted payment engine where every Taka settles **directly into your own accounts**.
+
+> [!IMPORTANT]
+> **Zero Middleman Fees & Full Ownership:** Your database, your server, your brand, and your own MFS/Bank/Crypto wallets. Pair the open-source [Android Companion App](https://github.com/profess0r-null/profess0rpay-app) to verify payments automatically in real time.
+
+- **⚡ Instant Auto-Verification:** Matches incoming MFS, Bank, and Bangla QR settlement SMS in real time with per-gateway tolerance & duplicate-TrxID protection.
+- **🏢 True Multi-Brand Architecture:** Manage multiple stores/brands from one install with isolated logos, favicons, currencies, SMTP, Telegram alerts, API keys, and staff roles.
+- **🔒 Hardened for Production:** Signed update packages, strict per-brand data isolation, DB-backed login rate limiting, 2FA, CSRF tokens, and HMAC-SHA256 webhooks (`X-PP-Signature`).
+- **🔌 Plug-and-Play Ecosystem:** Ready-to-install packages for **WooCommerce**, **WHMCS**, **SMM Panels**, plus zero-dependency **PHP & Node.js SDKs**.
+
+---
+
+## 💳 Supported Gateways
+
+#### Mobile Financial Services (MFS)
+<p>
+  <img src="https://img.shields.io/badge/bKash-E2136E?style=flat-square&logoColor=white" alt="bKash" />
+  <img src="https://img.shields.io/badge/Nagad-F26522?style=flat-square&logoColor=white" alt="Nagad" />
+  <img src="https://img.shields.io/badge/Rocket-8C3494?style=flat-square&logoColor=white" alt="Rocket" />
+  <img src="https://img.shields.io/badge/Upay-00A651?style=flat-square&logoColor=white" alt="Upay" />
+  <img src="https://img.shields.io/badge/Pathao_Pay-E83330?style=flat-square&logoColor=white" alt="Pathao Pay" />
+  <img src="https://img.shields.io/badge/CellFin-006837?style=flat-square&logoColor=white" alt="CellFin" />
+  <img src="https://img.shields.io/badge/Tap-0070BA?style=flat-square&logoColor=white" alt="Tap" />
+  <img src="https://img.shields.io/badge/OK_Wallet-008C45?style=flat-square&logoColor=white" alt="OK Wallet" />
+  <img src="https://img.shields.io/badge/mCash-0B6E4F?style=flat-square&logoColor=white" alt="mCash" />
+  <img src="https://img.shields.io/badge/TallyPay-0052CC?style=flat-square&logoColor=white" alt="TallyPay" />
+  <img src="https://img.shields.io/badge/iPay-0EA5E9?style=flat-square&logoColor=white" alt="iPay" />
+</p>
+
+#### Bangla QR & Commercial Banks
+<p>
+  <img src="https://img.shields.io/badge/Bangla_QR_(Dynamic_EMV)-006A4E?style=flat-square&logoColor=white" alt="Bangla QR" />
+  <img src="https://img.shields.io/badge/City_Bank-D9232E?style=flat-square&logoColor=white" alt="City Bank" />
+  <img src="https://img.shields.io/badge/BRAC_Bank-0054A6?style=flat-square&logoColor=white" alt="BRAC Bank" />
+  <img src="https://img.shields.io/badge/DBBL-006838?style=flat-square&logoColor=white" alt="DBBL" />
+  <img src="https://img.shields.io/badge/Islami_Bank_(IBBL)-007A3D?style=flat-square&logoColor=white" alt="Islami Bank" />
+  <img src="https://img.shields.io/badge/Eastern_Bank_(EBL)-1E3A8A?style=flat-square&logoColor=white" alt="Eastern Bank" />
+  <img src="https://img.shields.io/badge/Dhaka_Bank-0F4C81?style=flat-square&logoColor=white" alt="Dhaka Bank" />
+  <img src="https://img.shields.io/badge/Bank_Asia-1D4ED8?style=flat-square&logoColor=white" alt="Bank Asia" />
+  <img src="https://img.shields.io/badge/AB_Bank-B91C1C?style=flat-square&logoColor=white" alt="AB Bank" />
+  <img src="https://img.shields.io/badge/UCB_Bank-334155?style=flat-square&logoColor=white" alt="UCB Bank" />
+</p>
+
+#### International & Crypto
+<p>
+  <img src="https://img.shields.io/badge/Binance_Pay-F3BA2F?style=flat-square&logo=binance&logoColor=181A20" alt="Binance Pay" />
+  <img src="https://img.shields.io/badge/Bybit-181A20?style=flat-square&logoColor=F7A600" alt="Bybit" />
+  <img src="https://img.shields.io/badge/Stripe-635BFF?style=flat-square&logo=stripe&logoColor=white" alt="Stripe" />
+  <img src="https://img.shields.io/badge/PayPal-003087?style=flat-square&logo=paypal&logoColor=white" alt="PayPal" />
+  <img src="https://img.shields.io/badge/Custom_Manual_Gateways-475569?style=flat-square&logoColor=white" alt="Custom Manual Gateways" />
 </p>
 
 ---
 
-## 🌍 The Profess0rPay Vision
+## 🚀 Core Features (v2.0.0)
 
-Traditional payment gateways lock you into their ecosystem, charge high transaction fees, and hold your funds. 
-
-**Profess0rPay is a self-hosted orchestration engine designed for absolute freedom.**
-It allows individuals and small businesses to launch their own customized payment gateway within 2 minutes. By leveraging SMS verification, API connections, and modular gateways, you can process payments directly to your personal accounts without any middlemen.
-
-### Why Choose Profess0rPay?
-* **Zero Platform Fees:** Payments flow directly to your personal Mobile Financial Service (MFS) accounts. No intermediary taking a percentage.
-* **White-Label Branding:** Full control to change your brand name, logo, favicon, and primary colors directly from the Admin Panel.
-* **Instant Deployment:** Forget complex setups. Upload the files, hit `/install`, and the graphical wizard handles database connections and admin setup instantly.
-* **Open & Extensible:** Built on core PHP. It’s highly modular and supports continuous expansion based on community feedback.
+| Area | Highlights |
+| :--- | :--- |
+| **🧠 Smart Gateway Rules** | Per-gateway Underpaid/Overpaid Tolerance, Auto-Pending Above Amount, Unmatched Pending toggle (2 retries &rarr; pending on 3rd), Scheduled Pause Hours, Min/Max limits, Discounts & Charges. |
+| **📱 Android Companion App (`v2.0.1`)** | Open-source [profess0rpay-app](https://github.com/profess0r-null/profess0rpay-app) (`com.profess0rpay.app`) with 21 whitelisted senders, offline retry outbox, 10-second QR pairing, and strict privacy filtering. |
+| **🔔 Instant Notifications** | Per-brand **Telegram Payment Alerts** (Completed & Pending Review with 1-click Test Alert), branded Stripe-style HTML email receipts via SMTP, and in-panel notifications. |
+| **🔗 Payment Links, Invoices & Reports** | Shareable Payment Links + Default Link (Enable/Disable + 1-click Regenerate + PNG/SVG QR), Invoices, and Reports with **CSV & A4 PDF Export**. |
+| **🎨 Modern Responsive UI** | Full Light & Dark Mode, mobile-first layouts, unified right-side Filter Drawers, `Ctrl+K` Quick Search, 5-language checkout with RTL (Arabic & Urdu), and Studio Logo/Favicon Cropper. |
+| **🛡️ Enterprise Security** | Signed update packages + owner-only imports, strict per-brand staff & SMS isolation, DB-backed login rate limiting, 2FA, CSRF protection, and HMAC-SHA256 webhooks with 1-click secret rotation. |
 
 ---
 
-## ✨ Core Features & Capabilities
+## 🔌 Official Plugins & SDKs
 
-### 📱 Official Android Companion App
-Manage your transactions, notifications, and gateways directly from your smartphone! Our companion app seamlessly syncs background SMS notifications to auto-verify your MFS transactions in real-time.
-**Download the official App:** [From Google Play Store](https://play.google.com/store/apps/details?id=com.qubeplug.billpax_tools)
+All 4 integration packages are bundled inside your Admin Panel under **Plugins (`/admin/plugins`)** for 1-click download:
 
-### 💳 Supported Payment Methods
-- **Local MFS Gateways:** Connect bKash, Nagad, Rocket, and other Mobile Financial Services via SMS verification or direct API tokenization.
-- **Manual Gateways:** Upload custom QR codes for users to scan and pay manually.
-
-### 🛠️ Platform Capabilities
-- **2-Minute Installer**: Easy graphical setup wizard right out of the box.
-- **Payment Link Generation**: Easily create and share beautiful payment links with customers without writing any code.
-- **Developer-Ready REST API**: Connect your external eCommerce websites, apps, and billing systems effortlessly using our Secure API Keys and Scopes.
-- **Webhook Integration (IPN)**: Real-time server-to-server callbacks ensure your website instantly knows when a customer completes a payment.
-- **One-Click System Updates**: Seamlessly upgrade your Profess0rPay core with the built-in Force Re-install and Updater module.
+| Integration | Compatibility & Features |
+| :--- | :--- |
+| **WooCommerce** | Classic Checkout, Checkout Blocks, HPOS-compatible, auto-redirect & verified webhooks. |
+| **WHMCS** | Official payment gateway module with instant invoice marking & callback verification. |
+| **SMM Panel** | Atomic balance crediting with duplicate-transaction lock. |
+| **PHP & Node.js SDKs** | Zero-dependency lightweight clients for custom apps, SaaS, and bots. |
 
 ---
 
 ## 🏗️ System Architecture
 
-Profess0rPay operates efficiently using core PHP and a robust MySQL database.
-
 ```mermaid
-graph TD
-    Client[Customer Checkout] -->|Selects Method| Gateway[Profess0rPay Gateway UI]
-    Gateway --> bKash[bKash / Nagad / Rocket]
-    
-    SMS_App[Android Companion App] --> |Syncs SMS via API| ServerPool(Pending Transactions)
-    ServerPool -.-> |Matches Amount & TxID| Gateway
-    
-    Gateway --> |Status: Paid| Webhook[Webhook Dispatcher]
-    Webhook --> |Real-Time POST| MerchantSite[Merchant eCommerce Site]
+flowchart TD
+    A["Customer Checkout"] -->|Pays via MFS / Bangla QR / Bank| B["Profess0rPay Checkout"]
+    B --> C["bKash / Nagad / Rocket / PathaoPay / Banks"]
+    D["Android Companion App v2.0.1"] -->|HTTPS SMS Sync| E["SMS Verification Pool"]
+    E -.->|Tolerance & Rule Match| B
+    B -->|Completed| F["HMAC-SHA256 Webhook Dispatcher"]
+    B -->|Instant Alert| G["Merchant Telegram Bot & SMTP Receipt"]
+    F -->|Signed POST| H["WooCommerce / WHMCS / Custom App"]
+
+    style A fill:#0151F9,color:#ffffff,stroke:#0151F9
+    style B fill:#0F172A,color:#ffffff,stroke:#0F172A
+    style D fill:#16A34A,color:#ffffff,stroke:#16A34A
+    style F fill:#7C3AED,color:#ffffff,stroke:#7C3AED
+    style G fill:#0EA5E9,color:#ffffff,stroke:#0EA5E9
 ```
 
 ---
 
-## 📁 Directory Structure Breakdown
+## 📲 Installation & Deployment
 
-Understanding the core folders will help you confidently modify or extend the engine:
+### Fresh Install (cPanel / VPS — Under 2 Minutes)
+1. Download **`Profess0rPay-v2.0.zip`** from **[GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest)**.
+2. Upload and extract it into your web root (e.g. `public_html`).
+3. Create an empty MySQL/MariaDB database and user with **All Privileges**.
+4. Visit `https://yourdomain.com/` to launch the **4-Step Installer** &mdash; enter your DB credentials and create your owner admin account.
+5. The installer automatically secures and cleans up `install/database.sql` on first login.
 
-```text
-Profess0rPay/
-├── assets/                     # CSS, JS, and Image assets for the UI
-├── docs/                       # Official Documentation (e.g., API_DOCUMENTATION.md)
-├── install/                    # The 2-Minute Web Setup Wizard
-├── plugins/                    # Integrations & 3rd-Party Plugins (e.g., WooCommerce)
-├── pp-content/                 # Core System Content & Logic
-│   ├── pp-admin/               # Administrative Dashboard UI & Logic
-│   ├── pp-include/             # Core System Functions, Adapters, and Routing Logic
-│   └── pp-modules/             # Extensible Plugin System
-│       ├── pp-addons/          # System Addons
-│       ├── pp-gateways/        # Payment Gateway Drivers (bKash, Nagad, PayPal, etc.)
-│       └── pp-themes/          # Checkout UI Themes
-├── pp-media/                   # Uploaded media, SDKs, and dynamic storage
-└── index.php                   # The primary application router
-```
+<details>
+<summary><strong>⚙️ Server Requirements (Click to expand)</strong></summary>
 
----
+<br />
 
-## 🚀 Installation & Deployment
+- **PHP:** `8.3` &ndash; `8.4` (`>= 8.3.0` and `< 8.5.0`)
+- **Database:** MySQL `5.7+` or MariaDB `10.3+`
+- **PHP Extensions:** `PDO`, `pdo_mysql`, `cURL`, `mbstring`, `OpenSSL`, `JSON`, `bcmath`, `zip`, `gd`
 
-Installing Profess0rPay is incredibly simple.
+</details>
 
-### Server Requirements
-* **PHP:** Version 8.1 or higher
-* **Database:** MySQL 5.7+ or MariaDB 10.3+
-* **PHP Extensions:** `PDO`, `pdo_mysql`, `cURL`, `mbstring`, `OpenSSL`, `JSON`
+<details>
+<summary><strong>⬆️ Upgrading from v1.x to v2.0.0 (Click to expand)</strong></summary>
 
-### Setup Guide (cPanel / VPS)
-1. **Download:** Grab the latest release from the repository.
-2. **Upload:** Upload and extract the files to your server's public directory (e.g., `public_html` on cPanel).
-3. **Database Setup:** Create a new, empty MySQL database and a corresponding user with full privileges.
-4. **Run the Installer:** Visit your domain in a web browser (e.g., `https://yourdomain.com/`). The automatic 2-Minute Installer will greet you.
-5. **Configuration:** 
-   - Enter your newly created Database Name, Username, and Password.
-   - Set up your primary Admin Account credentials.
-6. **Finish:** Once completed, the system will automatically configure your environment and log you in!
+<br />
+
+1. Download the same **`Profess0rPay-v2.0.zip`** from [GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest) &mdash; it is safe for upgrades because `pp-config.php` is never included in the package, and the installer automatically locks itself (404) when `pp-config.php` already exists.
+2. Extract it over your installation directory &mdash; schema migrations run automatically on load.
+
+</details>
+
+> [!TIP]
+> **Recommended Cron Job:** Set up a 1-minute cron job using the ready-made command inside **System Settings &rarr; Cron Job** to power webhook retries, transaction expiry, and background cleanup.
 
 ---
 
-## 📧 Email & SMTP Configuration (Admin Guide)
+## 📱 Official Android Companion App
 
-To ensure your system can send transaction receipts and notifications successfully without landing in spam, configure the SMTP settings from your Admin Panel under **Brand Settings -> SMTP Settings**.
+The Android Companion App is open-source in its own dedicated repository:
 
-### Option 1: Gmail SMTP Setup (Easiest)
-You must generate a 16-character **App Password** from your Google Account (do not use your regular password).
-1. Go to your Google Account -> **Security**.
-2. Enable **2-Step Verification**.
-3. Search for **App Passwords** and generate a new password for 'Profess0rPay'.
-
-**Admin Panel Settings:**
-- **SMTP Host:** `smtp.gmail.com`
-- **SMTP Port:** `465` (or `587`)
-- **Encryption:** `ssl` (or `tls`)
-- **SMTP Username:** Your regular Gmail address (e.g., `example@gmail.com`)
-- **SMTP Password:** The 16-character App Password.
-
-### Option 2: cPanel / Webmail SMTP Setup (Professional)
-To use a custom domain email (e.g., `support@yourdomain.com`), you must configure proper DNS records to avoid spam filters.
-
-**Prerequisites (Important):**
-1. Ensure your domain's **SPF**, **DKIM**, and **DMARC** TXT records are added to your DNS manager (e.g., Cloudflare/Namecheap). You can find these in cPanel under **Email Deliverability**.
-2. In cPanel, navigate to **Email Routing**, select your domain, and set it to **Local Mail Exchanger**.
-
-**Admin Panel Settings:**
-- **SMTP Host:** `localhost` (if hosted on the same server) or `mail.yourdomain.com`
-- **SMTP Port:** `465`
-- **Encryption:** `ssl`
-- **SMTP Username:** Your custom email address (e.g., `support@yourdomain.com`)
-- **SMTP Password:** The password for this email account.
-*(Note: Ensure the "Support Email" in your Brand Settings matches this SMTP Username perfectly to prevent spoofing flags).*
+- **Repository:** **[profess0r-null/profess0rpay-app](https://github.com/profess0r-null/profess0rpay-app)**
+- **Download APK (`v2.0.1`):** [GitHub Releases](https://github.com/profess0r-null/profess0rpay-app/releases/latest) or directly from your Admin Panel under **Devices &rarr; Download App**
+- **Pair in 10 Seconds:** Open **Devices &rarr; Connect Device** and scan the QR code from the app.
 
 ---
 
-## 📚 API Documentation
+## 📚 Documentation, Roadmap & Support
 
-Want to integrate Profess0rPay into your website? Read our comprehensive developer guide!
-👉 [Read the API Documentation](docs/API_DOCUMENTATION.md)
+| Resource | Link |
+| :--- | :--- |
+| **API & Webhook Reference** | [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) |
+| **Full Changelog** | [CHANGELOG.md](CHANGELOG.md) |
+| **Security Policy** | [.github/SECURITY.md](.github/SECURITY.md) |
+| **Contributing Guide** | [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) |
+| **Direct 1-on-1 Support** | [@profess0rpay_bot on Telegram](https://t.me/profess0rpay_bot) |
+
+### Release History & Roadmap
+- **v2.0.0 (Current):** Complete Cobalt-Blue UI & Dark Mode overhaul, 4 Official Plugins/SDKs, Android App v2.0.1, Dynamic Bangla QR, Telegram Payment Alerts, HMAC-SHA256 Webhooks, Smart Gateway Rules, Reports PDF/CSV, and full security hardening.
+- **v2.1.0 (Planned):** Webhook Delivery Logs & 1-Click Retry UI, Sandbox/Test Payment Mode, 2-Way Telegram Approve/Reject buttons, and MFS Account Rotation / Daily Limit Guard.
+- **v1.3.4:** bKash Tokenized Checkout API, System Logs viewer, and PNG Receipts.
+- **v1.0.0:** Initial self-hosted release with 2-minute installer, white-label branding, and REST API.
 
 ---
 
-## 🙏 Credits & Acknowledgements
+## 📄 Credits & License
 
-This project was built to expand upon open-source payment automation capabilities. 
-**Special thanks and credit** goes to the original developers of [PipraPay](https://github.com/PipraPay/PipraPay). Profess0rPay is a community-driven fork and continuation of the PipraPay ecosystem, aimed at adding stability, robust security patches, dynamic timezone handling, and extended administrative controls.
+Built as a community-driven evolution of [PipraPay](https://github.com/PipraPay/PipraPay) with major security, multi-brand, UI/UX, Bangla QR, and plugin upgrades.
 
----
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) for full details.
 
-## 📅 Release Strategy
-
-- **v1.3.2** — Patch (Current): SMTP Integration, Core Bug Fixes, Invalid Token Fixes, DNS & Delivery Improvements.
-- **v1.3.0** — Feature & UX Update: Major Stability, UI/UX Improvements, Smart Redirects, Rebranded 3rd Party Plugins, Dynamic API URLs.
-- **v1.2.3** — Patch: SMS Device Fixes, Dynamic Timezones, Webhook Buttons, and Update Confirmations.
-- **v1.0.0** — Stable: Installer, White-label Branding, Admin Panel, Payment Links, REST API.
-- **v1.3** — Planned: WooCommerce Plugin / PHP SDK.
-- **v1.4** — Planned: Docker Support & GitHub Actions (CI).
-- **v2.0** — Planned: Merchant System, New Gateways, Better UI.
-
-## 🤝 Contributing
-We welcome contributions! Please see our [CONTRIBUTING.md](CONTRIBUTING.md) for details on how to submit pull requests, report issues, and suggest features.
-
-## 🔒 Security
-If you discover a security vulnerability, please review our [SECURITY.md](SECURITY.md) guidelines for responsible disclosure.
-
-## 📄 License
-This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](LICENSE) file for more details.
+<div align="center">
+  <br />
+  <sub>If Profess0rPay saves you fees and time, consider giving the repo a ⭐ &mdash; built by <a href="https://github.com/profess0r-null"><strong>profess0r-null</strong></a></sub>
+</div>

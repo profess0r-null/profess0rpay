@@ -4,386 +4,417 @@ if (!defined('Profess0rPay_INIT')) {
     exit('Direct access not allowed');
 }
 
-    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', $global_user_response['response'][0]['role'])) {
-        http_response_code(403);
-        exit('Access denied. You need permission to perform this action. Please contact the admin.');
-    }
+$txPerm = json_decode($global_response_permission['response'][0]['permission'], true);
+$txRole = $global_user_response['response'][0]['role'];
 
-    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'edit', $global_user_response['response'][0]['role'])) {
-        http_response_code(403);
-        exit('Access denied. You need permission to perform this action. Please contact the admin.');
-    }
+if (!canAccessPage($txPerm, 'transaction', $txRole) || !hasPermission($txPerm, 'transaction', 'edit', $txRole)) {
+    http_response_code(403);
+    exit('Access denied. You need permission to perform this action. Please contact the admin.');
+}
 
-    $params = json_decode($_POST['params'] ?? '{}', true);
+$params = json_decode($_POST['params'] ?? '{}', true);
+$ref = getParam($params, 't_id');
+if ($ref === null) {
+    http_response_code(403);
+    exit('Invalid transaction id');
+}
 
-    $ref = getParam($params, 't_id');
+$ref = escape_string($ref);
+$brandId = $global_response_brand['response'][0]['brand_id'];
+$txRes = json_decode(getData($db_prefix . 'transaction', 'WHERE ref = "' . $ref . '" AND brand_id = "' . $brandId . '" AND status NOT IN ("initiated")'), true);
+if (empty($txRes['status']) || empty($txRes['response'][0])) {
+    http_response_code(403);
+    exit('Direct access not allowed');
+}
 
-    if ($ref === null) {
-        http_response_code(403);
-        exit('Invalid transaction id');
-    }else{
-        $ref = escape_string($ref);
+$tx = $txRes['response'][0];
+$gwRes = json_decode(getData($db_prefix . 'gateways', ' WHERE brand_id ="' . $brandId . '" AND gateway_id = "' . $tx['gateway_id'] . '"'), true);
+$gateway_name = $gwRes['response'][0]['name'] ?? 'Unknown';
+$customer_info = json_decode($tx['customer_info'] ?? '', true) ?: [];
+$metadata = json_decode($tx['metadata'] ?? '', true) ?: [];
+$source_info = json_decode($tx['source_info'] ?? '', true) ?: [];
 
-        $response_transaction = json_decode(getData($db_prefix.'transaction','WHERE ref = "'.$ref.'" AND brand_id = "'.$global_response_brand['response'][0]['brand_id'].'" AND status NOT IN ("initiated")'),true);
-        if($response_transaction['status'] == true){
-            $response_gateway = json_decode(getData($db_prefix.'gateways',' WHERE brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" AND gateway_id = "'.$response_transaction['response'][0]['gateway_id'].'"'),true);
+$tz = ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'];
+$formattedDate = convertUTCtoUserTZ($tx['created_date'], $tz, 'M d, Y h:i A');
+$status = strtolower($tx['status'] ?? '');
+$statusClass = 'other';
+if ($status === 'completed') $statusClass = 'completed';
+elseif ($status === 'pending' || $status === 'refunded') $statusClass = 'pending';
+elseif ($status === 'canceled') $statusClass = 'canceled';
 
-            $gateway_name = $response_gateway['response'][0]['name'] ?? 'Unknow';
+$allowEdit    = hasPermission($txPerm, 'transaction', 'edit', $txRole);
+$allowApprove = hasPermission($txPerm, 'transaction', 'approve', $txRole);
+$allowCancel  = hasPermission($txPerm, 'transaction', 'cancel', $txRole);
+$allowRefund  = hasPermission($txPerm, 'transaction', 'refund', $txRole);
+$allowIpn     = hasPermission($txPerm, 'transaction', 'send_ipn', $txRole);
+$allowDelete  = hasPermission($txPerm, 'transaction', 'delete', $txRole);
 
-            $customer_info = json_decode($response_transaction['response'][0]['customer_info'], true) ?: [];
-        }else{
-            http_response_code(403);
-            exit('Direct access not allowed');
-        }
-    }
+$netAmount = ($tx['amount'] ?? 0) + ($tx['processing_fee'] ?? 0) - ($tx['discount_amount'] ?? 0);
+$returnUrl = ($tx['return_url'] == '--' || $tx['return_url'] == '') ? '' : $tx['return_url'];
+$webhookUrl = ($tx['webhook_url'] == '--' || $tx['webhook_url'] == '') ? '' : $tx['webhook_url'];
 ?>
-
 <style>
-    .customer-list .d-flex {
-        align-items: stretch; /* KEY FIX */
-    }
+.txe-head{padding:0 12px}
+.txe-crumb{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--pp-dark-muted,#71717a);margin-bottom:6px}
+.txe-crumb a{color:var(--pp-dark-muted,#71717a);text-decoration:none;cursor:pointer}
+.txe-crumb a:hover{color:var(--pp-dark-blue,#2563eb)}
+.txe-crumb svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.txe-title{font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--pp-dark-ink,#09090b);margin:0}
 
-    .customer-list .choices {
-        width: 100%;
-        margin-bottom: 0;
-    }
+.txe-btn-primary{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 15px;border-radius:8px;border:1px solid #2563eb;background:#2563eb;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer}
+.txe-btn-primary:hover{background:#1d4ed8;border-color:#1d4ed8}
+.txe-btn-ipn{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:8px;border:1px solid #bbf7d0;background:#ecfdf5;color:#047857;font-size:13.5px;font-weight:600;cursor:pointer}
+.txe-btn-ipn:hover{background:#d1fae5;border-color:#6ee7b7}
+.txe-btn-del{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:8px;border:1px solid #fecdd3;background:#fff1f2;color:#dc2626;font-size:13.5px;font-weight:600;cursor:pointer}
+.txe-btn-del:hover{background:#ffe4e6;border-color:#fda4af}
+.txe-btn-sec{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:8px;border:1px solid #e4e4e7;background:#fff;color:#18181b;font-size:13.5px;font-weight:600;cursor:pointer}
+.txe-btn-sec:hover{background:#f4f4f5}
+.txe-btn-danger-solid{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px;border-radius:8px;border:1px solid #dc2626;background:#dc2626;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer}
+.txe-btn-primary svg,.txe-btn-ipn svg,.txe-btn-del svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
-    .customer-list .choices__inner {
-        min-height: 40px;
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-    }
+#txe-workspace{width:100%;max-width:none;padding:0 12px 36px;font-family:inherit}
+#txe-workspace>.container-xl{max-width:none;padding-inline:0}
 
-    .customer-list .btnCreateItem {
-        display: flex;
-        justify-content: center;
-        align-self: stretch;
-        padding: 0 12px;
-        border-top-left-radius: 0;
-        border-bottom-left-radius: 0;
-        white-space: nowrap;
-    }
+#txe-workspace .txe-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;background:#fff;border:1px solid #e4e4e7;border-radius:12px;padding:18px 22px;margin-bottom:20px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+#txe-workspace .txe-sum-item{min-width:0}
+#txe-workspace .txe-sum-label{font-size:12.5px;font-weight:500;color:#71717a;margin-bottom:4px}
+#txe-workspace .txe-sum-val{font-size:15px;font-weight:600;color:#09090b;font-variant-numeric:tabular-nums;word-break:break-word;display:flex;align-items:center;gap:6px}
+#txe-workspace .txe-copy-mini{border:0;background:transparent;color:#71717a;padding:2px;cursor:pointer;display:inline-flex;border-radius:5px}
+#txe-workspace .txe-copy-mini:hover{color:#2563eb;background:#eff6ff}
+#txe-workspace .txe-status{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:9999px;font-size:12.5px;font-weight:600;border:1px solid transparent}
+#txe-workspace .txe-status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#txe-workspace .txe-status.completed{background:#ecfdf5;border-color:#bbf7d0;color:#047857}
+#txe-workspace .txe-status.pending{background:#fffbeb;border-color:#fde68a;color:#b45309}
+#txe-workspace .txe-status.canceled{background:#fff1f2;border-color:#fecdd3;color:#be123c}
+#txe-workspace .txe-status.other{background:#f4f4f5;border-color:#e4e4e7;color:#52525b}
+
+#txe-workspace .txe-tabs-wrap{display:flex;justify-content:center;margin-bottom:18px}
+#txe-workspace .txe-tabs{display:inline-flex;align-items:center;gap:4px;padding:5px;background:#fff;border:1px solid #e4e4e7;border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);flex-wrap:wrap}
+#txe-workspace .txe-tab{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:#52525b;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+#txe-workspace .txe-tab:hover{color:#09090b;background:#f4f4f5}
+#txe-workspace .txe-tab.active{background:#eff6ff;color:#2563eb}
+#txe-workspace .txe-tab svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+#txe-workspace .txe-card{background:#fff;border:1px solid #e4e4e7;border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);margin-bottom:18px;overflow:hidden}
+#txe-workspace .txe-card-head{display:flex;align-items:center;gap:12px;padding:15px 22px;border-bottom:1px solid #f1f5f9}
+#txe-workspace .txe-head-icon{width:34px;height:34px;border-radius:9px;background:#eff6ff;border:1px solid #bfdbfe;color:#2563eb;display:inline-flex;align-items:center;justify-content:center;flex:none}
+#txe-workspace .txe-head-icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#txe-workspace .txe-card-title{font-size:15px;font-weight:600;color:#09090b;margin:0}
+#txe-workspace .txe-card-body{padding:20px 22px}
+#txe-workspace .txe-kv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 22px}
+#txe-workspace .txe-kv-label{font-size:12.5px;font-weight:500;color:#71717a;margin-bottom:4px}
+#txe-workspace .txe-kv-val{font-size:14.5px;font-weight:600;color:#09090b;font-variant-numeric:tabular-nums;word-break:break-word}
+#txe-workspace .txe-kv-val a{color:#2563eb;text-decoration:none}
+#txe-workspace .txe-kv-val a:hover{text-decoration:underline}
+#txe-workspace .txe-pane{display:none}
+#txe-workspace .txe-pane.active{display:block}
+
+.txe-dialog{border:1px solid #e4e4e7;border-radius:14px;padding:0;width:min(440px,calc(100vw - 28px));background:#fff;color:#09090b;box-shadow:0 20px 50px rgba(0,0,0,.18)}
+.txe-dialog::backdrop{background:rgba(9,9,11,.45);backdrop-filter:blur(2px)}
+.txe-dialog-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #f1f5f9}
+.txe-dialog-title{font-size:16px;font-weight:700;margin:0}
+.txe-dialog-close{width:30px;height:30px;border-radius:8px;border:0;background:transparent;color:#71717a;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.txe-dialog-body{padding:18px 20px;font-size:14px;color:#52525b;line-height:1.55}
+.txe-dialog-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid #f1f5f9;background:#fafafa;border-radius:0 0 14px 14px}
+.txe-dialog .form-select{height:40px;border:1px solid #e4e4e7;border-radius:8px;font-size:14px;box-shadow:none}
+.txe-dialog .form-select:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.14)}
+
+[data-bs-theme="dark"] .txe-title,[data-bs-theme="dark"] #txe-workspace .txe-sum-val,[data-bs-theme="dark"] #txe-workspace .txe-card-title,[data-bs-theme="dark"] #txe-workspace .txe-kv-val{color:#f4f4f5}
+[data-bs-theme="dark"] #txe-workspace .txe-summary,[data-bs-theme="dark"] #txe-workspace .txe-tabs,[data-bs-theme="dark"] #txe-workspace .txe-card{background:#18181b;border-color:#27272a}
+[data-bs-theme="dark"] #txe-workspace .txe-card-head{border-color:#27272a}
+[data-bs-theme="dark"] #txe-workspace .txe-tab.active{background:rgba(37,99,235,.18);color:#60a5fa}
+[data-bs-theme="dark"] #txe-workspace .txe-head-icon{background:rgba(37,99,235,.16);border-color:rgba(96,165,250,.35);color:#60a5fa}
+[data-bs-theme="dark"] .txe-btn-ipn{background:rgba(16,185,129,.14);border-color:rgba(52,211,153,.3);color:#34d399}
+[data-bs-theme="dark"] .txe-btn-del{background:rgba(244,63,94,.14);border-color:rgba(251,113,133,.3);color:#ef4444}
+[data-bs-theme="dark"] .txe-dialog{background:#18181b;border-color:#27272a;color:#f4f4f5}
+[data-bs-theme="dark"] .txe-dialog-head,[data-bs-theme="dark"] .txe-dialog-foot{border-color:#27272a}
+[data-bs-theme="dark"] .txe-dialog-foot{background:#111114}
+[data-bs-theme="dark"] .txe-dialog-body{color:#a1a1aa}
+[data-bs-theme="dark"] .txe-dialog .form-select{background:#111114;border-color:#27272a;color:#f4f4f5}
+[data-bs-theme="dark"] .txe-btn-sec{background:#18181b;border-color:#27272a;color:#f4f4f5}
+@media (max-width: 900px){
+    #txe-workspace .txe-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+    #txe-workspace .txe-kv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width: 576px){
+    #txe-workspace .txe-summary,#txe-workspace .txe-kv-grid{grid-template-columns:1fr}
+}
 </style>
 
 <div class="page-header d-print-none" aria-label="Page header">
-    <div class="container-xl">
+    <div class="container-xl txe-head" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-            <!-- Page pre-title -->
-                <div class="page-pretitle">
-                    <ol class="breadcrumb breadcrumb-arrow mb-0">
-                        <li class="breadcrumb-item"><a href="javascript:void(0)" onclick="load_content('Transaction','<?php echo $site_url.$path_admin ?>/transaction','nav-item-transaction')">Transaction</a></li>
-                        <li class="breadcrumb-item active"><a href="javascript:void(0)">View Transaction</a></li>
-                    </ol>
+                <div class="txe-crumb">
+                    <a href="javascript:void(0)" onclick="load_content('Transaction','<?php echo $site_url.$path_admin ?>/transaction','nav-item-transaction')">Transactions</a>
+                    <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                    <span><?= htmlspecialchars($tx['ref'], ENT_QUOTES, 'UTF-8') ?></span>
                 </div>
-                <h2 class="page-title">View Transaction</h2>
+                <h2 class="txe-title">Transaction Details</h2>
             </div>
             <div class="col-auto ms-auto d-print-none">
-                <div class="btn-list">
-                    <div data-bs-toggle="modal" data-bs-target="#model-bulkAction" class="btn btn-primary <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'edit', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-edit"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1" /><path d="M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415" /><path d="M16 5l3 3" /></svg> Edit</div>
-                    <button class="btn btn-success btnIpnItem-<?php echo $ref;?> <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'send_ipn', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>" onclick="ipnItem('<?php echo $ref;?>')"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" class="icon icon-tabler icons-tabler-filled icon-tabler-sitemap"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M2 16.667a2.667 2.667 0 0 1 2.667 -2.667h2.666a2.667 2.667 0 0 1 2.667 2.667v2.666a2.667 2.667 0 0 1 -2.667 2.667h-2.666a2.667 2.667 0 0 1 -2.667 -2.667z" /><path d="M14 16.667a2.667 2.667 0 0 1 2.667 -2.667h2.666a2.667 2.667 0 0 1 2.667 2.667v2.666a2.667 2.667 0 0 1 -2.667 2.667h-2.666a2.667 2.667 0 0 1 -2.667 -2.667z" /><path d="M8 4.667a2.667 2.667 0 0 1 2.667 -2.667h2.666a2.667 2.667 0 0 1 2.667 2.667v2.666a2.667 2.667 0 0 1 -2.667 2.667h-2.666a2.667 2.667 0 0 1 -2.667 -2.667z" /><path d="M12 8a1 1 0 0 0 -1 1v2h-3c-1.645 0 -3 1.355 -3 3v1a1 1 0 0 0 1 1a1 1 0 0 0 1 -1v-1c0 -.564 .436 -1 1 -1h8c.564 0 1 .436 1 1v1a1 1 0 0 0 1 1a1 1 0 0 0 1 -1v-1c0 -1.645 -1.355 -3 -3 -3h-3v-2a1 1 0 0 0 -1 -1z" /></svg> Send IPN</button>
-                    <button class="btn btn-danger btnDeleteItem-<?php echo $ref;?> <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'delete', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>" onclick="deleteItem('<?php echo $ref;?>')"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-trash"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0" /><path d="M10 11l0 6" /><path d="M14 11l0 6" /><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" /><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" /></svg> Delete</button>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <?php if ($allowEdit): ?>
+                    <button type="button" class="txe-btn-primary" id="txe-open-status">
+                        <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        Update Status
+                    </button>
+                    <?php endif; ?>
+                    <?php if ($allowIpn): ?>
+                    <button type="button" class="txe-btn-ipn" id="txe-open-ipn">
+                        <svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
+                        Send IPN
+                    </button>
+                    <?php endif; ?>
+                    <?php if ($allowDelete): ?>
+                    <button type="button" class="txe-btn-del" id="txe-open-delete">
+                        <svg viewBox="0 0 20 20" fill="currentColor" stroke="none" style="fill:currentColor;stroke:none;"><path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clip-rule="evenodd"/></svg>
+                        Delete
+                    </button>
+                    <?php endif; ?>
                 </div>
-                <!-- BEGIN MODAL -->
-                <!-- END MODAL -->
             </div>
         </div>
     </div>
 </div>
 
-<div class="page-body">
+<div class="page-body" id="txe-workspace">
     <div class="container-xl">
-        <div class="row g-gs">
-            <div class="col-12 col-xxl-12">
-                <div class="row g-3">
-                    <div class="col-lg-12">
-                        <div class="card">
-                            <div class="card-header">
-                                <h3 class="card-title">Transaction Status</h3>
-                            </div>
-                            <div class="card-body p-4">
-                                <div class="row g-3">
-                                    <div class="col-lg-4">
-                                        <label for="username" class="form-label">Payment ID</label>
-                                        <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['ref']?></p>
-                                    </div>
 
-                                    <div class="col-lg-4">
-                                        <label for="username" class="form-label">Date</label>
-                                        <p class="m-0 text-dark form-label"><?php echo convertUTCtoUserTZ($response_transaction['response'][0]['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A")?></p>
-                                    </div>
+        <div class="txe-summary">
+            <div class="txe-sum-item">
+                <div class="txe-sum-label">Payment ID</div>
+                <div class="txe-sum-val">
+                    <span><?= htmlspecialchars($tx['ref'], ENT_QUOTES, 'UTF-8') ?></span>
+                    <button type="button" class="txe-copy-mini" title="Copy Payment ID" onclick="copyContent('<?= htmlspecialchars($tx['ref'], ENT_QUOTES, 'UTF-8') ?>','Copied!','Payment ID copied.')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+                    </button>
+                </div>
+            </div>
+            <div class="txe-sum-item">
+                <div class="txe-sum-label">Date &amp; Time</div>
+                <div class="txe-sum-val"><?= htmlspecialchars($formattedDate, ENT_QUOTES, 'UTF-8') ?></div>
+            </div>
+            <div class="txe-sum-item">
+                <div class="txe-sum-label">Net Amount</div>
+                <div class="txe-sum-val"><?= htmlspecialchars(($tx['currency'] ?? '') . ' ' . money_round($netAmount, 2), ENT_QUOTES, 'UTF-8') ?></div>
+            </div>
+            <div class="txe-sum-item">
+                <div class="txe-sum-label">Status</div>
+                <div class="txe-sum-val"><span class="txe-status <?= $statusClass ?>"><?= htmlspecialchars(ucfirst($status), ENT_QUOTES, 'UTF-8') ?></span></div>
+            </div>
+        </div>
 
-                                    <div class="col-lg-4">
-                                        <label for="username" class="form-label">Status</label>
-                                        <?php
-                                            // Example status (this could come from your database)
-                                            $status = $response_transaction['response'][0]['status']; // e.g., 'completed', 'pending', 'refunded', 'canceled'
+        <div class="txe-tabs-wrap">
+            <div class="txe-tabs" role="tablist">
+                <button type="button" class="txe-tab active" data-tab="details" role="tab">
+                    <svg viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2"/><path d="M9 7h6M9 11h6M13 15h2"/></svg>
+                    Transaction Details
+                </button>
+                <button type="button" class="txe-tab" data-tab="customer" role="tab">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/></svg>
+                    Customer
+                </button>
+                <?php if (!empty($source_info)): ?>
+                <button type="button" class="txe-tab" data-tab="more" role="tab">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                    More Info
+                </button>
+                <?php endif; ?>
+                <?php if (!empty($metadata)): ?>
+                <button type="button" class="txe-tab" data-tab="metadata" role="tab">
+                    <svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+                    Metadata
+                </button>
+                <?php endif; ?>
+                <button type="button" class="txe-tab" data-tab="endpoint" role="tab">
+                    <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    Endpoints
+                </button>
+            </div>
+        </div>
 
-                                            // Determine badge class and text
-                                            $badgeClass = '';
-                                            $badgeText = ucfirst($status); // Capitalize first letter for display
-
-                                            switch ($status) {
-                                                case 'completed':
-                                                    $badgeClass = 'primary';
-                                                    break;
-                                                case 'pending':
-                                                case 'refunded':
-                                                    $badgeClass = 'warning';
-                                                    break;
-                                                case 'canceled':
-                                                    $badgeClass = 'danger';
-                                                    break;
-                                                default:
-                                                    $badgeClass = 'secondary'; // fallback
-                                                    break;
-                                            }
-                                        ?>
-
-                                        <p class="m-0"><span class="badge bg-<?php echo $badgeClass; ?> text-<?php echo $badgeClass; ?>-fg"></span> <?php echo $badgeText; ?></p>
-                                    </div>
-                                </div>
-
+        <div class="txe-pane active" data-pane="details">
+            <div class="txe-card">
+                <div class="txe-card-head">
+                    <span class="txe-head-icon"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
+                    <h3 class="txe-card-title">Gateway Information</h3>
+                </div>
+                <div class="txe-card-body">
+                    <div class="txe-kv-grid">
+                        <div>
+                            <div class="txe-kv-label">Gateway</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars($gateway_name, ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Local Currency</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars($tx['local_currency'] ?? '—', ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Sender</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars($tx['sender'] ?? '—', ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Transaction ID</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars($tx['trx_id'] ?? '—', ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                    </div>
+                    <?php
+                        $slipUrl = trim((string)($tx['trx_slip'] ?? ''));
+                        if ($slipUrl !== '' && $slipUrl !== '--'):
+                            $slipExt = strtolower(pathinfo((string)parse_url($slipUrl, PHP_URL_PATH), PATHINFO_EXTENSION));
+                            $isSlipImg = in_array($slipExt, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'], true);
+                    ?>
+                    <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--pp-dark-line,#e4e4e7);">
+                        <div class="txe-kv-label" style="margin-bottom:8px;">Uploaded Payment Slip / Screenshot</div>
+                        <div style="display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;">
+                            <?php if ($isSlipImg): ?>
+                            <a href="<?= htmlspecialchars($slipUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" style="display:inline-block;border:1px solid var(--pp-dark-line,#e4e4e7);border-radius:10px;overflow:hidden;background:var(--pp-dark-soft,#f8fafc);max-width:260px;">
+                                <img src="<?= htmlspecialchars($slipUrl, ENT_QUOTES, 'UTF-8') ?>" alt="Payment Slip" style="display:block;max-width:100%;max-height:220px;object-fit:contain;">
+                            </a>
+                            <?php endif; ?>
+                            <div style="display:flex;flex-direction:column;gap:8px;">
+                                <a href="<?= htmlspecialchars($slipUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" style="display:inline-flex;align-items:center;gap:6px;background:#2563eb;border-color:#2563eb;">
+                                    View Full Slip &rarr;
+                                </a>
+                                <a href="<?= htmlspecialchars($slipUrl, ENT_QUOTES, 'UTF-8') ?>" download class="btn btn-sm btn-light" style="display:inline-flex;align-items:center;gap:6px;">
+                                    Download File
+                                </a>
                             </div>
                         </div>
+                    </div>
+                    <?php endif; ?>
+                </div>
+            </div>
 
+            <div class="txe-card">
+                <div class="txe-card-head">
+                    <span class="txe-head-icon"><svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
+                    <h3 class="txe-card-title">Amount Breakdown</h3>
+                </div>
+                <div class="txe-card-body">
+                    <div class="txe-kv-grid">
+                        <div>
+                            <div class="txe-kv-label">Currency</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars($tx['currency'] ?? '—', ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Amount</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars(($tx['currency'] ?? '') . ' ' . money_round($tx['amount'], 2), ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Processing Fee</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars(($tx['currency'] ?? '') . ' ' . money_round($tx['processing_fee'], 2), ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Discount Amount</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars(($tx['currency'] ?? '') . ' ' . money_round($tx['discount_amount'], 2), ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Net Amount</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars(($tx['currency'] ?? '') . ' ' . money_round($netAmount, 2), ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Net Local Amount</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars(($tx['local_currency'] ?? '') . ' ' . money_round($tx['local_net_amount'], 2), ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
 
-                        <div class="card mt-3">
-                            <div class="card-header">
-                                <ul class="nav nav-tabs nav-tabs-s1" style="border-bottom: transparent;">
-                                    <li class="nav-item"> 
-                                        <button style=" border-radius: 5px; " class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-transaction-details" type="button"><svg style="margin-right: 5px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-receipt"><path stroke="none" d="M0 0h24v24H0z" fill="none"></path><path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16l-3 -2l-2 2l-2 -2l-2 2l-2 -2l-3 2m4 -14h6m-6 4h6m-2 4h2"></path></svg> Transaction Details</button> 
-                                    </li>
-                                    <li class="nav-item"> 
-                                        <button style=" border-radius: 5px; " class="nav-link " data-bs-toggle="tab" data-bs-target="#tab-customer" type="button"><svg style="margin-right: 5px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-user"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" /><path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" /></svg> Customer</button> 
-                                    </li>
-                                    <li class="nav-item btn-tab-more"> 
-                                        <button style=" border-radius: 5px; " class="nav-link " data-bs-toggle="tab" data-bs-target="#tab-more" type="button"><svg style="margin-right: 5px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-info-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 9h.01" /><path d="M11 12h1v4h1" /></svg> More Info</button> 
-                                    </li>
-                                    <li class="nav-item btn-tab-metadata"> 
-                                        <button style=" border-radius: 5px; " class="nav-link " data-bs-toggle="tab" data-bs-target="#tab-metadata" type="button"><svg style="margin-right: 5px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-file-database"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M8 12.75a4 1.75 0 1 0 8 0a4 1.75 0 1 0 -8 0" /><path d="M8 12.5v3.75c0 .966 1.79 1.75 4 1.75s4 -.784 4 -1.75v-3.75" /><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /></svg> Metadata</button> 
-                                    </li>
-                                    <li class="nav-item btn-tab-endpoint"> 
-                                        <button style=" border-radius: 5px; " class="nav-link " data-bs-toggle="tab" data-bs-target="#tab-endpoint" type="button"><svg style="margin-right: 5px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-transform-point-bottom-left"><path stroke="none" d="M0 0h24v24H0z" fill="none"></path><path d="M3 4a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -2"></path><path d="M3 18a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -2" fill="currentColor"></path><path d="M17 4a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -2"></path><path d="M17 18a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -2"></path><path d="M11 5h2"></path><path d="M5 11v2"></path><path d="M19 11v2"></path><path d="M11 19h2"></path></svg> Endpoint</button> 
-                                    </li>
-                                </ul>
-                            </div>
-                            <div class="card-body">
-                                <div class="tab-content">
-                                    <div class="tab-pane fade show active" id="tab-transaction-details">
-                                        <div class="border rounded p-4">
-                                            <div class="form-label mb-2" style="border-bottom: 1px solid var(--tblr-border-color);margin-left: -1.5rem !important;margin-right: -1.5rem !important;padding-left: 1.5rem !important;padding-right: 1.5rem !important;padding-bottom: 1rem !important;font-weight: 600;margin-top: -3px;margin-bottom: 15px !important;display: flex;justify-content: space-between;">
-                                                Gateway Information
-                                            </div>
-                                            <div class="row g-3" style=" margin-bottom: -1rem; ">
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Gateway</label>
+        <div class="txe-pane" data-pane="customer">
+            <div class="txe-card">
+                <div class="txe-card-head">
+                    <span class="txe-head-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/></svg></span>
+                    <h3 class="txe-card-title">Customer Information</h3>
+                </div>
+                <div class="txe-card-body">
+                    <div class="txe-kv-grid">
+                        <div>
+                            <div class="txe-kv-label">Full Name</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars($customer_info['name'] ?? '—', ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Email Address</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars($customer_info['email'] ?? '—', ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Mobile Number</div>
+                            <div class="txe-kv-val"><?= htmlspecialchars($customer_info['mobile'] ?? '—', ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
 
-                                                    <p class="m-0 text-dark form-label"><?php echo $gateway_name?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Currency</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['local_currency']?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Sender</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['sender']?></p>
-                                                </div>
-
-                                                <?php
-                                                    if($response_transaction['response'][0]['trx_slip'] !== '--'){
-                                                ?>
-                                                        <div class="col-md-4 mb-2">
-                                                            <label class="form-label">Payment Slip</label>
-
-                                                            <p class="m-0 text-dark form-label"><a href="<?php echo $response_transaction['response'][0]['trx_slip']?>" target="blank">View</a></p>
-                                                        </div>
-                                                <?php
-                                                    }else{
-                                                ?>
-                                                        <div class="col-md-4 mb-2">
-                                                            <label class="form-label">Transaction Id</label>
-
-                                                            <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['trx_id']?></p>
-                                                        </div>
-                                                <?php
-                                                    }
-                                                ?>
-                                            </div>
-                                        </div>
-
-                                        <div class="border rounded p-4 mt-4">
-                                            <div class="form-label mb-2" style="border-bottom: 1px solid var(--tblr-border-color);margin-left: -1.5rem !important;margin-right: -1.5rem !important;padding-left: 1.5rem !important;padding-right: 1.5rem !important;padding-bottom: 1rem !important;font-weight: 600;margin-top: -3px;margin-bottom: 15px !important;display: flex;justify-content: space-between;">
-                                                Transaction Information
-                                            </div>
-                                            <div class="row g-3" style=" margin-bottom: -1rem; ">
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Currency</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['currency']?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Amount</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['currency'].' '.money_round($response_transaction['response'][0]['amount'], 2)?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Processing Fee</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['currency'].' '.money_round($response_transaction['response'][0]['processing_fee'], 2)?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Discount amount</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['currency'].' '.money_round($response_transaction['response'][0]['discount_amount'], 2)?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Net Amount</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['currency'].' '.money_round($response_transaction['response'][0]['amount']+$response_transaction['response'][0]['processing_fee']-$response_transaction['response'][0]['discount_amount'], 2)?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Net Local Amount</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $response_transaction['response'][0]['local_currency'].' '.money_round($response_transaction['response'][0]['local_net_amount'], 2)?></p>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                    </div>
-                                    <div class="tab-pane fade " id="tab-customer">
-                                        <div class="border rounded p-4">
-                                            <div class="form-label mb-2" style="border-bottom: 1px solid var(--tblr-border-color);margin-left: -1.5rem !important;margin-right: -1.5rem !important;padding-left: 1.5rem !important;padding-right: 1.5rem !important;padding-bottom: 1rem !important;font-weight: 600;margin-top: -3px;margin-bottom: 15px !important;display: flex;justify-content: space-between;">
-                                                Customer Information
-                                            </div>
-                                            <div class="row g-3" style=" margin-bottom: -1rem; ">
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Full Name</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $customer_info['name'] ?? '' ?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Email Address</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $customer_info['email'] ?? '' ?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Mobile Number</label>
-
-                                                    <p class="m-0 text-dark form-label"><?php echo $customer_info['mobile'] ?? '' ?></p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="tab-pane fade " id="tab-metadata">
-                                        <div class="border rounded p-4">
-                                            <div class="form-label mb-2" style="border-bottom: 1px solid var(--tblr-border-color);margin-left: -1.5rem !important;margin-right: -1.5rem !important;padding-left: 1.5rem !important;padding-right: 1.5rem !important;padding-bottom: 1rem !important;font-weight: 600;margin-top: -3px;margin-bottom: 15px !important;display: flex;justify-content: space-between;">
-                                                Metadata Information
-                                            </div>
-                                            <div class="row g-3" style=" margin-bottom: -1rem; ">
-                                                <?php
-                                                    $metadata = json_decode($response_transaction['response'][0]['metadata'], true) ?: [];
-                                                    if(!empty($metadata)){
-                                                        foreach($metadata as $key => $value){
-                                                ?>
-                                                            <div class="col-md-4 mb-2">
-                                                                <label class="form-label"><?php echo $key?></label>
-
-                                                                <p class="m-0 text-dark form-label"><?php echo $value ?? '' ?></p>
-                                                            </div>
-                                                <?php
-                                                        }
-                                                    }else{
-                                                ?>
-                                                      <style>
-                                                           .btn-tab-metadata{
-                                                              display: none;
-                                                           }
-                                                      </style>
-                                                <?php
-                                                    }
-                                                ?>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    
-                                    <div class="tab-pane fade " id="tab-more">
-                                        <div class="border rounded p-4">
-                                            <div class="form-label mb-2" style="border-bottom: 1px solid var(--tblr-border-color);margin-left: -1.5rem !important;margin-right: -1.5rem !important;padding-left: 1.5rem !important;padding-right: 1.5rem !important;padding-bottom: 1rem !important;font-weight: 600;margin-top: -3px;margin-bottom: 15px !important;display: flex;justify-content: space-between;">
-                                                More Information
-                                            </div>
-                                            <div class="row g-3" style=" margin-bottom: -1rem; ">
-                                                <?php
-                                                    $source_info = json_decode($response_transaction['response'][0]['source_info'], true) ?: [];
-                                                    if(!empty($source_info)){
-                                                        foreach ($source_info as $item) {
-                                                            $title = $item['label'] ?? '';
-                                                            $description = $item['value'] ?? '';
-                                                ?>
-                                                            <div class="col-md-4 mb-2">
-                                                                <label class="form-label"><?php echo htmlspecialchars($title); ?></label>
-                                                                <p class="m-0 text-dark form-label">
-                                                                    <?php
-                                                                        // Auto-link if value is a URL
-                                                                        if (filter_var($description, FILTER_VALIDATE_URL)) {
-                                                                            echo '<a href="'.htmlspecialchars($description).'" target="_blank">View</a>';
-                                                                        } else {
-                                                                            echo htmlspecialchars($description);
-                                                                        }
-                                                                    ?>
-                                                                </p>
-                                                            </div>
-                                                <?php
-                                                        }
-                                                    }else{
-                                                ?>
-                                                      <style>
-                                                           .btn-tab-more{
-                                                              display: none;
-                                                           }
-                                                      </style>
-                                                <?php
-                                                    }
-                                                ?>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="tab-pane fade " id="tab-endpoint">
-                                        <div class="border rounded p-4">
-                                            <div class="form-label mb-2" style="border-bottom: 1px solid var(--tblr-border-color);margin-left: -1.5rem !important;margin-right: -1.5rem !important;padding-left: 1.5rem !important;padding-right: 1.5rem !important;padding-bottom: 1rem !important;font-weight: 600;margin-top: -3px;margin-bottom: 15px !important;display: flex;justify-content: space-between;">
-                                                Endpoint
-                                            </div>
-                                            <div class="row g-3" style=" margin-bottom: -1rem; ">
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Return URL</label>
-                                                    <p class="m-0 text-dark form-label"><?php echo ($response_transaction['response'][0]['return_url'] == "--" || $response_transaction['response'][0]['return_url'] == "") ? '' : $response_transaction['response'][0]['return_url']; ?></p>
-                                                </div>
-
-                                                <div class="col-md-4 mb-2">
-                                                    <label class="form-label">Webhook URL</label>
-                                                    <p class="m-0 text-dark form-label"><?php echo ($response_transaction['response'][0]['webhook_url'] == "--" || $response_transaction['response'][0]['webhook_url'] == "") ? '' : $response_transaction['response'][0]['webhook_url']; ?></p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
+        <?php if (!empty($source_info)): ?>
+        <div class="txe-pane" data-pane="more">
+            <div class="txe-card">
+                <div class="txe-card-head">
+                    <span class="txe-head-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></span>
+                    <h3 class="txe-card-title">Additional Submitted Information</h3>
+                </div>
+                <div class="txe-card-body">
+                    <div class="txe-kv-grid">
+                        <?php foreach ($source_info as $item):
+                            $title = $item['label'] ?? '';
+                            $desc = $item['value'] ?? '';
+                        ?>
+                        <div>
+                            <div class="txe-kv-label"><?= htmlspecialchars($title, ENT_QUOTES, 'UTF-8') ?></div>
+                            <div class="txe-kv-val">
+                                <?php if (filter_var($desc, FILTER_VALIDATE_URL)): ?>
+                                    <a href="<?= htmlspecialchars($desc, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">View Attachment &rarr;</a>
+                                <?php else: ?>
+                                    <?= htmlspecialchars((string)$desc, ENT_QUOTES, 'UTF-8') ?>
+                                <?php endif; ?>
                             </div>
                         </div>
-                        
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
+
+        <?php if (!empty($metadata)): ?>
+        <div class="txe-pane" data-pane="metadata">
+            <div class="txe-card">
+                <div class="txe-card-head">
+                    <span class="txe-head-icon"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></span>
+                    <h3 class="txe-card-title">Metadata</h3>
+                </div>
+                <div class="txe-card-body">
+                    <div class="txe-kv-grid">
+                        <?php foreach ($metadata as $k => $v): ?>
+                        <div>
+                            <div class="txe-kv-label"><?= htmlspecialchars((string)$k, ENT_QUOTES, 'UTF-8') ?></div>
+                            <div class="txe-kv-val"><?= htmlspecialchars(is_scalar($v) ? (string)$v : json_encode($v), ENT_QUOTES, 'UTF-8') ?></div>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
+
+        <div class="txe-pane" data-pane="endpoint">
+            <div class="txe-card">
+                <div class="txe-card-head">
+                    <span class="txe-head-icon"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
+                    <h3 class="txe-card-title">Callback &amp; Webhook Endpoints</h3>
+                </div>
+                <div class="txe-card-body">
+                    <div class="txe-kv-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                        <div>
+                            <div class="txe-kv-label">Return URL</div>
+                            <div class="txe-kv-val"><?= $returnUrl ? htmlspecialchars($returnUrl, ENT_QUOTES, 'UTF-8') : '<span style="color:#71717a;font-weight:400;">Not set</span>' ?></div>
+                        </div>
+                        <div>
+                            <div class="txe-kv-label">Webhook URL</div>
+                            <div class="txe-kv-val"><?= $webhookUrl ? htmlspecialchars($webhookUrl, ENT_QUOTES, 'UTF-8') : '<span style="color:#71717a;font-weight:400;">Not set</span>' ?></div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -391,240 +422,179 @@ if (!defined('Profess0rPay_INIT')) {
     </div>
 </div>
 
-<div class="modal fade" id="model-bulkAction" data-bs-keyboard="false" tabindex="-1" aria-labelledby="scrollableLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-top">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title model-bulkAction-title" id="scrollableLabel">Action for Selected Items</h5> 
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body"> 
-                <div class="form-group mt-1">
-                    <label for="model-bulkAction-name" class="form-label">Action <span class="text-danger">*</span></label>
-                    <div class="form-control-wrap">
-                        <select class="form-select" id="model-bulkActionID">
-                            <option value="" selected>Select a Action</option>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'approve', $global_user_response['response'][0]['role']) ? '<option value="approved">Approve</option>' : '' ?>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'cancel', $global_user_response['response'][0]['role']) ? '<option value="canceled">Cancel</option>' : '' ?>
-                            <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', 'refund', $global_user_response['response'][0]['role']) ? '<option value="refunded">Refund</option>' : '' ?>
-                        </select>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn me-auto" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary model-bulkAction-btn">Confirm</button>
-            </div>
-        </div>
+<dialog id="txe-status-dialog" class="txe-dialog" aria-labelledby="txe-status-title">
+    <div class="txe-dialog-head">
+        <h3 class="txe-dialog-title" id="txe-status-title">Update Transaction Status</h3>
+        <button type="button" class="txe-dialog-close" data-close-dialog="txe-status-dialog" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
     </div>
-</div>
+    <div class="txe-dialog-body">
+        <label for="txe-status-select" style="display:block;font-size:13.5px;font-weight:600;margin-bottom:6px;">Select Action <span style="color:#dc2626;">*</span></label>
+        <select class="form-select" id="txe-status-select">
+            <option value="">Choose an action...</option>
+            <?php if ($allowApprove): ?><option value="approved">Approve Transaction</option><?php endif; ?>
+            <?php if ($allowCancel): ?><option value="canceled">Cancel Transaction</option><?php endif; ?>
+            <?php if ($allowRefund): ?><option value="refunded">Refund Transaction</option><?php endif; ?>
+        </select>
+    </div>
+    <div class="txe-dialog-foot">
+        <button type="button" class="txe-btn-sec" data-close-dialog="txe-status-dialog">Cancel</button>
+        <button type="button" class="txe-btn-primary" id="txe-status-confirm">Confirm</button>
+    </div>
+</dialog>
+
+<dialog id="txe-ipn-dialog" class="txe-dialog" aria-labelledby="txe-ipn-title">
+    <div class="txe-dialog-head">
+        <h3 class="txe-dialog-title" id="txe-ipn-title">Send Transaction IPN</h3>
+        <button type="button" class="txe-dialog-close" data-close-dialog="txe-ipn-dialog" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+    </div>
+    <div class="txe-dialog-body">Re-send the webhook / IPN notification for transaction <strong><?= htmlspecialchars($tx['ref'], ENT_QUOTES, 'UTF-8') ?></strong> to the configured webhook URL?</div>
+    <div class="txe-dialog-foot">
+        <button type="button" class="txe-btn-sec" data-close-dialog="txe-ipn-dialog">Cancel</button>
+        <button type="button" class="txe-btn-primary" id="txe-ipn-confirm">Send IPN</button>
+    </div>
+</dialog>
+
+<dialog id="txe-delete-dialog" class="txe-dialog" aria-labelledby="txe-delete-title">
+    <div class="txe-dialog-head">
+        <h3 class="txe-dialog-title" id="txe-delete-title">Delete Transaction</h3>
+        <button type="button" class="txe-dialog-close" data-close-dialog="txe-delete-dialog" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+    </div>
+    <div class="txe-dialog-body">Are you sure you want to permanently delete transaction <strong><?= htmlspecialchars($tx['ref'], ENT_QUOTES, 'UTF-8') ?></strong>? This action cannot be undone.</div>
+    <div class="txe-dialog-foot">
+        <button type="button" class="txe-btn-sec" data-close-dialog="txe-delete-dialog">Cancel</button>
+        <button type="button" class="txe-btn-danger-solid" id="txe-delete-confirm">Delete</button>
+    </div>
+</dialog>
 
 <script data-cfasync="false">
-    $('.model-bulkAction-btn').click(function () {
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var actionID = document.querySelector("#model-bulkActionID").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
+(function ($) {
+    var ENDPOINT = <?= json_encode($site_url . $path_admin . '/dashboard', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var SELF_URL = <?= json_encode($site_url . $path_admin . '/transaction/edit?t_id=' . $ref, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var LIST_URL = <?= json_encode($site_url . $path_admin . '/transaction', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var TX_REF   = <?= json_encode($ref, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 
-        if(actionID == ""){
-            createToast({
-                title: 'Action Required',
-                description: 'You haven’t selected any action. Please choose one to proceed.',
-                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                timeout: 6000,
-                top: 70
-            });
-        }else{
-            const selectedRows = ['<?php echo $ref ?>'];
+    $(document).off('.txePage');
 
-            var loaderSpinner = document.querySelector('#model-my-action-confirmation-btn').innerHTML;
-
-            if(my_action_confirmation_btn !== ""){
-                document.querySelector('#model-my-action-confirmation-btn').innerHTML = '<div class="spinner-border spinner-border-sm text-white" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-                $.ajax({
-                    type: 'POST',
-                    url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                    data: {action: "transaction-bulk-action", csrf_token: csrf_token_default, actionID: actionID, selected_ids: JSON.stringify(selectedRows)},
-                    dataType: 'json',
-                    success: function (response) {
-                        closeAllBootstrapModals();
-                
-                        document.querySelector("#my-action-confirmation-btn").value = '';
-
-                        document.getElementById("model-bulkActionID").selectedIndex = 0;
-
-                        document.querySelector('#model-my-action-confirmation-btn').innerHTML = loaderSpinner;
-
-                        document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                            input.value = response.csrf_token;
-                        });
-                        document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                            input.value = response.csrf_token;
-                        });
-
-                        if (response.status === 'true') {
-                            createToast({
-                                title: response.title,
-                                description: response.message,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-
-                            load_content('Edit Transaction','<?php echo $site_url.$path_admin ?>/transaction/edit?t_id=<?php echo $ref?>','nav-item-transaction');
-                        } else {
-                            createToast({
-                                title: response.title,
-                                description: response.message,
-                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                                timeout: 6000,
-                                top: 70
-                            });
-                        }
-                    },
-                    error: function (xhr, status, error) {
-                        createToast({
-                            title: 'Something Wrong!',
-                            description: 'For further assistance, please contact our support team.',
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                });
-            }else{
-                show_action_confirmation_tab('model-bulkAction-btn', 'Confirm Action', 'Confirm', 'btn-danger');
-            }
+    function getCsrf() {
+        var el = document.querySelector('input[name="csrf_token_default"]') || document.querySelector('input[name="csrf_token"]');
+        return el ? el.value : '';
+    }
+    function syncCsrf(token) {
+        if (!token) return;
+        document.querySelectorAll('input[name="csrf_token"], input[name="csrf_token_default"]').forEach(function (i) { i.value = token; });
+    }
+    function toast(type, title, desc) {
+        var ok = type === 'success';
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + (ok ? '#2563eb' : '#dc2626') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/>' + (ok ? '<path d="M9 12l2 2l4 -4"/>' : '<path d="M12 9v4"/><path d="M12 16v.01"/>') + '</svg>';
+        if (typeof createToast === 'function') {
+            createToast({ title: title || (ok ? 'Success' : 'Something Wrong!'), description: desc || 'For further assistance, please contact our support team.', svg: svg, timeout: 6000, top: 70 });
         }
+    }
+
+    // Tabs
+    $(document).on('click.txePage', '#txe-workspace .txe-tab', function () {
+        var t = this.getAttribute('data-tab');
+        $('#txe-workspace .txe-tab').removeClass('active');
+        $(this).addClass('active');
+        $('#txe-workspace .txe-pane').removeClass('active');
+        $('#txe-workspace .txe-pane[data-pane="' + t + '"]').addClass('active');
     });
 
-    function ipnItem(ItemID){
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
+    // Close dialogs
+    $(document).on('click.txePage', '[data-close-dialog]', function () {
+        var dlg = document.getElementById(this.getAttribute('data-close-dialog'));
+        if (dlg && dlg.open) dlg.close();
+    });
 
-        var btnClass = 'btnIpnItem-'+ItemID;
+    // Open dialogs
+    $(document).on('click.txePage', '#txe-open-status', function () {
+        document.getElementById('txe-status-select').selectedIndex = 0;
+        var dlg = document.getElementById('txe-status-dialog');
+        if (dlg && dlg.showModal) dlg.showModal();
+    });
+    $(document).on('click.txePage', '#txe-open-ipn', function () {
+        var dlg = document.getElementById('txe-ipn-dialog');
+        if (dlg && dlg.showModal) dlg.showModal();
+    });
+    $(document).on('click.txePage', '#txe-open-delete', function () {
+        var dlg = document.getElementById('txe-delete-dialog');
+        if (dlg && dlg.showModal) dlg.showModal();
+    });
 
-        if(my_action_confirmation_btn !== ""){
-            var btn = document.querySelector('#model-my-action-confirmation-btn').innerHTML;
-
-            document.querySelector('#model-my-action-confirmation-btn').innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-            $.ajax({
-                type: 'POST',
-                url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                data: {action: "transaction-ipn", csrf_token: csrf_token_default, ItemID: ItemID},
-                dataType: 'json',
-                success: function (response) {
-                    closeAllBootstrapModals();
-            
-                    document.querySelector("#my-action-confirmation-btn").value = '';
-
-                    document.querySelector('#model-my-action-confirmation-btn').innerHTML = btn;
-
-                    document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-                    document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-
-                    if (response.status === 'true') {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    } else {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                },
-                error: function (xhr, status, error) {
-                    createToast({
-                        title: 'Something Wrong!',
-                        description: 'For further assistance, please contact our support team.',
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
+    // Confirm Status Update
+    $(document).on('click.txePage', '#txe-status-confirm', function () {
+        var actionID = document.getElementById('txe-status-select').value;
+        if (!actionID) { toast('error', 'Action Required', 'Please select an action to proceed.'); return; }
+        var btn = this, orig = btn.innerHTML;
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Updating...';
+        $.ajax({
+            type: 'POST', url: ENDPOINT,
+            data: { action: 'transaction-bulk-action', csrf_token: getCsrf(), actionID: actionID, selected_ids: JSON.stringify([TX_REF]) },
+            dataType: 'json',
+            success: function (res) {
+                if (res && res.csrf_token) syncCsrf(res.csrf_token);
+                var dlg = document.getElementById('txe-status-dialog');
+                if (dlg && dlg.open) dlg.close();
+                if (res && res.status === 'true') {
+                    toast('success', res.title, res.message);
+                    if (typeof load_content === 'function') load_content('Edit Transaction', SELF_URL, 'nav-item-transaction');
+                } else {
+                    toast('error', res && res.title, res && res.message);
                 }
-            });
-        }else{
-            show_action_confirmation_tab(btnClass, 'Send Transaction IPN', 'Confirm', 'btn-success');
-        }
-    }
+            },
+            error: function () { toast('error'); },
+            complete: function () { btn.disabled = false; btn.innerHTML = orig; }
+        });
+    });
 
-    function deleteItem(ItemID){
-        var my_action_confirmation_btn = document.querySelector("#my-action-confirmation-btn").value;
-        var csrf_token_default = $('input[name="csrf_token_default"]').val();
+    // Confirm IPN
+    $(document).on('click.txePage', '#txe-ipn-confirm', function () {
+        var btn = this, orig = btn.innerHTML;
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Sending...';
+        $.ajax({
+            type: 'POST', url: ENDPOINT,
+            data: { action: 'transaction-ipn', csrf_token: getCsrf(), ItemID: TX_REF },
+            dataType: 'json',
+            success: function (res) {
+                if (res && res.csrf_token) syncCsrf(res.csrf_token);
+                var dlg = document.getElementById('txe-ipn-dialog');
+                if (dlg && dlg.open) dlg.close();
+                if (res && res.status === 'true') toast('success', res.title, res.message);
+                else toast('error', res && res.title, res && res.message);
+            },
+            error: function () { toast('error'); },
+            complete: function () { btn.disabled = false; btn.innerHTML = orig; }
+        });
+    });
 
-        var btnClass = 'btnDeleteItem-'+ItemID;
-
-        if(my_action_confirmation_btn !== ""){
-            var btn = document.querySelector('#model-my-action-confirmation-btn').innerHTML;
-
-            document.querySelector('#model-my-action-confirmation-btn').innerHTML = '<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Loading...</span></div>';
-
-            $.ajax({
-                type: 'POST',
-                url: '<?php echo $site_url.$path_admin ?>/dashboard',
-                data: {action: "transaction-delete", csrf_token: csrf_token_default, ItemID: ItemID},
-                dataType: 'json',
-                success: function (response) {
-                    closeAllBootstrapModals();
-            
-                    document.querySelector("#my-action-confirmation-btn").value = '';
-
-                    document.querySelector('#model-my-action-confirmation-btn').innerHTML = btn;
-
-                    document.querySelectorAll('input[name="csrf_token"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-                    document.querySelectorAll('input[name="csrf_token_default"]').forEach(input => {
-                        input.value = response.csrf_token;
-                    });
-
-                    if (response.status === 'true') {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5f38f9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-
-                        load_content('Transaction','<?php echo $site_url.$path_admin ?>/transaction','nav-item-transaction');
-                    } else {
-                        createToast({
-                            title: response.title,
-                            description: response.message,
-                            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                            timeout: 6000,
-                            top: 70
-                        });
-                    }
-                },
-                error: function (xhr, status, error) {
-                    createToast({
-                        title: 'Something Wrong!',
-                        description: 'For further assistance, please contact our support team.',
-                        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-exclamation-circle"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
-                        timeout: 6000,
-                        top: 70
-                    });
+    // Confirm Delete
+    $(document).on('click.txePage', '#txe-delete-confirm', function () {
+        var btn = this, orig = btn.innerHTML;
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Deleting...';
+        $.ajax({
+            type: 'POST', url: ENDPOINT,
+            data: { action: 'transaction-delete', csrf_token: getCsrf(), ItemID: TX_REF },
+            dataType: 'json',
+            success: function (res) {
+                if (res && res.csrf_token) syncCsrf(res.csrf_token);
+                var dlg = document.getElementById('txe-delete-dialog');
+                if (dlg && dlg.open) dlg.close();
+                if (res && res.status === 'true') {
+                    toast('success', res.title, res.message);
+                    if (typeof load_content === 'function') load_content('Transaction', LIST_URL, 'nav-item-transaction');
+                } else {
+                    toast('error', res && res.title, res && res.message);
                 }
-            });
-        }else{
-            show_action_confirmation_tab(btnClass, 'Delete Transaction', 'Delete', 'btn-danger');
-        }
-    }
-
-
+            },
+            error: function () { toast('error'); },
+            complete: function () { btn.disabled = false; btn.innerHTML = orig; }
+        });
+    });
+})(jQuery);
 </script>

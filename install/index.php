@@ -1,12 +1,16 @@
 <?php
-session_start();
+ini_set('display_errors', '0');
+ini_set('session.use_strict_mode', '1');
+session_start(['cookie_httponly' => true, 'cookie_samesite' => 'Lax', 'cookie_secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off']);
 error_reporting(E_ALL);
 ini_set('display_errors', 0);
 
 $install_lock = __DIR__ . '/install.lock';
 $step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
 
-if (file_exists($install_lock) && $step !== 4) {
+$config_file = dirname(__DIR__) . '/pp-config.php';
+$showCompletion = $step === 4 && $_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_SESSION['install_base_url']);
+if ((is_file($config_file) || file_exists($install_lock)) && !$showCompletion) {
     header("HTTP/1.0 404 Not Found");
     die('<!DOCTYPE html>
 <html lang="en">
@@ -63,143 +67,290 @@ $step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
 $error = '';
 $success = '';
 
-// Helper to check requirements
 function checkRequirements() {
     $req = [
-        'php' => version_compare(PHP_VERSION, '8.1.0', '>='),
+        'php' => version_compare(PHP_VERSION, '8.3.0', '>=') && version_compare(PHP_VERSION, '8.5.0', '<'),
         'pdo' => extension_loaded('pdo_mysql'),
         'curl' => extension_loaded('curl'),
         'mbstring' => extension_loaded('mbstring'),
         'json' => extension_loaded('json'),
+        'writable' => is_writable(dirname(__DIR__)),
     ];
     return $req;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if ($step === 2) {
-        // Step 2: Database Connection Check
-        $db_host = $_POST['db_host'] ?? 'localhost';
-        $db_name = $_POST['db_name'] ?? '';
-        $db_user = $_POST['db_user'] ?? '';
-        $db_pass = $_POST['db_pass'] ?? '';
+function friendlyInstallerError(Throwable $e, string $stage = ''): string {
+    $rawMsg = $e->getMessage();
+    $mysqlCode = 0;
+    if ($e instanceof PDOException && isset($e->errorInfo[1])) {
+        $mysqlCode = (int) $e->errorInfo[1];
+    } elseif (preg_match('/\[(\d{4})\]/', $rawMsg, $m)) {
+        $mysqlCode = (int) $m[1];
+    }
 
-        try {
-            $pdo = new PDO("mysql:host=$db_host;dbname=$db_name;charset=utf8", $db_user, $db_pass);
-            $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-            
-            // Save in session for next step
-            $_SESSION['db_host'] = $db_host;
-            $_SESSION['db_name'] = $db_name;
-            $_SESSION['db_user'] = $db_user;
-            $_SESSION['db_pass'] = $db_pass;
-            
-            header('Location: ?step=3');
-            exit;
-        } catch (PDOException $e) {
-            $error = "Database Connection Failed: " . $e->getMessage();
+    if ($mysqlCode === 1045 || stripos($rawMsg, 'Access denied for user') !== false) {
+        return "Incorrect database username or password. Please check your credentials and try again.";
+    }
+    if ($mysqlCode === 1049 || stripos($rawMsg, 'Unknown database') !== false) {
+        return "Database not found. Please check the Database Name or create it first in cPanel.";
+    }
+    if ($mysqlCode === 1044) {
+        return "This database user does not have permission to access this database. Please grant All Privileges in cPanel.";
+    }
+    if ($mysqlCode === 1142 || stripos($rawMsg, 'command denied') !== false) {
+        return "Database user does not have permission to create or modify tables. Please grant All Privileges in cPanel.";
+    }
+    if (in_array($mysqlCode, [2002, 2003, 2005], true) || stripos($rawMsg, 'Connection refused') !== false || stripos($rawMsg, 'No such file') !== false || stripos($rawMsg, 'php_network_getaddresses') !== false) {
+        return "Unable to reach the database server. Please verify the Database Host (usually localhost).";
+    }
+    if ($mysqlCode === 2006 || stripos($rawMsg, 'server has gone away') !== false || stripos($rawMsg, 'Lost connection') !== false) {
+        return "Database server timed out during setup. Please try again or check your hosting timeout limits.";
+    }
+    if ($mysqlCode === 1050 || stripos($rawMsg, 'already exists') !== false) {
+        return "This database already contains existing tables. Please select an empty database or clear it first.";
+    }
+    if ($mysqlCode === 1146 || stripos($rawMsg, "doesn't exist") !== false) {
+        return "Database import was incomplete (a required table is missing). Please verify install/database.sql is uploaded properly.";
+    }
+    if ($mysqlCode === 1062 || stripos($rawMsg, 'Duplicate entry') !== false) {
+        return "Duplicate data found in database. Please use a fresh, empty database for installation.";
+    }
+    if ($mysqlCode === 1114 || stripos($rawMsg, 'disk full') !== false || stripos($rawMsg, 'No space left') !== false) {
+        return "Your hosting disk or database storage quota is full. Free up some space in cPanel and try again.";
+    }
+    if (stripos($rawMsg, 'database.sql') !== false) {
+        return "Required file install/database.sql is missing. Please re-upload the install folder.";
+    }
+    if (stripos($rawMsg, 'configuration') !== false || stripos($rawMsg, 'Permission denied') !== false || stripos($rawMsg, 'failed to open stream') !== false) {
+        return "Cannot write pp-config.php due to folder permissions. Set your site root folder permission to 0755 in cPanel.";
+    }
+
+    return $stage !== ''
+        ? "Setup could not complete during {$stage}. Please verify your database details and server permissions, then try again."
+        : "Could not complete this step. Please check your details and try again.";
+}
+
+function checkRewrite() {
+
+    if (function_exists('apache_get_modules')) {
+        return in_array('mod_rewrite', apache_get_modules());
+    }
+
+    $sw = strtolower($_SERVER['SERVER_SOFTWARE'] ?? '');
+    if (strpos($sw, 'litespeed') !== false) {
+        return true;
+    }
+
+    if (strpos($sw, 'nginx') !== false) {
+        return false;
+    }
+
+    return null;
+}
+
+$_SESSION['installer_csrf'] ??= bin2hex(random_bytes(32));
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $submittedToken = $_POST['installer_csrf'] ?? null;
+    if (!is_string($submittedToken) || !hash_equals($_SESSION['installer_csrf'], $submittedToken)) {
+        $_SESSION['installer_csrf'] = bin2hex(random_bytes(32));
+        $error = "Your setup session expired. Please submit the form again.";
+    } elseif ($step === 2) {
+
+        $db_host = trim((string) ($_POST['db_host'] ?? 'localhost'));
+        $db_name = trim((string) ($_POST['db_name'] ?? ''));
+        $db_user = trim((string) ($_POST['db_user'] ?? ''));
+        $db_pass = (string) ($_POST['db_pass'] ?? '');
+
+        if ($db_host === '' || !preg_match('/\A[a-zA-Z0-9.-]+\z/', $db_host)) {
+            $error = "Invalid Database Host. Usually this should be localhost.";
+        } elseif ($db_name === '' || !preg_match('/\A[a-zA-Z0-9_-]+\z/', $db_name)) {
+            $error = "Invalid Database Name. Use only letters, numbers, underscores (_), or hyphens (-).";
+        } elseif ($db_user === '') {
+            $error = "Please enter your Database Username.";
+        } else {
+            try {
+                $pdo = new PDO("mysql:host=$db_host;dbname=$db_name;charset=utf8", $db_user, $db_pass);
+                $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+                $_SESSION['db_host'] = $db_host;
+                $_SESSION['db_name'] = $db_name;
+                $_SESSION['db_user'] = $db_user;
+                $_SESSION['db_pass'] = $db_pass;
+
+                header('Location: ?step=3');
+                exit;
+            } catch (PDOException $e) {
+                $error = friendlyInstallerError($e, 'database connection');
+            }
         }
     } elseif ($step === 3) {
-        // Step 3, 4, 5, 6: Import SQL, Create Admin, Generate config, Lock installer
-        $admin_name = $_POST['admin_name'] ?? '';
-        $admin_email = $_POST['admin_email'] ?? '';
-        $admin_pass = $_POST['admin_pass'] ?? '';
-        $admin_pass_confirm = $_POST['admin_pass_confirm'] ?? '';
+
+        $admin_name = trim((string) ($_POST['admin_name'] ?? ''));
+        $admin_email = trim((string) ($_POST['admin_email'] ?? ''));
+        $admin_pass = (string) ($_POST['admin_pass'] ?? '');
+        $admin_pass_confirm = (string) ($_POST['admin_pass_confirm'] ?? '');
 
         $db_host = $_SESSION['db_host'] ?? '';
         $db_name = $_SESSION['db_name'] ?? '';
         $db_user = $_SESSION['db_user'] ?? '';
         $db_pass = $_SESSION['db_pass'] ?? '';
 
-        if (empty($admin_email) || empty($admin_pass) || empty($db_name)) {
-            $error = "All fields are required!";
+        if ($db_name === '' || $db_user === '' || $db_host === '') {
+            $error = "Your database session expired. Please go back to Step 2 and reconnect your database.";
+        } elseif ($admin_name === '') {
+            $error = "Please enter the Admin Full Name.";
+        } elseif ($admin_email === '' || !filter_var($admin_email, FILTER_VALIDATE_EMAIL)) {
+            $error = "Please enter a valid Admin Email Address.";
+        } elseif (strlen($admin_pass) < 6) {
+            $error = "Password must be at least 6 characters long.";
         } elseif ($admin_pass !== $admin_pass_confirm) {
-            $error = "Passwords do not match!";
+            $error = "Passwords do not match. Please re-enter both password fields.";
         } else {
+            $guard = @fopen(__DIR__.'/.installer-running', 'c');
+            if (!$guard || !flock($guard, LOCK_EX | LOCK_NB) || is_file($config_file) || is_file($install_lock)) {
+                $error = "Installation is already running or completed. If a previous attempt stopped, delete install/.installer-running and try again.";
+            } else {
+            $installation_stage = 'database connection';
             try {
                 $pdo = new PDO("mysql:host=$db_host;dbname=$db_name;charset=utf8", $db_user, $db_pass);
                 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+                $pdo->exec("SET SESSION sql_mode = ''");
+                $pdo->exec("SET FOREIGN_KEY_CHECKS = 0");
 
-                // Step 4: Import SQL
                 $sql_file = __DIR__ . '/database.sql';
                 if (file_exists($sql_file)) {
                     $sql = file_get_contents($sql_file);
-                    
-                    // Remove SQL line comments starting with --
+
                     $sql = preg_replace('/^--.*$/m', '', $sql);
-                    // Remove SQL block comments but keep MySQL conditional execution comments /*! ... */
+
                     $sql = preg_replace('/^\/\*(?!!).*?\*\/$/sm', '', $sql);
 
-                    // Basic split for queries
                     $queries = explode(';', $sql);
-                    foreach ($queries as $query) {
+                    foreach ($queries as $query_index => $query) {
                         $query = trim($query);
                         if (!empty($query)) {
+                            $installation_stage = 'database import, statement ' . ($query_index + 1);
+
+                            if (preg_match('/^(?:INSERT\s+INTO|CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+`?([a-zA-Z0-9_]+)`?/i', $query, $query_table)) {
+                                $installation_stage .= ', table ' . $query_table[1];
+                            }
                             $pdo->exec($query);
                         }
                     }
-                    
-                    // Clean up any demo data from the imported SQL file
-                    $tables_to_clean = ['pp_customer', 'pp_transaction', 'pp_sms_data', 'pp_api', 'pp_invoice', 'pp_invoice_items', 'pp_payment_link', 'pp_payment_link_field', 'pp_device', 'pp_browser_log', 'pp_webhook_log', 'pp_gateways', 'pp_gateways_parameter', 'pp_domain', 'pp_faq', 'pp_currency'];
+
+                    $pdo->exec("SET FOREIGN_KEY_CHECKS = 0");
+                    $tables_to_clean = ['pp_login_session_meta', 'pp_browser_log', 'pp_customer', 'pp_transaction', 'pp_sms_data', 'pp_api', 'pp_invoice', 'pp_invoice_items', 'pp_payment_link', 'pp_payment_link_field', 'pp_device', 'pp_webhook_log', 'pp_gateways', 'pp_gateways_parameter', 'pp_domain', 'pp_faq', 'pp_currency', 'pp_notifications', 'pp_system_logs', 'pp_admin_audit', 'pp_balance_verification'];
                     foreach ($tables_to_clean as $table) {
-                        $pdo->exec('TRUNCATE TABLE ' . $table);
+                        $installation_stage = 'clearing installation seed data, table ' . $table;
+                        $pdo->exec('TRUNCATE TABLE `' . $table . '`');
                     }
-                    
-                    // Insert default BDT currency so general settings can be saved
-                    $pdo->exec("INSERT INTO pp_currency (brand_id, code, symbol, rate, created_date, updated_date) VALUES ('9675068878', 'BDT', '৳', 1.00000000, NOW(), NOW())");
-                    // Dynamically generate the site URL base
-                    $protocol = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http");
+                    $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
+
+                    $installation_stage = 'creating default currencies, table pp_currency';
+                    $defaultCurrencies = [
+                        ['BDT', '৳', 1.00000000],
+                        ['USD', '$', 125.00000000],
+                        ['USDT', '₮', 138.00000000],
+                        ['EUR', '€', 135.00000000],
+                        ['GBP', '£', 158.00000000],
+                        ['INR', '₹', 1.45000000],
+                        ['AED', 'د.إ', 34.00000000],
+                    ];
+                    $curStmt = $pdo->prepare("INSERT INTO pp_currency (brand_id, code, symbol, rate, created_date, updated_date) VALUES ('9675068878', ?, ?, ?, NOW(), NOW())");
+                    foreach ($defaultCurrencies as $dc) {
+                        $curStmt->execute($dc);
+                    }
+
+                    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                        || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+                        || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+                    $protocol = $isHttps ? "https" : "http";
                     $domain = $_SERVER['HTTP_HOST'];
                     $dir = dirname($_SERVER['PHP_SELF']);
-                    // Remove '/install' if the installer was accessed directly
+
                     if (basename($dir) === 'install') {
                         $dir = dirname($dir);
                     }
                     $dir = rtrim($dir, '/\\');
                     $dynamic_site_url = $protocol . "://" . $domain . $dir . '/';
-                    
+
                     $default_favicon = $dynamic_site_url . 'assets/images/default_favicon.png';
                     $default_logo = $dynamic_site_url . 'assets/images/logo-light.png';
 
-                    $pdo->exec("UPDATE pp_brands SET name='Profess0rPay', favicon='$default_favicon', logo='$default_logo', redirect_url='', support_email_address='--', support_phone_number='--', support_website='--', whatsapp_number='--', telegram='--', facebook_messenger='--', facebook_page='--'");
+                    $installation_stage = 'configuring brand and application settings';
+                    $pdo->exec("UPDATE pp_brands SET name='Profess0rPay', autoExchange='disabled', favicon='$default_favicon', logo='$default_logo', redirect_url='', support_email_address='--', support_phone_number='--', support_website='--', whatsapp_number='--', telegram='--', facebook_messenger='--', facebook_page='--'");
                     $default_link_logo = $dynamic_site_url . 'assets/images/default_link.png';
                     $pdo->exec("UPDATE pp_env SET value='$default_link_logo' WHERE option_name = 'payment-link-default-logo'");
                     $pdo->exec("UPDATE pp_env SET value='--' WHERE option_name IN ('last-auto-update-check', 'last-update-version-name', 'last-update-version')");
-                    
+                    $verCheck = $pdo->query("SELECT COUNT(*) FROM pp_env WHERE option_name = 'pp_version'")->fetchColumn();
+                    if ((int)$verCheck > 0) {
+                        $pdo->exec("UPDATE pp_env SET value='2.0.0' WHERE option_name = 'pp_version'");
+                    } else {
+                        $pdo->exec("INSERT INTO pp_env (brand_id, option_name, value) VALUES ('0', 'pp_version', '2.0.0')");
+                    }
+
                 } else {
                     throw new Exception("database.sql file not found!");
                 }
-                // Step 5: Admin Account Creation
-                $hashed_pass = password_hash($admin_pass, PASSWORD_BCRYPT); // Match existing system's hashing
-                $stmt = $pdo->prepare("DELETE FROM pp_admin"); // Clear existing admins
+
+                $installation_stage = 'creating admin account, table pp_admin';
+                $hashed_pass = password_hash($admin_pass, PASSWORD_BCRYPT); 
+                $stmt = $pdo->prepare("DELETE FROM pp_admin"); 
                 $stmt->execute();
-                
-                $a_id = "0242809184"; // Must match the default permission record in database.sql
-                $stmt = $pdo->prepare("INSERT INTO pp_admin (a_id, full_name, username, email, password, status, role) VALUES (?, ?, 'admin', ?, ?, 'active', 'super_admin')");
+
+                $a_id = "0242809184"; 
+                $stmt = $pdo->prepare("INSERT INTO pp_admin (a_id, full_name, username, email, password, status, role, created_date, updated_date) VALUES (?, ?, 'admin', ?, ?, 'active', 'admin', NOW(), NOW())");
                 $stmt->execute([$a_id, $admin_name, $admin_email, $hashed_pass]);
 
-                // Update Config File
-                $config_file = dirname(__DIR__) . '/pp-config.php';
+                $installation_stage = 'writing application configuration';
                 $config_content = "<?php\n";
-                $config_content .= "    \$db_host = '$db_host';\n";
-                $config_content .= "    \$db_port = '3306';\n";
-                $config_content .= "    \$db_user = '$db_user';\n";
-                $config_content .= "    \$db_pass = '$db_pass';\n";
-                $config_content .= "    \$db_name = '$db_name';\n";
-                $config_content .= "    \$db_prefix = 'pp_';\n";
-                $config_content .= "?>\n";
-                file_put_contents($config_file, $config_content);
+                foreach (['db_host' => $db_host, 'db_port' => '3306', 'db_user' => $db_user, 'db_pass' => $db_pass, 'db_name' => $db_name, 'db_prefix' => 'pp_'] as $name => $value) {
+                    $config_content .= '$'.$name.' = '.var_export($value, true).";\n";
+                }
+                $temporaryConfig = dirname($config_file).'/.pp-config-'.bin2hex(random_bytes(12));
+                try {
+                    if (file_put_contents($temporaryConfig, $config_content, LOCK_EX) !== strlen($config_content)
+                        || is_file($config_file) || !rename($temporaryConfig, $config_file)) {
+                        throw new RuntimeException('Could not save the application configuration.');
+                    }
+                    @chmod($config_file, 0644);
+                } finally {
+                    if (is_file($temporaryConfig)) unlink($temporaryConfig);
+                }
 
-                // Step 6: Create install.lock
+                $isHttpsDone = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                    || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+                    || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+                $protocol_done = $isHttpsDone ? 'https' : 'http';
+                $domain_done   = $_SERVER['HTTP_HOST'];
+                $dir_done      = dirname($_SERVER['PHP_SELF']);
+                if (basename($dir_done) === 'install') {
+                    $dir_done = dirname($dir_done);
+                }
+                $dir_done = rtrim($dir_done, '/\\');
+                $base_url_done = $protocol_done . '://' . $domain_done . $dir_done . '/';
+                $_SESSION['install_base_url'] = $base_url_done;
+
+                $installation_stage = 'locking installer';
                 file_put_contents($install_lock, 'locked');
-                
-                // Clear session
-                session_destroy();
-                
+                if (!is_dir(dirname(__DIR__) . '/.git') && is_file($sql_file)) {
+                    @unlink($sql_file);
+                }
+
                 header('Location: ?step=4');
                 exit;
 
-            } catch (Exception $e) {
-                $error = "Installation Error: " . $e->getMessage();
+            } catch (Throwable $e) {
+                $error = friendlyInstallerError($e, $installation_stage);
+            } finally {
+                if (is_resource($guard)) {
+                    @flock($guard, LOCK_UN);
+                    @fclose($guard);
+                }
+                if (is_file(__DIR__ . '/.installer-running')) {
+                    @unlink(__DIR__ . '/.installer-running');
+                }
+            }
             }
         }
     }
@@ -210,239 +361,640 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Profess0rPay Setup Wizard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <title>Install Profess0rPay v2.0</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Inter', sans-serif; background: #f4f7fe; }
-        .step-active { background: #e2136e; color: white; border-color: #e2136e; }
-        .step-inactive { background: white; color: #9ca3af; border-color: #d1d5db; }
-        .step-completed { background: #10b981; color: white; border-color: #10b981; }
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f8fafc;
+            background-image: radial-gradient(circle at 18% 15%, rgba(37, 99, 235, .07) 0, transparent 42%), radial-gradient(circle at 82% 85%, rgba(37, 99, 235, .06) 0, transparent 45%);
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px 16px;
+            -webkit-font-smoothing: antialiased;
+        }
+        .wiz-shell {
+            width: 100%;
+            max-width: 860px;
+            background: #ffffff;
+            border: 1px solid #e4e4e7;
+            border-radius: 18px;
+            box-shadow: 0 20px 50px -15px rgba(15, 23, 42, .1), 0 4px 14px -4px rgba(15, 23, 42, .04);
+            display: grid;
+            grid-template-columns: 270px minmax(0, 1fr);
+            overflow: hidden;
+            min-height: 540px;
+        }
+        .wiz-side {
+            background: #fafafa;
+            border-right: 1px solid #e4e4e7;
+            padding: 32px 26px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .wiz-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 34px;
+        }
+        .wiz-brand-ico {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: #2563eb;
+            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            box-shadow: 0 6px 14px rgba(37, 99, 235, .28);
+        }
+        .wiz-brand-name {
+            font-size: 17px;
+            font-weight: 800;
+            letter-spacing: -.02em;
+            color: #09090b;
+            line-height: 1.15;
+        }
+        .wiz-brand-ver {
+            display: inline-block;
+            margin-top: 2px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #2563eb;
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            padding: 1px 7px;
+            border-radius: 999px;
+        }
+        .wiz-steps {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+        .wiz-steps::before {
+            content: "";
+            position: absolute;
+            left: 15px;
+            top: 16px;
+            bottom: 16px;
+            width: 2px;
+            background: #e4e4e7;
+        }
+        .wiz-step {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            align-items: flex-start;
+            gap: 13px;
+        }
+        .wiz-dot {
+            width: 32px;
+            height: 32px;
+            border-radius: 999px;
+            border: 2px solid #d4d4d8;
+            background: #ffffff;
+            color: #71717a;
+            font-size: 13px;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: all .18s;
+        }
+        .wiz-step.is-active .wiz-dot {
+            border-color: #2563eb;
+            background: #2563eb;
+            color: #ffffff;
+            box-shadow: 0 0 0 4px rgba(37, 99, 235, .15);
+        }
+        .wiz-step.is-done .wiz-dot {
+            border-color: #16a34a;
+            background: #16a34a;
+            color: #ffffff;
+        }
+        .wiz-step-title {
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #71717a;
+            line-height: 1.3;
+            margin-top: 2px;
+        }
+        .wiz-step.is-active .wiz-step-title,
+        .wiz-step.is-done .wiz-step-title { color: #09090b; }
+        .wiz-step-sub {
+            font-size: 11.5px;
+            color: #a1a1aa;
+            margin-top: 2px;
+        }
+        .wiz-side-foot {
+            margin-top: 28px;
+            padding-top: 16px;
+            border-top: 1px solid #e4e4e7;
+            font-size: 12px;
+            color: #71717a;
+            line-height: 1.5;
+        }
+
+        .wiz-main {
+            padding: 36px 38px;
+            display: flex;
+            flex-direction: column;
+        }
+        .wiz-heading {
+            margin: 0 0 6px;
+            font-size: 22px;
+            font-weight: 800;
+            letter-spacing: -.02em;
+            color: #09090b;
+        }
+        .wiz-sub {
+            margin: 0 0 24px;
+            font-size: 13.5px;
+            color: #64748b;
+            line-height: 1.5;
+        }
+        .wiz-alert {
+            padding: 12px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 500;
+            line-height: 1.5;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+        }
+        .wiz-alert-err { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
+        .wiz-alert-warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+        .wiz-alert-info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; }
+
+        .req-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-bottom: 26px;
+        }
+        .req-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 15px;
+            border-radius: 11px;
+            border: 1px solid #e4e4e7;
+            background: #ffffff;
+        }
+        .req-row.ok { border-color: #bbf7d0; background: #f0fdf4; }
+        .req-row.bad { border-color: #fecaca; background: #fef2f2; }
+        .req-row.warn { border-color: #fed7aa; background: #fff7ed; }
+        .req-name { font-size: 13.5px; font-weight: 600; color: #18181b; }
+        .req-note { font-size: 12px; color: #64748b; margin-top: 3px; }
+        .req-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .req-badge.ok { background: #dcfce7; color: #15803d; }
+        .req-badge.bad { background: #fee2e2; color: #b91c1c; }
+        .req-badge.warn { background: #ffedd5; color: #c2410c; }
+        .req-badge.info { background: #dbeafe; color: #1d4ed8; }
+
+        .wiz-form { display: flex; flex-direction: column; gap: 16px; }
+        .wiz-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+        .wiz-label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: #18181b;
+            margin-bottom: 6px;
+        }
+        .wiz-label .req { color: #dc2626; margin-left: 1px; font-size: 12px; vertical-align: super; line-height: 0; }
+        .wiz-input-wrap { position: relative; }
+        .wiz-input {
+            width: 100%;
+            height: 41px;
+            padding: 0 13px;
+            border: 1px solid #d4d4d8;
+            border-radius: 10px;
+            font-size: 14px;
+            font-family: inherit;
+            color: #09090b;
+            background: #ffffff;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+            outline: none;
+            transition: border-color .15s, box-shadow .15s;
+        }
+        .wiz-input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, .14), 0 1px 2px rgba(15, 23, 42, .05);
+        }
+        .wiz-eye {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            border: 0;
+            background: transparent;
+            color: #71717a;
+            cursor: pointer;
+            padding: 4px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .wiz-eye:hover { color: #09090b; }
+
+        .wiz-actions {
+            margin-top: auto;
+            padding-top: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .wiz-actions.end { justify-content: flex-end; }
+        .wiz-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            height: 41px;
+            padding: 0 20px;
+            border-radius: 10px;
+            font-size: 13.5px;
+            font-weight: 600;
+            font-family: inherit;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background .15s, border-color .15s, transform .12s;
+        }
+        .wiz-btn-primary {
+            border: 1px solid #2563eb;
+            background: #2563eb;
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, .24);
+        }
+        .wiz-btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+        .wiz-btn-primary:disabled { background: #cbd5e1; border-color: #cbd5e1; color: #64748b; box-shadow: none; cursor: not-allowed; }
+        .wiz-btn-ghost {
+            border: 1px solid #d4d4d8;
+            background: #ffffff;
+            color: #3f3f46;
+        }
+        .wiz-btn-ghost:hover { background: #f4f4f5; color: #09090b; }
+
+        .wiz-spinner {
+            width: 30px;
+            height: 30px;
+            border: 3px solid #dbeafe;
+            border-top-color: #2563eb;
+            border-radius: 50%;
+            margin: 0 auto 10px;
+            animation: wizSpin .75s linear infinite;
+        }
+        @keyframes wizSpin { to { transform: rotate(360deg); } }
+
+        .wiz-done { text-align: center; padding: 14px 0; }
+        .wiz-done-ico {
+            width: 68px;
+            height: 68px;
+            border-radius: 50%;
+            background: #dcfce7;
+            color: #16a34a;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 18px;
+            box-shadow: 0 0 0 8px #f0fdf4;
+        }
+        .wiz-code {
+            display: block;
+            background: #1e293b;
+            color: #e2e8f0;
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 11.5px;
+            margin-top: 8px;
+            overflow-x: auto;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+
+        @media (max-width: 760px) {
+            .wiz-shell { grid-template-columns: 1fr; }
+            .wiz-side { border-right: 0; border-bottom: 1px solid #e4e4e7; padding: 22px 20px; }
+            .wiz-brand { margin-bottom: 18px; }
+            .wiz-steps { flex-direction: row; justify-content: space-between; gap: 8px; }
+            .wiz-steps::before { display: none; }
+            .wiz-step { flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+            .wiz-step-sub, .wiz-side-foot { display: none; }
+            .wiz-main { padding: 24px 20px; }
+            .wiz-grid-2 { grid-template-columns: 1fr; }
+        }
     </style>
 </head>
-<body class="min-h-screen flex items-center justify-center p-4">
+<body>
+    <div class="wiz-shell">
+        <aside class="wiz-side">
+            <div>
+                <div class="wiz-brand">
+                    <span class="wiz-brand-ico">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                    </span>
+                    <div>
+                        <div class="wiz-brand-name">Profess0rPay</div>
+                        <span class="wiz-brand-ver">v2.0</span>
+                    </div>
+                </div>
 
-    <div class="w-full max-w-3xl bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row min-h-[500px]">
-        <!-- Sidebar Steps -->
-        <div class="w-full md:w-1/3 bg-gray-50 border-r border-gray-100 p-8 flex flex-col">
-            <h2 class="text-xl font-bold text-gray-800 mb-8 flex items-center gap-2">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e2136e" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-                Profess0rPay
-            </h2>
-            
-            <div class="relative flex-1">
-                <div class="absolute left-[15px] top-4 bottom-4 w-0.5 bg-gray-200"></div>
-                
-                <div class="relative z-10 flex flex-col gap-8">
-                    <!-- Step 1 -->
-                    <div class="flex items-center gap-4">
-                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center font-bold text-sm <?= $step > 1 ? 'step-completed' : ($step == 1 ? 'step-active' : 'step-inactive') ?>">
-                            <?= $step > 1 ? '✓' : '1' ?>
+                <div class="wiz-steps">
+                    <div class="wiz-step <?= $step > 1 ? 'is-done' : ($step == 1 ? 'is-active' : '') ?>">
+                        <div class="wiz-dot"><?= $step > 1 ? '✓' : '1' ?></div>
+                        <div>
+                            <div class="wiz-step-title">Requirements</div>
+                            <div class="wiz-step-sub">PHP &amp; extensions</div>
                         </div>
-                        <span class="font-medium <?= $step >= 1 ? 'text-gray-900' : 'text-gray-400' ?>">Requirements</span>
                     </div>
-                    <!-- Step 2 -->
-                    <div class="flex items-center gap-4">
-                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center font-bold text-sm <?= $step > 2 ? 'step-completed' : ($step == 2 ? 'step-active' : 'step-inactive') ?>">
-                            <?= $step > 2 ? '✓' : '2' ?>
+                    <div class="wiz-step <?= $step > 2 ? 'is-done' : ($step == 2 ? 'is-active' : '') ?>">
+                        <div class="wiz-dot"><?= $step > 2 ? '✓' : '2' ?></div>
+                        <div>
+                            <div class="wiz-step-title">Database</div>
+                            <div class="wiz-step-sub">MySQL credentials</div>
                         </div>
-                        <span class="font-medium <?= $step >= 2 ? 'text-gray-900' : 'text-gray-400' ?>">Database</span>
                     </div>
-                    <!-- Step 3 -->
-                    <div class="flex items-center gap-4">
-                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center font-bold text-sm <?= $step > 3 ? 'step-completed' : ($step == 3 ? 'step-active' : 'step-inactive') ?>">
-                            <?= $step > 3 ? '✓' : '3' ?>
+                    <div class="wiz-step <?= $step > 3 ? 'is-done' : ($step == 3 ? 'is-active' : '') ?>">
+                        <div class="wiz-dot"><?= $step > 3 ? '✓' : '3' ?></div>
+                        <div>
+                            <div class="wiz-step-title">Admin Account</div>
+                            <div class="wiz-step-sub">Owner login setup</div>
                         </div>
-                        <span class="font-medium <?= $step >= 3 ? 'text-gray-900' : 'text-gray-400' ?>">Admin Setup</span>
                     </div>
-                    <!-- Step 4 -->
-                    <div class="flex items-center gap-4">
-                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center font-bold text-sm <?= $step == 4 ? 'step-completed' : 'step-inactive' ?>">
-                            <?= $step == 4 ? '✓' : '4' ?>
+                    <div class="wiz-step <?= $step == 4 ? 'is-done' : '' ?>">
+                        <div class="wiz-dot"><?= $step == 4 ? '✓' : '4' ?></div>
+                        <div>
+                            <div class="wiz-step-title">Finish</div>
+                            <div class="wiz-step-sub">Ready to accept payments</div>
                         </div>
-                        <span class="font-medium <?= $step == 4 ? 'text-gray-900' : 'text-gray-400' ?>">Finish</span>
                     </div>
                 </div>
             </div>
-        </div>
 
-        <!-- Main Content -->
-        <div class="w-full md:w-2/3 p-8">
-            
-            <?php if($error): ?>
-                <div class="mb-6 p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm font-medium">
-                    <?= htmlspecialchars($error) ?>
+            <div class="wiz-side-foot">
+                Self-hosted payment gateway setup wizard. Takes under 2 minutes.
+            </div>
+        </aside>
+
+        <main class="wiz-main">
+            <?php if ($error): ?>
+                <div class="wiz-alert wiz-alert-err">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <span><?= htmlspecialchars($error) ?></span>
                 </div>
             <?php endif; ?>
 
-            <!-- STEP 1: REQUIREMENTS -->
-            <?php if($step == 1): 
+            <?php if ($step == 1):
                 $reqs = checkRequirements();
                 $all_passed = !in_array(false, $reqs, true);
+                $rewrite_status = checkRewrite();
             ?>
-                <h3 class="text-2xl font-bold text-gray-800 mb-2">Server Requirements</h3>
-                <p class="text-gray-500 mb-8 text-sm">Please ensure your server meets all the requirements below to proceed.</p>
-                
-                <div class="space-y-4 mb-8">
-                    <div class="flex justify-between items-center p-4 border rounded-lg <?= $reqs['php'] ? 'border-green-100 bg-green-50' : 'border-red-100 bg-red-50' ?>">
-                        <span class="font-medium text-gray-700">PHP 8.1+</span>
-                        <span class="<?= $reqs['php'] ? 'text-green-600' : 'text-red-600' ?> font-bold"><?= $reqs['php'] ? 'Passed' : 'Failed' ?></span>
+                <h1 class="wiz-heading">Server Requirements</h1>
+                <p class="wiz-sub">Verify that your hosting environment meets all requirements before installing Profess0rPay v2.0.</p>
+
+                <div class="req-list">
+                    <div class="req-row <?= $reqs['php'] ? 'ok' : 'bad' ?>">
+                        <div>
+                            <div class="req-name">PHP Version (8.3 – 8.4)</div>
+                            <div class="req-note">Detected PHP <?= htmlspecialchars(PHP_VERSION) ?></div>
+                        </div>
+                        <span class="req-badge <?= $reqs['php'] ? 'ok' : 'bad' ?>"><?= $reqs['php'] ? '✓ Passed' : '✗ Failed' ?></span>
                     </div>
-                    <div class="flex justify-between items-center p-4 border rounded-lg <?= $reqs['pdo'] ? 'border-green-100 bg-green-50' : 'border-red-100 bg-red-50' ?>">
-                        <span class="font-medium text-gray-700">PDO MySQL Extension</span>
-                        <span class="<?= $reqs['pdo'] ? 'text-green-600' : 'text-red-600' ?> font-bold"><?= $reqs['pdo'] ? 'Passed' : 'Failed' ?></span>
+                    <div class="req-row <?= $reqs['pdo'] ? 'ok' : 'bad' ?>">
+                        <div class="req-name">PDO MySQL Extension</div>
+                        <span class="req-badge <?= $reqs['pdo'] ? 'ok' : 'bad' ?>"><?= $reqs['pdo'] ? '✓ Enabled' : '✗ Missing' ?></span>
                     </div>
-                    <div class="flex justify-between items-center p-4 border rounded-lg <?= $reqs['curl'] ? 'border-green-100 bg-green-50' : 'border-red-100 bg-red-50' ?>">
-                        <span class="font-medium text-gray-700">cURL Extension</span>
-                        <span class="<?= $reqs['curl'] ? 'text-green-600' : 'text-red-600' ?> font-bold"><?= $reqs['curl'] ? 'Passed' : 'Failed' ?></span>
+                    <div class="req-row <?= $reqs['curl'] ? 'ok' : 'bad' ?>">
+                        <div class="req-name">cURL Extension</div>
+                        <span class="req-badge <?= $reqs['curl'] ? 'ok' : 'bad' ?>"><?= $reqs['curl'] ? '✓ Enabled' : '✗ Missing' ?></span>
+                    </div>
+                    <div class="req-row <?= $reqs['mbstring'] ? 'ok' : 'bad' ?>">
+                        <div class="req-name">Mbstring Extension</div>
+                        <span class="req-badge <?= $reqs['mbstring'] ? 'ok' : 'bad' ?>"><?= $reqs['mbstring'] ? '✓ Enabled' : '✗ Missing' ?></span>
+                    </div>
+                    <div class="req-row <?= $reqs['writable'] ? 'ok' : 'bad' ?>">
+                        <div>
+                            <div class="req-name">Site Folder Writable</div>
+                            <?php if (!$reqs['writable']): ?>
+                                <div class="req-note">Set your site root folder permission to 0755 in cPanel so pp-config.php can be created.</div>
+                            <?php endif; ?>
+                        </div>
+                        <span class="req-badge <?= $reqs['writable'] ? 'ok' : 'bad' ?>"><?= $reqs['writable'] ? '✓ Writable' : '✗ Not Writable' ?></span>
+                    </div>
+                    <div class="req-row <?= $rewrite_status === false ? 'warn' : ($rewrite_status === true ? 'ok' : '') ?>">
+                        <div>
+                            <div class="req-name">URL Rewriting (mod_rewrite)</div>
+                            <?php if ($rewrite_status === false): ?>
+                                <div class="req-note">Nginx detected — make sure rewrite rules are configured in nginx.conf.</div>
+                            <?php elseif ($rewrite_status === null): ?>
+                                <div class="req-note">Auto-detection unavailable on this SAPI (most cPanel hosts enable it by default).</div>
+                            <?php endif; ?>
+                        </div>
+                        <span class="req-badge <?= $rewrite_status === false ? 'warn' : ($rewrite_status === true ? 'ok' : 'info') ?>">
+                            <?= $rewrite_status === true ? '✓ Detected' : ($rewrite_status === false ? '⚠ Check' : 'ℹ Auto') ?>
+                        </span>
                     </div>
                 </div>
 
-                <div class="flex justify-end">
-                    <?php if($all_passed): ?>
-                        <a href="?step=2" class="px-6 py-2.5 bg-[#e2136e] hover:bg-[#c90f5f] text-white font-medium rounded-lg transition-colors">Continue</a>
+                <div class="wiz-actions end">
+                    <?php if ($all_passed): ?>
+                        <a href="?step=2" class="wiz-btn wiz-btn-primary">Continue &rarr;</a>
                     <?php else: ?>
-                        <button disabled class="px-6 py-2.5 bg-gray-300 text-gray-500 font-medium rounded-lg cursor-not-allowed">Fix errors to continue</button>
+                        <button type="button" class="wiz-btn wiz-btn-primary" disabled>Fix requirements to continue</button>
                     <?php endif; ?>
                 </div>
-            
-            <!-- STEP 2: DATABASE -->
-            <?php elseif($step == 2): ?>
-                <h3 class="text-2xl font-bold text-gray-800 mb-2">Database Setup</h3>
-                <p class="text-gray-500 mb-8 text-sm">Enter your MySQL database connection details.</p>
-                
-                <form method="POST" action="?step=2" class="space-y-5">
+
+            <?php elseif ($step == 2): ?>
+                <h1 class="wiz-heading">Database Connection</h1>
+                <p class="wiz-sub">Enter the MySQL database details created in your cPanel or server panel.</p>
+
+                <form method="POST" action="?step=2" class="wiz-form" autocomplete="off" style="flex:1;">
+                    <input type="hidden" name="installer_csrf" value="<?= htmlspecialchars($_SESSION['installer_csrf'], ENT_QUOTES, 'UTF-8') ?>">
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Database Host</label>
-                        <input type="text" name="db_host" value="localhost" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#e2136e] focus:border-[#e2136e] outline-none transition" required>
+                        <label class="wiz-label">Database Host<span class="req">*</span></label>
+                        <input type="text" name="db_host" value="<?= htmlspecialchars($_POST['db_host'] ?? 'localhost', ENT_QUOTES, 'UTF-8') ?>" placeholder="localhost" autocomplete="off" class="wiz-input" required>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Database Name</label>
-                        <input type="text" name="db_name" placeholder="e.g. profess0rpay_db" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#e2136e] focus:border-[#e2136e] outline-none transition" required>
+                        <label class="wiz-label">Database Name<span class="req">*</span></label>
+                        <input type="text" name="db_name" value="<?= htmlspecialchars($_POST['db_name'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="profess0rpay_db" autocomplete="off" class="wiz-input" required>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="wiz-grid-2">
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Database User</label>
-                            <input type="text" name="db_user" placeholder="e.g. root" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#e2136e] focus:border-[#e2136e] outline-none transition" required>
+                            <label class="wiz-label">Database User<span class="req">*</span></label>
+                            <input type="text" name="db_user" value="<?= htmlspecialchars($_POST['db_user'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="profess0rpay_user" autocomplete="off" class="wiz-input" required>
                         </div>
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Database Password</label>
-                            <input type="password" name="db_pass" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#e2136e] focus:border-[#e2136e] outline-none transition">
+                            <label class="wiz-label">Database Password</label>
+                            <input type="password" name="db_pass" placeholder="Enter database password" autocomplete="new-password" class="wiz-input">
                         </div>
                     </div>
 
-                    <div class="flex justify-between items-center pt-6">
-                        <a href="?step=1" class="text-gray-500 hover:text-gray-700 font-medium text-sm">Back</a>
-                        <button type="submit" class="px-6 py-2.5 bg-[#e2136e] hover:bg-[#c90f5f] text-white font-medium rounded-lg transition-colors flex items-center gap-2">
-                            Connect Database
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-                        </button>
+                    <div class="wiz-actions">
+                        <a href="?step=1" class="wiz-btn wiz-btn-ghost">&larr; Back</a>
+                        <button type="submit" class="wiz-btn wiz-btn-primary">Test &amp; Continue &rarr;</button>
                     </div>
                 </form>
 
-            <!-- STEP 3: ADMIN SETUP -->
-            <?php elseif($step == 3): ?>
-                <h3 class="text-2xl font-bold text-gray-800 mb-2">Admin Account</h3>
-                <p class="text-gray-500 mb-8 text-sm">Create the super admin account to manage your gateway.</p>
-                
-                <form method="POST" action="?step=3" class="space-y-5" id="adminForm">
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Admin Name</label>
-                        <input type="text" name="admin_name" value="Admin" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#e2136e] focus:border-[#e2136e] outline-none transition" required>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Email Address</label>
-                        <input type="email" name="admin_email" placeholder="admin@domain.com" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#e2136e] focus:border-[#e2136e] outline-none transition" required>
-                    </div>
-                    <div class="relative">
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
-                        <input type="password" name="admin_pass" id="admin_pass" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#e2136e] focus:border-[#e2136e] outline-none transition" required minlength="6">
-                        <button type="button" onclick="togglePassword('admin_pass', this)" class="absolute right-3 top-9 text-gray-400 hover:text-gray-600">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                        </button>
-                    </div>
-                    <div class="relative">
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Confirm Password</label>
-                        <input type="password" name="admin_pass_confirm" id="admin_pass_confirm" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#e2136e] focus:border-[#e2136e] outline-none transition" required minlength="6">
-                        <button type="button" onclick="togglePassword('admin_pass_confirm', this)" class="absolute right-3 top-9 text-gray-400 hover:text-gray-600">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                        </button>
-                    </div>
-                    <div id="password-error" class="text-sm font-medium text-red-500 hidden bg-red-50 p-3 rounded-lg border border-red-100"></div>
+            <?php elseif ($step == 3): ?>
+                <h1 class="wiz-heading">Create Admin Account</h1>
+                <p class="wiz-sub">Set up the primary administrator credentials for your Profess0rPay dashboard.</p>
 
-                    <div id="installing-ui" style="display:none;" class="text-center py-4">
-                        <svg class="animate-spin h-8 w-8 text-[#e2136e] mx-auto mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                        <p class="text-sm text-gray-600 font-medium">Installing Database... Please wait.</p>
+                <form method="POST" action="?step=3" class="wiz-form" id="adminForm" style="flex:1;">
+                    <input type="hidden" name="installer_csrf" value="<?= htmlspecialchars($_SESSION['installer_csrf'], ENT_QUOTES, 'UTF-8') ?>">
+                    <div class="wiz-grid-2">
+                        <div>
+                            <label class="wiz-label">Full Name<span class="req">*</span></label>
+                            <input type="text" name="admin_name" value="<?= htmlspecialchars($_POST['admin_name'] ?? 'Admin', ENT_QUOTES, 'UTF-8') ?>" placeholder="Profess0rPay Admin" class="wiz-input" required>
+                        </div>
+                        <div>
+                            <label class="wiz-label">Email Address<span class="req">*</span></label>
+                            <input type="email" name="admin_email" value="<?= htmlspecialchars($_POST['admin_email'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="admin@profess0rpay.com" class="wiz-input" required>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="wiz-label">Password<span class="req">*</span></label>
+                        <div class="wiz-input-wrap">
+                            <input type="password" name="admin_pass" id="admin_pass" class="wiz-input" style="padding-right:42px;" required minlength="6" placeholder="Minimum 6 characters">
+                            <button type="button" class="wiz-eye" onclick="togglePassword('admin_pass', this)" aria-label="Toggle password">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="wiz-label">Confirm Password<span class="req">*</span></label>
+                        <div class="wiz-input-wrap">
+                            <input type="password" name="admin_pass_confirm" id="admin_pass_confirm" class="wiz-input" style="padding-right:42px;" required minlength="6" placeholder="Re-enter password">
+                            <button type="button" class="wiz-eye" onclick="togglePassword('admin_pass_confirm', this)" aria-label="Toggle password">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="flex justify-between items-center pt-6" id="btn-group">
-                        <a href="?step=2" class="text-gray-500 hover:text-gray-700 font-medium text-sm">Back</a>
-                        <button type="submit" class="px-6 py-2.5 bg-[#e2136e] hover:bg-[#c90f5f] text-white font-medium rounded-lg transition-colors flex items-center gap-2">
-                            Install Profess0rPay
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-                        </button>
+                    <div id="password-error" class="wiz-alert wiz-alert-err" style="display:none;margin-bottom:0;"></div>
+
+                    <div id="installing-ui" style="display:none;text-align:center;padding:18px 0;">
+                        <div class="wiz-spinner"></div>
+                        <div style="font-size:13.5px;font-weight:600;color:#334155;">Importing database &amp; configuring Profess0rPay v2.0...</div>
+                    </div>
+
+                    <div class="wiz-actions" id="btn-group">
+                        <a href="?step=2" class="wiz-btn wiz-btn-ghost">&larr; Back</a>
+                        <button type="submit" class="wiz-btn wiz-btn-primary">Install Profess0rPay &rarr;</button>
                     </div>
                 </form>
                 <script>
                     function togglePassword(inputId, btn) {
-                        const input = document.getElementById(inputId);
+                        var input = document.getElementById(inputId);
                         if (input.type === 'password') {
                             input.type = 'text';
-                            btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+                            btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
                         } else {
                             input.type = 'password';
-                            btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+                            btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
                         }
                     }
                     document.getElementById('adminForm').addEventListener('submit', function(e) {
-                        const errDiv = document.getElementById('password-error');
-                        errDiv.classList.add('hidden');
-                        
+                        var errDiv = document.getElementById('password-error');
+                        errDiv.style.display = 'none';
                         if (document.getElementById('admin_pass').value !== document.getElementById('admin_pass_confirm').value) {
                             e.preventDefault();
-                            errDiv.textContent = 'Passwords do not match!';
-                            errDiv.classList.remove('hidden');
+                            errDiv.textContent = 'Passwords do not match. Please check and try again.';
+                            errDiv.style.display = 'flex';
                         } else {
-                            document.getElementById('installing-ui').style.display='block'; 
-                            document.getElementById('btn-group').style.display='none';
+                            document.getElementById('installing-ui').style.display = 'block';
+                            document.getElementById('btn-group').style.display = 'none';
                         }
                     });
                 </script>
 
-            <!-- STEP 4: SUCCESS -->
-            <?php elseif($step == 4): ?>
-                <div class="text-center py-8">
-                    <div class="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
-                        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+            <?php elseif ($step == 4):
+                $base_url_done = $_SESSION['install_base_url'] ?? '';
+                if (empty($base_url_done)) {
+                    $isHttpsDone = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                    || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+                    || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+                $protocol_done = $isHttpsDone ? 'https' : 'http';
+                    $domain_done   = $_SERVER['HTTP_HOST'];
+                    $dir_done      = dirname($_SERVER['PHP_SELF']);
+                    if (basename($dir_done) === 'install') {
+                        $dir_done = dirname($dir_done);
+                    }
+                    $dir_done = rtrim($dir_done, '/\\');
+                    $base_url_done = $protocol_done . '://' . $domain_done . $dir_done . '/';
+                }
+                $admin_login_url = rtrim($base_url_done, '/') . '/admin/login';
+                $rewrite_ok = checkRewrite();
+            ?>
+                <div class="wiz-done">
+                    <div class="wiz-done-ico">
+                        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                     </div>
-                    <h3 class="text-3xl font-bold text-gray-800 mb-2">Installation Successful!</h3>
-                    <p class="text-gray-500 mb-8">Profess0rPay has been successfully installed on your server.</p>
-                    
-                    <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-8 text-sm text-yellow-800 text-left flex gap-3 items-start">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="flex-shrink-0 mt-0.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                        <p><strong>Security Warning:</strong> For security reasons, please delete the <b>install</b> folder immediately from your server file manager.</p>
+                    <h1 class="wiz-heading">Installation Complete!</h1>
+                    <p class="wiz-sub" style="margin-bottom:20px;">Profess0rPay v2.0 has been installed and configured successfully.</p>
+
+                    <?php if ($rewrite_ok === false): ?>
+                    <div class="wiz-alert wiz-alert-warn" style="text-align:left;flex-direction:column;gap:4px;">
+                        <strong>Nginx Rewrite Rule Required</strong>
+                        <span>Add this rule inside your Nginx server block:</span>
+                        <code class="wiz-code">location / { try_files $uri $uri/ /index.php?page=$uri&amp;$args; }</code>
+                    </div>
+                    <?php elseif ($rewrite_ok === null): ?>
+                    <div class="wiz-alert wiz-alert-info" style="text-align:left;">
+                        <span>If you see a 404 after login, ensure <strong>mod_rewrite</strong> is enabled in your hosting panel (enabled by default on cPanel).</span>
+                    </div>
+                    <?php endif; ?>
+
+                    <div class="wiz-alert wiz-alert-info" style="text-align:left;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                        <span><strong>Auto Cleanup:</strong> <code>install/database.sql</code> has been removed and the <code>install</code> folder will auto-delete as soon as you open the Admin Panel.</span>
                     </div>
 
-                    <a href="../admin/login" class="inline-block px-8 py-3 bg-[#e2136e] hover:bg-[#c90f5f] text-white font-bold rounded-lg transition-colors shadow-lg shadow-pink-200">
-                        Go to Admin Panel (Auto redirecting in <span id="countdown">3</span>s...)
+                    <a href="<?= htmlspecialchars($admin_login_url) ?>" id="admin-link" class="wiz-btn wiz-btn-primary" style="width:100%;max-width:320px;">
+                        Go to Admin Panel &rarr; (<span id="countdown">5</span>s)
                     </a>
+                    <div style="margin-top:12px;font-size:12px;color:#71717a;">
+                        Direct URL: <a href="<?= htmlspecialchars($admin_login_url) ?>" style="color:#2563eb;text-decoration:none;"><?= htmlspecialchars($admin_login_url) ?></a>
+                    </div>
                 </div>
                 <script>
-                    let timeLeft = 3;
-                    const countdownEl = document.getElementById('countdown');
-                    const timer = setInterval(() => {
+                    var timeLeft = 5;
+                    var countdownEl = document.getElementById('countdown');
+                    var adminUrl = document.getElementById('admin-link').href;
+                    var timer = setInterval(function () {
                         timeLeft--;
-                        countdownEl.textContent = timeLeft;
+                        if (countdownEl) countdownEl.textContent = timeLeft;
                         if (timeLeft <= 0) {
                             clearInterval(timer);
-                            window.location.href = '../admin/login';
+                            window.location.href = adminUrl;
                         }
                     }, 1000);
                 </script>
             <?php endif; ?>
-
-        </div>
+        </main>
     </div>
-
 </body>
 </html>

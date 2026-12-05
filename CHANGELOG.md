@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-05
+### Added
+- **Official v2.0.0 Plugins & SDK Hub (`/admin/plugins`):** Dedicated authenticated Plugins page with search & category filters, plus 4 rebuilt v2.0.0 packages: **WooCommerce** (Classic + Checkout Blocks + HPOS), **WHMCS**, **SMM Panel** (atomic balance credit), and zero-dependency **PHP & Node.js SDKs**.
+- **Dedicated Support Tab (`/admin/support`) & Donate Us (`/admin/donate`):** Separated direct 1-on-1 Telegram Support (`@profess0rpay_bot`), GitHub Star & Bug Reports, and Quick Resources into a dedicated Support page alongside Binance Pay / Bybit Donate cards.
+- **Telegram Payment Alerts (`Brand Settings → Telegram Alerts`):** Added per-brand instant Telegram notifications for Completed and Pending Review payments with 1-click `Send Test Alert` and zero database migration.
+- **Smart Gateway Rules (`Gateways → Edit`):** Wired per-gateway `Underpaid/Overpaid Tolerance`, `Auto-Pending Above Amount`, `Enable Pending Payment`, and `Pause Payments During Specific Hours` (including overnight windows) into live checkout & verification.
+- **Cron Last Run Status & Redesigned SMTP Guide:** Added live `Last run` status pill to `System Settings → Cron Job` and redesigned the SMTP Setup Guide modal with 1-click `Auto-fill Gmail / cPanel Defaults`.
+- **Official Android Companion App (`v2.0.1`):** Standalone signed `Profess0rPay.apk` (`com.profess0rpay.app`) supporting 21 MFS & Bank senders (including PathaoPay), native Material UI dialogs, QR scan beep/haptic feedback, and clean onboarding/permissions flow.
+- **HMAC-SHA256 Outbound Webhooks & Signing Secret UI:** Outbound webhooks now sign requests with per-brand `X-PP-Signature` + `X-PP-Timestamp` (removing raw API key headers), with Reveal / Copy / 2-click Rotate controls in `Brand Settings → API Settings`.
+- **Default Payment Link Control & Code Regeneration:** Added Enable/Disable toggle in System Settings (returns `HTTP 404` when disabled) and 2-click inline `Regenerate` button for the Default Payment Link URL & QR.
+- **Reports PDF & CSV Export:** Fixed CSV downloads and added branded A4 PDF export in `/admin/reports`.
+- **Unified Filter Drawers, Breadcrumbs & Logs Tabs:** Standardized right-side `offcanvas-end` filter drawers across all 15 admin table pages, auto-hid `0` filter badges, unified `System Logs | Activity Log | Login & Sessions` into a centered 3-tab bar, and added consistent portal breadcrumbs.
+- **Modern Cobalt-Blue Admin & Auth Redesign:** Upgraded Admin Login, Forgot Password, 2FA Verification, and the 4-step Fresh Installer with a unified pastel-mesh card layout, clean `10px` form inputs, 6-box OTP inputs, Logo & Favicon Studio Cropper, and full Dark Mode support.
+- **Manual-First Multi-Currency & 5-Language Checkout RTL:** Streamlined currency management to 7 essential currencies with centralized conversion helpers, plus 30-day language persistence and automatic RTL direction for Arabic & Urdu.
+- **Automatic Installer Cleanup:** Fresh installations automatically remove `install/database.sql` on completion and clean up `install/` on first live login.
+
+### Security
+- **Signed Update Package Verification & Admin-Only Imports:** Hardened ZIP update/import with trusted signing key verification, safe path containment checks, and restricted `system-settings-import`, `system-settings-update-download`, and `system-settings-update-install` strictly to the owner `admin` role.
+- **Cross-Brand Staff Permission Isolation:** Enforced strict brand-ownership checks and privilege-escalation clamping across all 6 staff permission handlers (`staff-create`, `staff-permissions`, `staff-permission-bulk-action`, `staff-permission-delete`, `staff-brand-add`, `staff-update-permission`).
+- **Cross-Brand SMS Data Isolation:** Added `brand_id` scoping to `pp_sms_data` and `pp_device` (with automatic schema migration) so non-admin staff can only access SMS records belonging to their active brand.
+- **Database-Backed Login Rate Limiting:** Replaced session-only login failure counters with persistent per-account and per-IP rate limiting.
+
+### Fixed
+- **Companion App `Today received` Mismatch:** Fixed `pp-companion-payments.php` query to eliminate `LEFT JOIN pp_payment_push_events` row multiplication and align date filtering (`created_date`) with Admin Dashboard's `Today's Revenue`.
+- **Cron `/cron` 404 & Webhook Ref Length:** Fixed `/cron` route matching in `index.php` and expanded `pp_webhook_log.ref` to `VARCHAR(64)`.
+- **Multi-Brand Consistency:** Fixed brand creation defaults, customer email receipt brand lookup, brand deletion cleanup across all brand-scoped tables, and transaction bulk-action gateway scoping.
+- **Forgot Password SMTP Fallback & 2FA Redirect Fix:** Updated `ppDeliverTemporaryLogin()` to automatically use the Admin Panel's configured Brand SMTP settings when recovery environment variables are not set, and fixed the double `/admin/admin/dashboard` redirect path after 2FA verification.
+- **Installer Foreign Key Truncate Fix:** Wrapped fresh-install SQL import & table cleanup with `SET FOREIGN_KEY_CHECKS = 0` to prevent MySQL `1701` errors on `pp_browser_log`.
+- **Complete Mobile & Dark Mode Overhaul:** Fixed mobile layouts across Dashboard, Transactions, SMS Data, Devices, Payment Link Default modal, Donate, Support, API Docs, and Auth pages.
+
+## [1.3.4] - 2026-08-31
+### Added
+- **bKash Tokenized Checkout API Automation:** Seamless direct redirect to official bKash hosted payment page without rendering manual MFS instruction forms.
+- **Dynamic Error Logging & Troubleshooting System:** Integrated structured database logging for fatal errors and uncaught exceptions with a dedicated Admin Panel viewer.
+- **Receipt Generation & Merchant Auto-Redirect:** Enhanced checkout completion screen with high-resolution downloadable PNG receipts and an animated 8-second countdown progress bar returning to merchant callback.
+
+### Fixed
+- Fixed gateway rendering bug in `pp-functions.php` where API-based gateways in the MFS tab mistakenly rendered manual transaction ID input forms.
+- Fixed Javascript syntax errors in System Logs caused by unescaped backslashes in JSON strings.
+- Fixed Brand Logo updating issue on custom invoice pages.
+- Cleaned and updated release build packaging script to exclude all scratch/test/temporary files.
+
 ## [1.3.2] - 2026-07-13
 ### Added
 - Integrated PHPMailer to bypass native `mail()` restrictions on shared hosting environments (cPanel/LiteSpeed).
