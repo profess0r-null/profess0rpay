@@ -221,5 +221,6 @@ Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [L
 
 <div align="center">
   <br />
-  <sub>If Profess0rPay saves you fees and time, consider giving the repo a ⭐ &mdash; built by <a href="https://github.com/profess0r-null"><strong>profess0r-null</strong></a></sub>
+  <h3>⭐ If Profess0rPay saves you fees and time, consider giving this repo a Star!</h3>
+  <p><strong>Built with care by <a href="https://github.com/profess0r-null">profess0r-null</a></strong></p>
 </div>
