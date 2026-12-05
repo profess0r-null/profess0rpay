@@ -21,7 +21,7 @@ if (!defined('Profess0rPay_INIT')) {
     $selectedTimezone = $envVal('geneal-application-settings-default_timezone', 'Asia/Dhaka');
     $webhookLimit     = $envVal('geneal-application-settings-webhook_attempts_limit', '1');
     $homepageRedirect = $envVal('geneal-application-settings-homepageRedirect');
-    $defaultPaymentLink = $envVal('geneal-application-settings-defaultPaymentLink', 'disabled');
+    $defaultPaymentLink = $envVal('geneal-application-settings-defaultPaymentLink', 'enabled');
     $adminPath        = $envVal('geneal-application-settings-adminPath');
     $invoicePath      = $envVal('geneal-application-settings-invoicePath');
     $paymentLinkPath  = $envVal('geneal-application-settings-paymentLinkPath');

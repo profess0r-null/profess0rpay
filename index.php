@@ -138,7 +138,7 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                     if($response_brand['status'] == true && !empty($response_brand['response'])){
                         $brandRow = $response_brand['response'][0];
                         $dynamicNumericRoute = get_env('dynamicNumericRoute', $brandRow['brand_id']);
-                        if ($dynamicNumericRoute === 'enabled' && ($default_payment_link_enabled ?? 'disabled') === 'enabled') {
+                        if ($dynamicNumericRoute === 'enabled' && ($default_payment_link_enabled ?? 'enabled') === 'enabled') {
                             $target = rtrim($site_url, '/') . '/' . $path_payment_link . '/default/' . pp_get_default_payment_link_code($brandRow['brand_id']) . '?amount=' . $route;
                             echo '<script>location.replace(' . json_encode($target) . ');</script>';
                             exit;
@@ -1477,7 +1477,7 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                         $paymentLinkID = $param1;
 
                         if($paymentLinkID == "default"){
-                            if (($default_payment_link_enabled ?? 'disabled') !== 'enabled') {
+                            if (($default_payment_link_enabled ?? 'enabled') !== 'enabled') {
                                 if (file_exists(__DIR__ . '/pp-404.php')) {
                                     http_response_code(404);
                                     require __DIR__ . '/pp-404.php';
@@ -1991,7 +1991,7 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                    : 'https://' . $path_homepageRedirect;
                             header('Location: ' . $url, true, 302);
                             exit;
-                        } elseif (($default_payment_link_enabled ?? 'disabled') === 'enabled') {
+                        } elseif (($default_payment_link_enabled ?? 'enabled') === 'enabled') {
                             $response_brand = json_decode(getData($db_prefix.'brands','LIMIT 1', '* FROM', []),true);
                             if($response_brand['status'] == true && !empty($response_brand['response'])){
                                 $brandRow = $response_brand['response'][0];

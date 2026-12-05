@@ -126,7 +126,7 @@
     $path_admin = 'admin';
     $path_cron = 'cron';
     $path_homepageRedirect = '';
-    $default_payment_link_enabled = 'disabled';
+    $default_payment_link_enabled = 'enabled';
 
     if(file_exists(__DIR__ . '/pp-functions.php')){
         if (isset($pp_functions_loaded)) {
@@ -168,7 +168,7 @@
             $path_admin = ($value = get_env('geneal-application-settings-adminPath')) && $value !== '--' ? $value : 'admin';
             $path_cron = ($value = get_env('geneal-application-settings-cronPath')) && $value !== '--' ? $value : 'cron';
             $path_homepageRedirect = ($value = get_env('geneal-application-settings-homepageRedirect')) && $value !== '--' ? $value : '';
-            $default_payment_link_enabled = ($value = get_env('geneal-application-settings-defaultPaymentLink')) && $value !== '--' ? $value : 'disabled';
+            $default_payment_link_enabled = ($value = get_env('geneal-application-settings-defaultPaymentLink')) && $value !== '--' ? $value : 'enabled';
 
             $response_addonLoader = json_decode(getData($db_prefix.'addon',' WHERE status = "active" ORDER BY 1 DESC '),true);
             foreach ($response_addonLoader['response'] as $row) {
