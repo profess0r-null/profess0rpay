@@ -8617,6 +8617,29 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         exit;
                     }
 
+                    // Smooth bridge for v1.3.x 4-step updater: Step 3 already installed v2.0.0 files,
+                    // so Step 4 (which sends target_version) only needs to clean up & return success.
+                    $legacyStep = (string)($_POST['step'] ?? '');
+                    $legacyTarget = trim((string)($_POST['target_version'] ?? ''));
+                    if ($legacyStep === '4' && $legacyTarget !== '') {
+                        try {
+                            $tmpRoot = realpath(__DIR__ . '/../tmp');
+                            if ($tmpRoot) {
+                                foreach (glob($tmpRoot . '/update_*') ?: [] as $d) {
+                                    if (is_dir($d)) deleteFolder($d); elseif (is_file($d)) @unlink($d);
+                                }
+                                @unlink($tmpRoot . '/update.lock');
+                                @unlink($tmpRoot . '/update.zip');
+                            }
+                            $pdo = connectDatabase();
+                            if ($pdo) {
+                                $pdo->prepare("INSERT INTO `{$db_prefix}update_logs` (`version`, `status`, `log`, `created_at`) VALUES (?, 'Success', 'Upgraded smoothly from v1.x to v2.0.0.', ?)")->execute([$legacyTarget, getCurrentDatetime('Y-m-d H:i:s')]);
+                            }
+                        } catch (\Throwable $e) {}
+                        echo json_encode(['status' => 'success', 'version' => $legacyTarget]);
+                        exit;
+                    }
+
                     require_once __DIR__ . '/class-updater.php';
                     $userRow = $global_user_response['response'][0] ?? [];
                     $permData = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true) ?: [];
