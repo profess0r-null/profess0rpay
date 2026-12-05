@@ -132,20 +132,41 @@ All 4 integration packages are bundled inside your Admin Panel under **Plugins (
 ## 🏗️ System Architecture
 
 ```mermaid
-flowchart TD
-    A["Customer Checkout"] -->|Pays via MFS / Bangla QR / Bank| B["Profess0rPay Checkout"]
-    B --> C["bKash / Nagad / Rocket / PathaoPay / Banks"]
-    D["Android Companion App v2.0.1"] -->|HTTPS SMS Sync| E["SMS Verification Pool"]
-    E -.->|Tolerance & Rule Match| B
-    B -->|Completed| F["HMAC-SHA256 Webhook Dispatcher"]
-    B -->|Instant Alert| G["Merchant Telegram Bot & SMTP Receipt"]
-    F -->|Signed POST| H["WooCommerce / WHMCS / Custom App"]
+flowchart LR
+    subgraph Input["1. Customer & SMS Sync"]
+        direction TB
+        C(["Customer Checkout<br/>MFS · Bangla QR · Bank"])
+        A(["Android App v2.0.1<br/>21 Official Senders"])
+    end
 
-    style A fill:#0151F9,color:#ffffff,stroke:#0151F9
-    style B fill:#0F172A,color:#ffffff,stroke:#0F172A
-    style D fill:#16A34A,color:#ffffff,stroke:#16A34A
-    style F fill:#7C3AED,color:#ffffff,stroke:#7C3AED
-    style G fill:#0EA5E9,color:#ffffff,stroke:#0EA5E9
+    subgraph Core["2. Verification Engine"]
+        direction TB
+        P(["Profess0rPay Core<br/>Rules · Tolerance · Anti-Dupe"])
+        S[("SMS Pool")]
+        A -->|HTTPS Sync| S
+        S -.->|Auto Match| P
+    end
+
+    subgraph Output["3. Instant Delivery"]
+        direction TB
+        W(["HMAC-SHA256 Webhook<br/>WooCommerce · WHMCS · API"])
+        N(["Merchant & Customer Alerts<br/>Telegram Bot · SMTP Receipt"])
+    end
+
+    C -->|Pays| P
+    P -->|Signed POST| W
+    P -->|Notify| N
+
+    style Input fill:transparent,stroke:#334155,stroke-width:1px,stroke-dasharray:4 4
+    style Core fill:transparent,stroke:#2563EB,stroke-width:1.5px,stroke-dasharray:4 4
+    style Output fill:transparent,stroke:#334155,stroke-width:1px,stroke-dasharray:4 4
+
+    style C fill:#1D4ED8,color:#FFFFFF,stroke:#3B82F6,stroke-width:1.5px
+    style A fill:#047857,color:#FFFFFF,stroke:#10B981,stroke-width:1.5px
+    style S fill:#1E293B,color:#E2E8F0,stroke:#475569,stroke-width:1.5px
+    style P fill:#0F172A,color:#FFFFFF,stroke:#3B82F6,stroke-width:2px
+    style W fill:#6D28D9,color:#FFFFFF,stroke:#8B5CF6,stroke-width:1.5px
+    style N fill:#0369A1,color:#FFFFFF,stroke:#38BDF8,stroke-width:1.5px
 ```
 
 ---
