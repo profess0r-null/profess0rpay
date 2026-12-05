@@ -523,20 +523,52 @@ if (!defined('Profess0rPay_INIT')) {
             }, 5000);
         }
 
-        document.getElementById('update-status-text').innerText = 'Installing signed update';
-        document.getElementById('update-subtext').innerText = 'Downloading and verifying the release before installation.';
+        var barEl = document.getElementById('update-progress-bar');
+        var pctEl = document.getElementById('update-percent');
+        var stEl  = document.getElementById('update-status-text');
+        var subEl = document.getElementById('update-subtext');
+        var curPct = 6;
+        var progTimer = null;
+
+        function setProgress(pct, statusText, subText) {
+            curPct = pct;
+            if (barEl) barEl.style.width = pct + '%';
+            if (pctEl) pctEl.innerText = pct + '%';
+            if (statusText && stEl) stEl.innerText = statusText;
+            if (subText && subEl) subEl.innerText = subText;
+        }
+
+        function stopProgressTimer() {
+            if (progTimer) { clearInterval(progTimer); progTimer = null; }
+        }
+
+        setProgress(6, 'Downloading release package...', 'Fetching v' + targetVersion + ' from GitHub Releases.');
+        progTimer = setInterval(function () {
+            if (curPct < 28) {
+                setProgress(curPct + 4, 'Downloading release package...', 'Fetching v' + targetVersion + ' from GitHub Releases.');
+            } else if (curPct < 58) {
+                setProgress(curPct + 3, 'Verifying & extracting files...', 'Checking archive integrity and staging files.');
+            } else if (curPct < 84) {
+                setProgress(curPct + 2, 'Installing update...', 'Applying updated files while preserving your configuration.');
+            } else if (curPct < 93) {
+                setProgress(curPct + 1, 'Finalizing update...', 'Updating system version and cleaning temporary files.');
+            }
+        }, 650);
+
         $.ajax({
             type: 'POST', url: ENDPOINT, dataType: 'json', timeout: 310000,
             data: { action: 'process-system-update', step: 4, csrf_token: csrf },
             success: function (result) {
-                if (result.status !== 'success') { showError(result.message); return; }
-                document.getElementById('update-progress-bar').style.width = '100%';
-                document.getElementById('update-percent').innerText = '100%';
-                document.getElementById('update-status-text').innerText = 'Update installed';
+                stopProgressTimer();
+                if (!result || result.status !== 'success') { showError((result && result.message) ? result.message : 'Update failed.'); return; }
+                setProgress(100, 'Update installed!', 'System updated to v' + result.version + '. Reloading...');
                 showToast(true, 'Update installed', 'System updated to v' + result.version);
                 setTimeout(function () { load_content('System Update', UPDATE_URL, 'nav-item-system-settings'); }, 1500);
             },
-            error: function () { showError('Could not confirm the update. Reload the update page before retrying.'); }
+            error: function () {
+                stopProgressTimer();
+                showError('Could not confirm the update. Reload the update page before retrying.');
+            }
         });
     }
 
