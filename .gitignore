@@ -1,41 +1,26 @@
+# Configuration & runtime lockfiles
 /pp-config.php
+/install/install.lock
+.env
+.env.*
+
+# Logs & archives
 /error_log
 *.log
-
-chat_history_backup*.md
-project_recovery_state.md
-
 *.zip
 *.tar.gz
 *.rar
 *.bak
 
-# Local Development & Debug Scripts
-.agents/
-PipraPay_Temp/
-zip_temp/
-bkash_debug.php
-bkash_tester.php
-pp-debug.php
-create_release.php
-find_bracket.php
-check_zip.php
-scratch_test.php
-test.php
-test2.php
-test_devices.php
-diff_*.txt
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 
-# Temporary application files
+# Temporary & runtime upload directories
 pp-content/tmp/*
 !pp-content/tmp/.gitkeep
-
-# Local runtime uploads, lockfiles & separate sub-projects
-/install/install.lock
-.vscode/
-piprapayv2apk/
-telegram-support-bot/
-profess0rpay-plugins/
 pp-media/storage/*
 !pp-media/storage/.htaccess
 !pp-media/storage/.gitkeep
