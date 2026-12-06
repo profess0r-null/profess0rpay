@@ -173,6 +173,10 @@ flowchart LR
 
 ## 📲 Installation & Deployment
 
+### 🎬 Video Walkthrough (2-Minute cPanel Install)
+
+https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
+
 ### Fresh Install (cPanel / VPS — Under 2 Minutes)
 1. Download **`Profess0rPay-v2.0.zip`** from **[GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest)**.
 2. Upload and extract it into your web root (e.g. `public_html`).
