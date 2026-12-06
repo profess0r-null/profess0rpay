@@ -9982,6 +9982,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
         }
         $iosSender = trim((string)($_POST['sender'] ?? ''));
         $iosMsg = trim(str_replace(["\r\n", "\r"], "\n", (string)($_POST['message'] ?? '')));
+        if ($iosMsg === '') {
+            header('Content-Type: application/json');
+            echo json_encode(['status' => 'false', 'message' => 'Empty SMS message ignored.']);
+            exit;
+        }
         $iosSim = trim((string)($_POST['simSlot'] ?? ($_POST['sim_slot'] ?? 'sim1')));
         if ($iosSender === '' || senderWhitelist($iosSender) === false) {
             if (preg_match('/\bbKash\b|You\s+have\s+received\s+(?:payment\s+)?Tk\s+[\d,.]+\s+from\s+01\d{9}.*TrxID|Cash\s+In\s+Tk\s+[\d,.]+\s+from\s+01\d{9}.*TrxID/is', $iosMsg)) $iosSender = 'bKash';
