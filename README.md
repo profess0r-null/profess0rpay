@@ -64,11 +64,9 @@ Traditional payment gateways take a percentage of every sale, delay settlements,
 
 ## 🖼️ Interface Preview
 
-<p align="center">
-  <img src="docs/demo/01-dashboard.png" alt="Profess0rPay v2.0 Admin Dashboard" width="100%" />
-  <br />
-  <sub><strong>Admin Dashboard</strong> &mdash; Real-time revenue overview, instant pending approval queue, and payment method breakdown</sub>
-</p>
+| Admin Dashboard &mdash; Light Mode | Admin Dashboard &mdash; Dark Mode |
+| :---: | :---: |
+| ![Admin Dashboard Light](docs/demo/01-dashboard.png) | ![Admin Dashboard Dark](docs/demo/01-dashboard-dark.png) |
 
 | Split-Pay Modern Checkout | Classic Mobile-First Checkout |
 | :---: | :---: |
