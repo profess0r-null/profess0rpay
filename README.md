@@ -35,6 +35,7 @@
 
 <p>
   <a href="#-why-profess0rpay">Why Profess0rPay</a> &bull;
+  <a href="#-interface-preview">UI Preview</a> &bull;
   <a href="#-supported-gateways">Gateways</a> &bull;
   <a href="#-core-features-v200">Features</a> &bull;
   <a href="#-official-plugins--sdks">Plugins &amp; SDKs</a> &bull;
@@ -58,6 +59,32 @@ Traditional payment gateways take a percentage of every sale, delay settlements,
 - **🏢 True Multi-Brand Architecture:** Manage multiple stores/brands from one install with isolated logos, favicons, currencies, SMTP, Telegram alerts, API keys, and staff roles.
 - **🔒 Hardened for Production:** Signed update packages, strict per-brand data isolation, DB-backed login rate limiting, 2FA, CSRF tokens, and HMAC-SHA256 webhooks (`X-PP-Signature`).
 - **🔌 Plug-and-Play Ecosystem:** Ready-to-install packages for **WooCommerce**, **WHMCS**, **SMM Panels**, plus zero-dependency **PHP & Node.js SDKs**.
+
+---
+
+## 🖼️ Interface Preview
+
+<p align="center">
+  <img src="docs/demo/01-dashboard.png" alt="Profess0rPay v2.0 Admin Dashboard" width="100%" />
+  <br />
+  <sub><strong>Admin Dashboard</strong> &mdash; Real-time revenue overview, instant pending approval queue, and payment method breakdown</sub>
+</p>
+
+| Split-Pay Modern Checkout | Classic Mobile-First Checkout |
+| :---: | :---: |
+| ![Split-Pay Checkout](docs/demo/02-checkout-split.png) | ![Classic Checkout](docs/demo/03-checkout-classic.png) |
+
+| 25+ MFS, Bangla QR, Bank &amp; Crypto Gateways | Transactions &amp; 1-Click Approve |
+| :---: | :---: |
+| ![Gateways](docs/demo/04-gateways.png) | ![Transactions](docs/demo/05-transactions.png) |
+
+| Analytics Reports (PDF &amp; CSV Export) | Official Plugins &amp; SDKs Hub |
+| :---: | :---: |
+| ![Reports](docs/demo/06-reports.png) | ![Plugins](docs/demo/07-plugins.png) |
+
+| Brand Settings (Telegram, SMTP, API, Themes) | 10-Second Android &amp; iPhone QR Pairing |
+| :---: | :---: |
+| ![Brand Settings](docs/demo/08-brand-settings.png) | ![Device Pairing](docs/demo/09-device-pairing.png) |
 
 ---
 
