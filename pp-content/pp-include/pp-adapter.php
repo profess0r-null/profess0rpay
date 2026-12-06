@@ -9984,9 +9984,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
         $iosMsg = trim(str_replace(["\r\n", "\r"], "\n", (string)($_POST['message'] ?? '')));
         $iosSim = trim((string)($_POST['simSlot'] ?? ($_POST['sim_slot'] ?? 'sim1')));
         if ($iosSender === '' || senderWhitelist($iosSender) === false) {
-            if (preg_match('/\bbKash\b/i', $iosMsg)) $iosSender = 'bKash';
-            elseif (preg_match('/\bNagad\b/i', $iosMsg)) $iosSender = 'NAGAD';
-            elseif (preg_match('/\bRocket\b|\bDBBL\b/i', $iosMsg)) $iosSender = '16216';
+            if (preg_match('/\bbKash\b|You\s+have\s+received\s+(?:payment\s+)?Tk\s+[\d,.]+\s+from\s+01\d{9}.*TrxID|Cash\s+In\s+Tk\s+[\d,.]+\s+from\s+01\d{9}.*TrxID/is', $iosMsg)) $iosSender = 'bKash';
+            elseif (preg_match('/\bNagad\b|Money\s+Received\.\s*Amount:\s*Tk.*TxnID:|Cash-In\s+Received\.\s*Amount:\s*Tk.*TxnID:/is', $iosMsg)) $iosSender = 'NAGAD';
+            elseif (preg_match('/\bRocket\b|\bDBBL\b|A\/C:.*Tk[\d,.]+.*TxnId:/is', $iosMsg)) $iosSender = '16216';
             elseif (preg_match('/\bUpay\b/i', $iosMsg)) $iosSender = 'Upay';
             elseif (preg_match('/\bPathao\b|received\s+payment\s+BDT/i', $iosMsg)) $iosSender = 'PathaoPay';
             elseif (preg_match('/(?:Tk\.?|BDT)\s*[\d,.]+\s+(?:Deposit|Credited).*A\/?C[:#]?/is', $iosMsg)) $iosSender = 'CITY BANK';
