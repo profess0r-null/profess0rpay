@@ -568,10 +568,12 @@ echo str_replace(
                         <div><strong>Shortcuts automation</strong><small>Set up once on the iPhone with the SIM.</small></div>
                     </div>
                     <ol class="ios-ol">
-                        <li>In <strong>Shortcuts</strong>, open <strong>Automation</strong> and create a <strong>Message</strong> automation.</li>
-                        <li>Set <strong>Message Contains</strong> to <strong>TrxID</strong> (or <strong>Deposit</strong> for Banks) and select <strong>Run Immediately</strong>.</li>
-                        <li>Add <strong>Get Contents of URL</strong>, paste the URL above and set the method to <strong>POST</strong>.</li>
-                        <li>Set Request Body to <strong>JSON</strong> with a text field <strong>message</strong> set to the message <strong>Content</strong>.</li>
+                        <li>Open Apple <strong>Shortcuts</strong> &rarr; <strong>Automation</strong> &rarr; tap <strong>+</strong> &rarr; choose <strong>Message</strong>.</li>
+                        <li>Tap <strong>Sender</strong> and change it to <strong>Message</strong>, then set <strong>contains</strong> to <strong>Tk</strong> (matches bKash, Nagad, Rocket, Upay &amp; Bank SMS in one automation).</li>
+                        <li>Tap the small <strong>&rsaquo;</strong> arrow next to <em>where</em>: turn <strong>Automation ON</strong> and <strong>Confirm Before Run OFF</strong> (or choose <strong>Run Immediately</strong> on older iOS).</li>
+                        <li>Add action <strong>Get Contents of URL</strong>, paste the Endpoint URL above, tap the small arrow, and change <strong>Method</strong> from GET to <strong>POST</strong>.</li>
+                        <li>Keep <strong>Request Body</strong> as <strong>JSON</strong> &rarr; tap <strong>Add new field &rarr; Text</strong> &rarr; enter key <strong>message</strong> and choose <strong>Shortcut Input</strong> from the keyboard bar as the value.</li>
+                        <li>Done! Leave the Shortcut saved &mdash; test by receiving a real payment SMS (don&rsquo;t tap manual Play &blacktriangleright; since it has no SMS input).</li>
                     </ol>
                 </div>
                 <div class="ios-card">
@@ -580,7 +582,7 @@ echo str_replace(
                         <div><strong>JSON body</strong></div>
                     </div>
                     <span class="ios-code-pill">message</span>
-                    <div style="font-size:13.5px;color:#475569;line-height:1.5;">The full SMS text. Provider, amount and transaction ID are read from it.</div>
+                    <div style="font-size:13.5px;color:#475569;line-height:1.5;">Set to <strong>Shortcut Input</strong>. Provider (bKash, Nagad, Rocket, Banks), amount, and TrxID are auto-detected from the SMS text.</div>
                 </div>
                 <div class="ios-warn">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:2px;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
