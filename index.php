@@ -15,6 +15,10 @@
         date_default_timezone_set('UTC');
     }
 
+    if (is_file(__DIR__ . '/debug.txt')) {
+        @unlink(__DIR__ . '/debug.txt');
+    }
+
     
     function pp_missing_file_error(string $missing_file): void {
         http_response_code(500);

@@ -18,6 +18,7 @@ A major milestone release introducing a redesigned Cobalt-Blue & Dark Mode Admin
 - **Signed Update & Import Packages:** Verified signing keys, safe path containment checks, and owner `admin`-only restriction for system imports and updates.
 - **Cross-Brand Isolation:** Enforced strict brand-ownership and privilege-escalation clamping across all staff permission handlers and per-brand `brand_id` isolation for SMS payment records.
 - **Persistent Login Rate Limiting:** Database-backed per-account and per-IP login lockout resistant to session rotation.
+- **Legacy `debug.txt` Cleanup (`GHSA-c34x-r8c3-p3w4`):** API debug logging to `debug.txt` is removed, `.htaccess` blocks access, and any leftover `debug.txt` from `v1.3.2–v1.3.4` is automatically deleted on load (upgrading users on Nginx may also delete it manually).
 
 ---
 
