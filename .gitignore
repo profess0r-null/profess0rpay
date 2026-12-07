@@ -8,6 +8,7 @@
 /error_log
 *.log
 *.zip
+!plugins/*.zip
 *.tar.gz
 *.rar
 *.bak
