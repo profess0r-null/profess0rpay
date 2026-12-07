@@ -85,6 +85,11 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
         pp_missing_file_error('pp-content/pp-include/pp-functions.php');
     }
 
+    if (!class_exists('Profess0rPayLogger') && file_exists(__DIR__ . '/pp-content/pp-include/pp-error-logger.php')) {
+        require_once __DIR__ . '/pp-content/pp-include/pp-error-logger.php';
+        Profess0rPayLogger::register();
+    }
+
     require_once __DIR__.'/pp-content/pp-include/pp-browser-errors.php';
     if (pp_resolve_page($_GET, $_SERVER) === 'browser-error-report') {
         pp_receive_browser_error(__DIR__.'/pp-config.php');

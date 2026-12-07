@@ -3,6 +3,10 @@ if (!defined('Profess0rPay_INIT')) {
     exit('Direct access not allowed');
 }
 
+if (!class_exists('Profess0rPayLogger') && file_exists(__DIR__ . '/../../../pp-include/pp-error-logger.php')) {
+    require_once __DIR__ . '/../../../pp-include/pp-error-logger.php';
+}
+
 $logsRole = $global_user_response['response'][0]['role'] ?? '';
 if ($logsRole !== '' && $logsRole !== 'admin') {
     http_response_code(403);
