@@ -1,6 +1,11 @@
 {
   "minTotal": 65,
-  "initialized": false,
-  "archivedTotal": 0,
-  "assets": {}
+  "initialized": true,
+  "archivedTotal": 2,
+  "assets": {
+    "535668779": 9,
+    "536873550": 3,
+    "537716703": 49,
+    "848626610": 2
+  }
 }
