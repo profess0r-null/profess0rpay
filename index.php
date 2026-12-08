@@ -87,7 +87,6 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
 
     if (!class_exists('Profess0rPayLogger') && file_exists(__DIR__ . '/pp-content/pp-include/pp-error-logger.php')) {
         require_once __DIR__ . '/pp-content/pp-include/pp-error-logger.php';
-        Profess0rPayLogger::register();
     }
 
     require_once __DIR__.'/pp-content/pp-include/pp-browser-errors.php';
