@@ -1,0 +1,105 @@
+name: Track Persistent Release Downloads
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  release:
+    types: [published, edited, deleted, released]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-downloads:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute persistent download count
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          node <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          const statePath = path.join('.github', 'badges', 'downloads-state.json');
+          const badgePath = path.join('.github', 'badges', 'downloads.json');
+
+          const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+          state.assets = state.assets || {};
+          state.minTotal = Number(state.minTotal || 65);
+          state.archivedTotal = Number(state.archivedTotal || 0);
+
+          async function fetchAllReleases() {
+            const all = [];
+            for (let page = 1; page <= 10; page++) {
+              const res = await fetch(`https://api.github.com/repos/${process.env.REPO}/releases?per_page=100&page=${page}`, {
+                headers: {
+                  'Authorization': `Bearer ${process.env.GH_TOKEN}`,
+                  'Accept': 'application/vnd.github+json',
+                  'User-Agent': 'Profess0rPay-Download-Tracker'
+                }
+              });
+              if (!res.ok) throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
+              const batch = await res.json();
+              if (!Array.isArray(batch) || batch.length === 0) break;
+              all.push(...batch);
+              if (batch.length < 100) break;
+            }
+            return all;
+          }
+
+          (async () => {
+            const releases = await fetchAllReleases();
+            let currentSum = 0;
+
+            for (const rel of releases) {
+              for (const asset of (rel.assets || [])) {
+                const id = String(asset.id);
+                const count = Number(asset.download_count || 0);
+                currentSum += count;
+                state.assets[id] = Math.max(Number(state.assets[id] || 0), count);
+              }
+            }
+
+            if (!state.initialized) {
+              if (currentSum < state.minTotal) {
+                state.archivedTotal = state.minTotal - currentSum;
+              }
+              state.initialized = true;
+            }
+
+            const assetSum = Object.values(state.assets).reduce((acc, v) => acc + Number(v || 0), 0);
+            const total = Math.max(state.minTotal, state.archivedTotal + assetSum);
+
+            const badge = {
+              schemaVersion: 1,
+              label: 'Downloads',
+              message: String(total),
+              color: '16A34A'
+            };
+
+            fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + '\n');
+            fs.writeFileSync(badgePath, JSON.stringify(badge, null, 2) + '\n');
+            console.log(`Persistent downloads updated: ${total} (archived=${state.archivedTotal}, trackedAssets=${Object.keys(state.assets).length})`);
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF
+
+      - name: Commit updated count if changed
+        run: |
+          if [ -n "$(git status --porcelain .github/badges/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/badges/downloads.json .github/badges/downloads-state.json
+            git commit -m "chore: update persistent download count"
+            git push
+          else
+            echo "No download count change."
+          fi

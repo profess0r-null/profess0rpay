@@ -19,7 +19,7 @@
     <img src="https://img.shields.io/github/v/release/profess0r-null/profess0rpay?style=for-the-badge&color=0151F9&label=Release" alt="Latest Release" />
   </a>
   <a href="https://github.com/profess0r-null/profess0rpay/releases">
-    <img src="https://img.shields.io/github/downloads/profess0r-null/profess0rpay/total?style=for-the-badge&color=16A34A&label=Downloads" alt="Downloads" />
+    <img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/profess0r-null/profess0rpay/main/.github/badges/downloads.json&style=for-the-badge" alt="Downloads" />
   </a>
   <img src="https://img.shields.io/badge/PHP-8.3%20%E2%80%93%208.4-777BB4?style=for-the-badge&logo=php&logoColor=white" alt="PHP 8.3 - 8.4" />
   <a href="https://github.com/profess0r-null/profess0rpay-app">
