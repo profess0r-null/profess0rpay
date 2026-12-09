@@ -94,14 +94,58 @@ final class Profess0rPayUpdater
         return null;
     }
 
+    public static function progressFile(?string $root = null): string
+    {
+        $dir = $root ?? dirname(__DIR__, 2);
+        return sys_get_temp_dir().'/profess0rpay-update-progress-'.hash('sha256', $dir).'.json';
+    }
+
+    public static function readProgress(?string $root = null): array
+    {
+        $file = self::progressFile($root);
+        if (!is_file($file)) {
+            return ['active' => false, 'percent' => 0, 'stage' => 'idle', 'label' => '', 'detail' => ''];
+        }
+        $raw = @file_get_contents($file);
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($data)) {
+            return ['active' => false, 'percent' => 0, 'stage' => 'idle', 'label' => '', 'detail' => ''];
+        }
+        return $data;
+    }
+
+    private function writeProgress(string $root, int $percent, string $stage, string $label, string $detail, bool $active = true): void
+    {
+        $payload = [
+            'active' => $active,
+            'percent' => max(0, min(100, $percent)),
+            'stage' => $stage,
+            'label' => $label,
+            'detail' => $detail,
+            'ts' => time(),
+        ];
+        @file_put_contents(self::progressFile($root), json_encode($payload), LOCK_EX);
+    }
+
     public function applyLatest(string $currentVersion): string
     {
+        $root = dirname(__DIR__, 2);
+        $this->writeProgress($root, 2, 'preflight', 'Checking server requirements...', 'Verifying permissions and latest release.');
         $errors = $this->checkPreflight();
-        if ($errors) throw new InvalidArgumentException(implode(' ', $errors));
+        if ($errors) {
+            $this->writeProgress($root, 0, 'error', 'Preflight failed', implode(' ', $errors), false);
+            throw new InvalidArgumentException(implode(' ', $errors));
+        }
         $release = $this->getLatestRelease();
         $version = ltrim((string) ($release['tag_name'] ?? ''), 'vV');
-        if (!preg_match('/\A[0-9]+(?:\.[0-9]+){1,3}\z/', $version)) throw new InvalidArgumentException('The release version could not be verified.');
-        if (version_compare($version, $currentVersion, '<')) throw new InvalidArgumentException('Cannot downgrade to an older version.');
+        if (!preg_match('/\A[0-9]+(?:\.[0-9]+){1,3}\z/', $version)) {
+            $this->writeProgress($root, 0, 'error', 'Release error', 'The release version could not be verified.', false);
+            throw new InvalidArgumentException('The release version could not be verified.');
+        }
+        if (version_compare($version, $currentVersion, '<')) {
+            $this->writeProgress($root, 0, 'error', 'Downgrade blocked', 'Cannot downgrade to an older version.', false);
+            throw new InvalidArgumentException('Cannot downgrade to an older version.');
+        }
 
         $url = null;
         $prefix = 'https://github.com/'.self::REPOSITORY.'/releases/download/';
@@ -112,9 +156,11 @@ final class Profess0rPayUpdater
                 break;
             }
         }
-        if ($url === null) throw new InvalidArgumentException('The release has no downloadable ZIP package.');
+        if ($url === null) {
+            $this->writeProgress($root, 0, 'error', 'No ZIP asset', 'The release has no downloadable ZIP package.', false);
+            throw new InvalidArgumentException('The release has no downloadable ZIP package.');
+        }
 
-        $root = dirname(__DIR__, 2);
         $lock = fopen(sys_get_temp_dir().'/profess0rpay-update-'.hash('sha256', $root).'.lock', 'c');
         if (!$lock) throw new RuntimeException('Could not initialize the update lock.');
         $staging = null;
@@ -124,29 +170,37 @@ final class Profess0rPayUpdater
             $archive = $staging.'/release.zip';
             mkdir($staging.'/files', 0700);
             mkdir($staging.'/originals', 0700);
-            $this->download($url, $archive);
+            $this->writeProgress($root, 5, 'download', 'Downloading release v'.$version.'...', 'Connecting to GitHub Releases...');
+            $this->download($url, $archive, $root, $version);
+            $this->writeProgress($root, 55, 'extract', 'Extracting release files...', 'Verifying archive integrity...');
             if (getenv('PP_UPDATE_PUBLIC_KEY')) {
                 ppExtractSignedUpdate($archive, $staging.'/files', $root);
                 $versionFile = $staging.'/files/update.json';
                 $details = is_file($versionFile) ? json_decode(file_get_contents($versionFile), true) : null;
                 if (($details['version'] ?? null) !== $version) throw new InvalidArgumentException('The signed package version differs from the release version.');
             } else {
-                $this->extractSafeGithubZip($archive, $staging.'/files');
+                $this->extractSafeGithubZip($archive, $staging.'/files', $root);
             }
+            $this->writeProgress($root, 80, 'install', 'Installing updated files...', 'Preserving your configuration and database.');
             $this->install($staging, $root);
+            $this->writeProgress($root, 97, 'finalize', 'Finalizing update...', 'Cleaning up temporary staging files.');
             return $version;
+        } catch (Throwable $e) {
+            $this->writeProgress($root, 0, 'error', 'Update failed', $e->getMessage(), false);
+            throw $e;
         } finally {
             if ($staging !== null) deleteFolder($staging);
             fclose($lock);
         }
     }
 
-    private function download(string $url, string $destination): void
+    private function download(string $url, string $destination, string $root, string $version): void
     {
         $handle = curl_init($url);
         $file = fopen($destination, 'xb');
         if (!$handle || !$file) throw new RuntimeException('Could not prepare the release download.');
         $received = 0;
+        $lastWrite = 0.0;
         try {
             curl_setopt_array($handle, [
                 CURLOPT_FOLLOWLOCATION => true,
@@ -157,7 +211,24 @@ final class Profess0rPayUpdater
                 CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_USERAGENT => 'Profess0rPay-Updater',
                 CURLOPT_CONNECTTIMEOUT => 10,
-                CURLOPT_TIMEOUT => 120,
+                CURLOPT_TIMEOUT => 180,
+                CURLOPT_NOPROGRESS => false,
+                CURLOPT_PROGRESSFUNCTION => function ($ch, $dlTotal, $dlNow) use ($root, $version, &$lastWrite): int {
+                    $now = microtime(true);
+                    if ($dlNow > 0 && ($now - $lastWrite >= 0.35 || ($dlTotal > 0 && $dlNow >= $dlTotal))) {
+                        $lastWrite = $now;
+                        $mbNow = number_format($dlNow / 1048576, 1);
+                        if ($dlTotal > 0) {
+                            $pct = 5 + (int) round(min(1.0, $dlNow / $dlTotal) * 50);
+                            $mbTot = number_format($dlTotal / 1048576, 1);
+                            $this->writeProgress($root, $pct, 'download', 'Downloading release v'.$version.'...', $mbNow.' MB / '.$mbTot.' MB downloaded');
+                        } else {
+                            $pct = min(50, 5 + (int) round($dlNow / (512 * 1024)));
+                            $this->writeProgress($root, $pct, 'download', 'Downloading release v'.$version.'...', $mbNow.' MB downloaded');
+                        }
+                    }
+                    return 0;
+                },
                 CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use ($file, &$received): int {
                     $received += strlen($chunk);
                     return $received > 100 * 1024 * 1024 ? 0 : (int) fwrite($file, $chunk);
@@ -172,7 +243,7 @@ final class Profess0rPayUpdater
         }
     }
 
-    private function extractSafeGithubZip(string $archive, string $dest): void
+    private function extractSafeGithubZip(string $archive, string $dest, string $root): void
     {
         $zip = new ZipArchive();
         if ($zip->open($archive) !== true) {
@@ -184,6 +255,10 @@ final class Profess0rPayUpdater
                 throw new RuntimeException('The downloaded release ZIP is empty.');
             }
             for ($i = 0; $i < $totalEntries; $i++) {
+                if ($i === 0 || ($i % 25 === 0) || $i === $totalEntries - 1) {
+                    $pct = 55 + (int) round((($i + 1) / $totalEntries) * 25);
+                    $this->writeProgress($root, $pct, 'extract', 'Extracting release files...', ($i + 1).' / '.$totalEntries.' files extracted');
+                }
                 $rawName = $zip->getNameIndex($i);
                 if (!is_string($rawName) || $rawName === '' || str_contains($rawName, "\0")) continue;
                 $norm = str_replace('\\', '/', $rawName);
@@ -223,9 +298,11 @@ final class Profess0rPayUpdater
     {
         $source = $staging.'/files';
         $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS));
+        $items = iterator_to_array($iterator, false);
+        $totalItems = max(1, count($items));
         $applied = [];
         try {
-            foreach ($iterator as $item) {
+            foreach ($items as $idx => $item) {
                 $relative = str_replace('\\', '/', substr($item->getPathname(), strlen($source) + 1));
                 if (in_array($relative, ['update.json', 'update.sql'], true)) continue;
                 if (preg_match('~^(?:pp-config\.php$|pp-media/|pp-content/(?:tmp|backups)/|install/install\.lock$)~i', $relative)) {
@@ -241,6 +318,10 @@ final class Profess0rPayUpdater
                 if (!is_dir($parent) && !mkdir($parent, 0755, true)) throw new RuntimeException('Could not create an application directory.');
                 $applied[$target] = $backup;
                 if (!copy($item->getPathname(), $target)) throw new RuntimeException('Could not install an application file.');
+                if ($idx === 0 || ($idx % 25 === 0) || $idx === $totalItems - 1) {
+                    $pct = 80 + (int) round((($idx + 1) / $totalItems) * 16);
+                    $this->writeProgress($root, $pct, 'install', 'Installing updated files...', ($idx + 1).' / '.$totalItems.' files installed');
+                }
             }
             if (is_file($source.'/update.sql')) runSql($source.'/update.sql');
         } catch (Throwable $error) {

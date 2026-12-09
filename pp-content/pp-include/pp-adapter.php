@@ -8623,10 +8623,28 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
+            if ($action == "system-update-progress") {
+                if ($global_user_login == true) {
+                    while (ob_get_level() > 0) ob_end_clean();
+                    header('Content-Type: application/json');
+                    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+                    require_once __DIR__ . '/class-updater.php';
+                    echo json_encode(Profess0rPayUpdater::readProgress());
+                    exit;
+                } else {
+                    header('Content-Type: application/json');
+                    echo json_encode(['active' => false, 'percent' => 0, 'stage' => 'idle']);
+                    exit;
+                }
+            }
+
             if ($action == "process-system-update") {
                 if ($global_user_login == true) {
                     while (ob_get_level() > 0) ob_end_clean();
                     header('Content-Type: application/json');
+                    @set_time_limit(300);
+                    @ignore_user_abort(true);
+                    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 
                     if (!empty($pp_demo_mode)) {
                         echo json_encode(['status' => 'error', 'message' => 'This feature is disabled in the demo version.']);
@@ -8659,7 +8677,18 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     require_once __DIR__ . '/class-updater.php';
                     $userRow = $global_user_response['response'][0] ?? [];
                     $permData = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true) ?: [];
-                    echo json_encode(ppRunSystemUpdate($userRow, $permData));
+                    $res = ppRunSystemUpdate($userRow, $permData);
+                    if (($res['status'] ?? '') === 'success') {
+                        @file_put_contents(Profess0rPayUpdater::progressFile(), json_encode([
+                            'active' => false,
+                            'percent' => 100,
+                            'stage' => 'done',
+                            'label' => 'Update installed!',
+                            'detail' => 'System updated to v' . ($res['version'] ?? ''),
+                            'ts' => time(),
+                        ]), LOCK_EX);
+                    }
+                    echo json_encode($res);
                     exit;
                 } else {
                     echo json_encode(['status' => 'error', 'message' => 'Unauthorized']);

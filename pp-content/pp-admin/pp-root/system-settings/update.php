@@ -324,14 +324,26 @@ if (!defined('Profess0rPay_INIT')) {
                     </div>
 
                     <div id="update-progress-container" class="su-progress-wrap" style="display:none;">
-                        <div class="d-flex justify-content-between align-items-center">
+                        <div style="display:flex;align-items:flex-start;gap:10px;padding:11px 14px;border-radius:10px;background:var(--pp-dark-amber-bg, #fffbeb);border:1px solid #fde68a;color:var(--pp-dark-amber, #92400e);font-size:12.5px;line-height:1.45;margin-bottom:14px;">
+                            <svg style="width:17px;height:17px;flex:none;margin-top:1px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                            <div><strong>Update in progress</strong> — please do not refresh, close, or navigate away from this page until installation reaches 100%.</div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
                             <strong id="update-status-text" style="color:var(--pp-dark-blue, #2563eb);font-size:14.5px;">Initializing...</strong>
-                            <span id="update-percent" style="font-size:13px;font-weight:700;color:var(--pp-dark-muted, #52525b);">0%</span>
+                            <span id="update-percent" style="font-size:13.5px;font-weight:700;color:var(--pp-dark-ink, #0f172a);">0%</span>
                         </div>
                         <div class="su-progress-track">
-                            <div id="update-progress-bar" class="su-progress-bar"></div>
+                            <div id="update-progress-bar" class="su-progress-bar" style="transition:width .35s ease;"></div>
                         </div>
-                        <p class="m-0" style="font-size:12.5px;color:var(--pp-dark-muted, #71717a);" id="update-subtext">Please do not close this window.</p>
+                        <div class="d-flex justify-content-between align-items-center mt-2" style="gap:8px;flex-wrap:wrap;">
+                            <p class="m-0" style="font-size:12.5px;color:var(--pp-dark-muted, #64748b);" id="update-subtext">Preparing update environment...</p>
+                            <div id="update-stage-pills" style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px;font-weight:600;">
+                                <span data-stage="download" style="padding:2px 8px;border-radius:99px;background:var(--pp-dark-soft,#f1f5f9);color:var(--pp-dark-muted,#64748b);">1. Download</span>
+                                <span data-stage="extract" style="padding:2px 8px;border-radius:99px;background:var(--pp-dark-soft,#f1f5f9);color:var(--pp-dark-muted,#64748b);">2. Extract</span>
+                                <span data-stage="install" style="padding:2px 8px;border-radius:99px;background:var(--pp-dark-soft,#f1f5f9);color:var(--pp-dark-muted,#64748b);">3. Install</span>
+                                <span data-stage="finalize" style="padding:2px 8px;border-radius:99px;background:var(--pp-dark-soft,#f1f5f9);color:var(--pp-dark-muted,#64748b);">4. Finalize</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -527,46 +539,89 @@ if (!defined('Profess0rPay_INIT')) {
         var pctEl = document.getElementById('update-percent');
         var stEl  = document.getElementById('update-status-text');
         var subEl = document.getElementById('update-subtext');
-        var curPct = 6;
-        var progTimer = null;
+        var curPct = 0;
+        var pollTimer = null;
+        var pollInFlight = false;
+        var updateRunning = true;
+        var stageOrder = { preflight: 0, download: 1, extract: 2, install: 3, finalize: 4, done: 5 };
 
-        function setProgress(pct, statusText, subText) {
-            curPct = pct;
-            if (barEl) barEl.style.width = pct + '%';
-            if (pctEl) pctEl.innerText = pct + '%';
+        function beforeUnloadGuard(e) {
+            if (!updateRunning) return;
+            e.preventDefault();
+            e.returnValue = 'A system update is currently installing. Leaving or refreshing now may interrupt the update.';
+            return e.returnValue;
+        }
+        window.addEventListener('beforeunload', beforeUnloadGuard);
+
+        function releaseGuard() {
+            updateRunning = false;
+            window.removeEventListener('beforeunload', beforeUnloadGuard);
+        }
+
+        function updateStagePills(stage) {
+            var curIdx = stageOrder[stage] || 0;
+            var pills = document.querySelectorAll('#update-stage-pills [data-stage]');
+            pills.forEach(function (el) {
+                var s = el.getAttribute('data-stage');
+                var idx = stageOrder[s] || 0;
+                if (curIdx > idx || stage === 'done') {
+                    el.style.background = '#dcfce7';
+                    el.style.color = '#15803d';
+                } else if (curIdx === idx) {
+                    el.style.background = '#dbeafe';
+                    el.style.color = '#1d4ed8';
+                } else {
+                    el.style.background = 'var(--pp-dark-soft,#f1f5f9)';
+                    el.style.color = 'var(--pp-dark-muted,#64748b)';
+                }
+            });
+        }
+
+        function setProgress(pct, statusText, subText, stage) {
+            if (pct > curPct) curPct = pct;
+            if (barEl) barEl.style.width = curPct + '%';
+            if (pctEl) pctEl.innerText = curPct + '%';
             if (statusText && stEl) stEl.innerText = statusText;
             if (subText && subEl) subEl.innerText = subText;
+            if (stage) updateStagePills(stage);
         }
 
-        function stopProgressTimer() {
-            if (progTimer) { clearInterval(progTimer); progTimer = null; }
+        function stopPolling() {
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
         }
 
-        setProgress(6, 'Downloading release package...', 'Fetching v' + targetVersion + ' from GitHub Releases.');
-        progTimer = setInterval(function () {
-            if (curPct < 28) {
-                setProgress(curPct + 4, 'Downloading release package...', 'Fetching v' + targetVersion + ' from GitHub Releases.');
-            } else if (curPct < 58) {
-                setProgress(curPct + 3, 'Verifying & extracting files...', 'Checking archive integrity and staging files.');
-            } else if (curPct < 84) {
-                setProgress(curPct + 2, 'Installing update...', 'Applying updated files while preserving your configuration.');
-            } else if (curPct < 93) {
-                setProgress(curPct + 1, 'Finalizing update...', 'Updating system version and cleaning temporary files.');
-            }
-        }, 650);
+        setProgress(2, 'Checking server requirements...', 'Preparing update to v' + targetVersion + '...', 'preflight');
+
+        pollTimer = setInterval(function () {
+            if (!updateRunning || pollInFlight) return;
+            pollInFlight = true;
+            $.ajax({
+                type: 'POST', url: ENDPOINT, dataType: 'json', timeout: 8000,
+                data: { action: 'system-update-progress', csrf_token: csrf },
+                success: function (p) {
+                    if (!updateRunning || !p) return;
+                    if (typeof p.percent === 'number' && p.percent > 0 && p.stage !== 'idle' && p.stage !== 'error') {
+                        setProgress(Math.min(99, p.percent), p.label || null, p.detail || null, p.stage || null);
+                    }
+                },
+                complete: function () { pollInFlight = false; }
+            });
+        }, 600);
 
         $.ajax({
             type: 'POST', url: ENDPOINT, dataType: 'json', timeout: 310000,
             data: { action: 'process-system-update', step: 4, csrf_token: csrf },
             success: function (result) {
-                stopProgressTimer();
+                stopPolling();
+                releaseGuard();
                 if (!result || result.status !== 'success') { showError((result && result.message) ? result.message : 'Update failed.'); return; }
-                setProgress(100, 'Update installed!', 'System updated to v' + result.version + '. Reloading...');
+                setProgress(100, 'Update installed!', 'System updated to v' + result.version + '. Reloading...', 'done');
                 showToast(true, 'Update installed', 'System updated to v' + result.version);
                 setTimeout(function () { load_content('System Update', UPDATE_URL, 'nav-item-system-settings'); }, 1500);
             },
             error: function () {
-                stopProgressTimer();
+                stopPolling();
+                releaseGuard();
                 showError('Could not confirm the update. Reload the update page before retrying.');
             }
         });
