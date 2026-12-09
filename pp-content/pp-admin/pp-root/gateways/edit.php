@@ -172,6 +172,35 @@
         }
     }
 
+    // Per-gateway Pending Payment Auto-Redirect override (available for all gateways in Advanced tab)
+    $fields[] = [
+        'name'  => 'pending_auto_redirect',
+        'label' => 'Pending Payment Auto-Redirect',
+        'type'  => 'select',
+        'options' => [
+            'global'   => 'Use Global Setting (Default)',
+            'enabled'  => 'Enable (Auto-Redirect on Pending)',
+            'disabled' => 'Disable (Wait for Approval)',
+        ],
+        'value' => 'global',
+        'required' => false,
+        'multiple' => false,
+        'hint' => 'Override the brand\'s global Auto-Redirect on Pending Payment setting for this gateway. Webhooks still fire when approved later.',
+        '_tab' => 'advanced'
+    ];
+    $fields[] = [
+        'name'  => 'pending_redirect_delay',
+        'label' => 'Pending Redirect Delay (Seconds)',
+        'type'  => 'number',
+        'value' => '',
+        'min'   => '1',
+        'max'   => '60',
+        'required' => false,
+        'placeholder' => 'Use global default (e.g. 3)',
+        'hint' => 'Seconds to wait on the Pending Receipt before redirecting to the merchant site (1–60). Leave blank to use the brand\'s global delay.',
+        '_tab' => 'advanced'
+    ];
+
     $gwRow = $response_gateway['response'][0];
     $gwStatus = strtolower((string)($gwRow['status'] ?? 'inactive'));
     $gwCurrency = (string)($gwRow['currency'] ?? 'BDT');

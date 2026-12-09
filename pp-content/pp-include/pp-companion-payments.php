@@ -177,7 +177,7 @@ function ppCompanionPendingPayments(PDO $db, string $prefix, array $context, int
 
 function ppCompanionPaymentSelect(string $prefix): string
 {
-    return "SELECT t.ref,t.status,t.local_net_amount,t.local_currency,t.sender,t.trx_id,t.sender_key,t.sender_type,t.created_date,
+    return "SELECT t.ref,t.status,t.local_net_amount,t.local_currency,t.sender,t.trx_id,t.sender_key,t.sender_type,t.created_date,t.customer_info,t.source,
          (SELECT COALESCE(NULLIF(NULLIF(g.display,''),'--'),g.name) FROM `{$prefix}gateways` g
           WHERE g.brand_id = t.brand_id AND g.gateway_id = t.gateway_id ORDER BY g.id LIMIT 1) AS gateway
          FROM `{$prefix}transaction` t";
@@ -197,6 +197,40 @@ function ppCompanionFormatPayment(PDO $db, string $prefix, array $context, array
         $query->execute([$row['sender_key'], $row['sender_type'], $row['trx_id'], $row['local_net_amount']]);
         $sms = (string) $query->fetchColumn();
     }
+
+    $custInfo = json_decode((string) ($row['customer_info'] ?? ''), true);
+    if (!is_array($custInfo)) {
+        $custInfo = [];
+    }
+    $custName = '';
+    foreach (['name', 'full_name', 'customer_name'] as $k) {
+        if (isset($custInfo[$k]) && $present(trim((string) $custInfo[$k]))) {
+            $custName = trim((string) $custInfo[$k]);
+            break;
+        }
+    }
+    $custEmail = '';
+    if (isset($custInfo['email']) && $present(trim((string) $custInfo['email']))) {
+        $custEmail = trim((string) $custInfo['email']);
+    }
+    $custPhone = '';
+    foreach (['mobile', 'phone', 'customer_phone'] as $k) {
+        if (isset($custInfo[$k]) && $present(trim((string) $custInfo[$k]))) {
+            $custPhone = trim((string) $custInfo[$k]);
+            break;
+        }
+    }
+    if (isset($custInfo['email_mobile']) && $present(trim((string) $custInfo['email_mobile']))) {
+        $em = trim((string) $custInfo['email_mobile']);
+        if (strpos($em, '@') !== false && $custEmail === '') {
+            $custEmail = $em;
+        } elseif (strpos($em, '@') === false && $custPhone === '') {
+            $custPhone = $em;
+        }
+    }
+    $rawSource = trim((string) ($row['source'] ?? ''));
+    $sourceLabel = $present($rawSource) ? ucwords(str_replace(['-', '_'], ' ', $rawSource)) : '';
+
     return [
         'ref' => $row['ref'], 'payment_status' => $row['status'],
         'amount' => trim(number_format((float) $row['local_net_amount'], 2) . ' ' . $row['local_currency']),
@@ -205,6 +239,10 @@ function ppCompanionFormatPayment(PDO $db, string $prefix, array $context, array
         'trx_id' => $present($row['trx_id']) ? $row['trx_id'] : '—',
         'date' => $present($row['created_date']) ? convertUTCtoUserTZ($row['created_date'], $timezone, 'M d, Y h:i A') : '—',
         'sms' => $sms,
+        'customer_name' => $custName,
+        'customer_email' => $custEmail,
+        'customer_phone' => $custPhone,
+        'source' => $sourceLabel,
     ];
 }
 

@@ -203,7 +203,7 @@ flowchart LR
 https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 
 ### Fresh Install (cPanel / VPS — Under 2 Minutes)
-1. Download **`Profess0rPay-v2.0.zip`** from **[GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest)**.
+1. Download **`Profess0rPay-v2.0.1.zip`** from **[GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest)**.
 2. Upload and extract it into your web root (e.g. `public_html`).
 3. Create an empty MySQL/MariaDB database and user with **All Privileges**.
 4. Visit `https://yourdomain.com/` to launch the **4-Step Installer** &mdash; enter your DB credentials and create your owner admin account.
@@ -221,11 +221,11 @@ https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 </details>
 
 <details>
-<summary><strong>⬆️ Upgrading from v1.x to v2.0.0 (Click to expand)</strong></summary>
+<summary><strong>⬆️ Upgrading from v1.x / v2.0.0 to v2.0.1 (Click to expand)</strong></summary>
 
 <br />
 
-1. Download the same **`Profess0rPay-v2.0.zip`** from [GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest) &mdash; it is safe for upgrades because `pp-config.php` is never included in the package, and the installer automatically locks itself (404) when `pp-config.php` already exists.
+1. Download **`Profess0rPay-v2.0.1.zip`** from [GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest) &mdash; it is safe for upgrades because `pp-config.php` is never included in the package, and the installer automatically locks itself (404) when `pp-config.php` already exists.
 2. Extract it over your installation directory &mdash; schema migrations run automatically on load.
 
 </details>
@@ -240,7 +240,7 @@ https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 The Android Companion App is open-source in its own dedicated repository:
 
 - **Repository:** **[profess0r-null/profess0rpay-app](https://github.com/profess0r-null/profess0rpay-app)**
-- **Download APK (`v2.0.1`):** [GitHub Releases](https://github.com/profess0r-null/profess0rpay-app/releases/latest) or directly from your Admin Panel under **Devices &rarr; Download App**
+- **Download APK (`v2.0.2`):** [GitHub Releases](https://github.com/profess0r-null/profess0rpay-app/releases/latest) or directly from your Admin Panel under **Devices &rarr; Download App**
 - **Pair in 10 Seconds:** Open **Devices &rarr; Connect Device** and scan the QR code from the app.
 
 ---
@@ -256,7 +256,8 @@ The Android Companion App is open-source in its own dedicated repository:
 | **Direct 1-on-1 Support** | [@profess0rpay_bot on Telegram](https://t.me/profess0rpay_bot) |
 
 ### Release History & Roadmap
-- **v2.0.0 (Current):** Complete Cobalt-Blue UI & Dark Mode overhaul, 4 Official Plugins/SDKs, Android App v2.0.1, Dynamic Bangla QR, Telegram Payment Alerts, HMAC-SHA256 Webhooks, Smart Gateway Rules, Reports PDF/CSV, and full security hardening.
+- **v2.0.1 (Current):** Global & Per-Gateway Pending Payment Auto-Redirect (custom delay), Redesigned System Requirements page, Companion App v2.0.2 API support (Customer Details + Brand Logo), and critical fixes across all 4 official plugins (WHMCS, WooCommerce, SMM, SDK).
+- **v2.0.0:** Complete Cobalt-Blue UI & Dark Mode overhaul, 4 Official Plugins/SDKs, Android App v2.0.1, Dynamic Bangla QR, Telegram Payment Alerts, HMAC-SHA256 Webhooks, Smart Gateway Rules, Reports PDF/CSV, and full security hardening.
 - **v2.1.0 (Planned):** Webhook Delivery Logs & 1-Click Retry UI, Sandbox/Test Payment Mode, 2-Way Telegram Approve/Reject buttons, and MFS Account Rotation / Daily Limit Guard.
 - **v1.3.4:** bKash Tokenized Checkout API, System Logs viewer, and PNG Receipts.
 - **v1.0.0:** Initial self-hosted release with 2-minute installer, white-label branding, and REST API.

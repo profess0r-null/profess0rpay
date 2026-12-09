@@ -21,7 +21,7 @@
             ? rtrim($site_url, '/') . '/Profess0rPay_Companion_v2.0.0.apk'
             : ($has_legacy_apk
                 ? rtrim($site_url, '/') . '/Profess0rPay_v3_Companion.apk'
-                : 'https://github.com/profess0r-null/profess0rpay/releases/latest'));
+                : 'https://github.com/profess0r-null/profess0rpay-app/releases/latest'));
     $companion_app_size = '';
     $activeApkFile = $has_short_apk ? $shortApkPath : ($has_release_apk ? $releaseApkPath : ($has_legacy_apk ? $legacyApkPath : ''));
     if ($activeApkFile !== '' && is_file($activeApkFile)) {

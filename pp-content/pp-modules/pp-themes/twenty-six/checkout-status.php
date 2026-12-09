@@ -33,6 +33,12 @@
 
     $return_url = $data['transaction']['return_url'] ?? '';
     $redirect_url = (!empty($return_url) && $return_url !== '--') ? $return_url : '';
+    $tx_brand_id = $data['transaction']['brand_id'] ?? ($data['brand']['id'] ?? '');
+    $global_pending_redirect = ($tx_brand_id !== '' && get_env('pending_auto_redirect', $tx_brand_id, 'disabled') === 'enabled');
+    $global_pending_delay = intval(get_env('pending_redirect_delay', $tx_brand_id, '3'));
+    if ($global_pending_delay < 1 || $global_pending_delay > 60) $global_pending_delay = 3;
+    $pending_auto_redirect = $global_pending_redirect;
+    $pending_redirect_delay = $global_pending_delay;
 
     $support = [];
     if (isset($data['brand']['support'])) {
@@ -58,6 +64,24 @@
             }
             $params_g = [ ':gateway_id' => $gateway_id ];
             $response_gateway_temp = json_decode(getData($db_prefix.'gateways','WHERE gateway_id = :gateway_id', '* FROM', $params_g),true);
+            if ($gateway_id !== '' && $tx_brand_id !== '') {
+                $gw_redir_res = json_decode(getData($db_prefix.'gateways_parameter', 'WHERE gateway_id = :gid AND brand_id = :bid AND option_name IN ("pending_auto_redirect", "pending_redirect_delay")', 'option_name, value FROM', [':gid' => $gateway_id, ':bid' => $tx_brand_id]), true);
+                if (!empty($gw_redir_res['status']) && !empty($gw_redir_res['response'])) {
+                    foreach ($gw_redir_res['response'] as $gwOpt) {
+                        $optKey = $gwOpt['option_name'] ?? '';
+                        $optVal = trim((string)($gwOpt['value'] ?? ''));
+                        if ($optKey === 'pending_auto_redirect') {
+                            if ($optVal === 'enabled') $pending_auto_redirect = true;
+                            elseif ($optVal === 'disabled') $pending_auto_redirect = false;
+                        } elseif ($optKey === 'pending_redirect_delay' && $optVal !== '' && $optVal !== '--' && is_numeric($optVal)) {
+                            $gwDelay = intval($optVal);
+                            if ($gwDelay >= 1 && $gwDelay <= 60) {
+                                $pending_redirect_delay = $gwDelay;
+                            }
+                        }
+                    }
+                }
+            }
             if($response_gateway_temp['status'] == true){
                 $gateway_color = $response_gateway_temp['response'][0]['primary_color'] ?? '#e2136e';
                 $gateway_logo = $response_gateway_temp['response'][0]['logo'] ?? '';
@@ -671,22 +695,25 @@
 
                         if (!$is_temp_link) {
                     ?>
-                    <a href="<?= htmlspecialchars($another_payment_url, ENT_QUOTES, 'UTF-8') ?>" id="btn-make-another" class="pp-rc-btn pp-rc-btn-primary" style="display: <?= $status == 'pending' ? 'none' : 'inline-flex' ?>;"><?= htmlspecialchars($btn_text, ENT_QUOTES, 'UTF-8') ?></a>
+                    <a href="<?= htmlspecialchars($another_payment_url, ENT_QUOTES, 'UTF-8') ?>" id="btn-make-another" class="pp-rc-btn pp-rc-btn-primary" style="display: <?= ($status == 'pending' && !($pending_auto_redirect && $has_return_url)) ? 'none' : 'inline-flex' ?>;"><?= htmlspecialchars($btn_text, ENT_QUOTES, 'UTF-8') ?></a>
                     <?php if (in_array($status, ['completed', 'pending'])) { ?>
                     <a href="javascript:void(0)" onclick="downloadReceiptPNG()" class="pp-rc-btn pp-rc-btn-secondary">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" /><path d="M7 11l5 5l5 -5" /><path d="M12 4l0 12" /></svg>
                         <?= htmlspecialchars($L['download_receipt_png'] ?? 'Download Receipt (PNG)', ENT_QUOTES, 'UTF-8') ?>
                     </a>
                     <?php } ?>
-                    <?php if(in_array($status, ['completed', 'pending'], true) && $has_return_url): ?>
-                    <div id="pp-rc-redirect-card" class="pp-rc-redirect-card"<?= $status === 'pending' ? ' style="display:none;"' : '' ?>>
+                    <?php if(in_array($status, ['completed', 'pending'], true) && $has_return_url):
+                        $show_pending_redirect = ($status === 'pending' && $pending_auto_redirect);
+                        $initial_redirect_secs = $show_pending_redirect ? $pending_redirect_delay : 5;
+                    ?>
+                    <div id="pp-rc-redirect-card" class="pp-rc-redirect-card"<?= ($status === 'pending' && !$show_pending_redirect) ? ' style="display:none;"' : '' ?>>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                             <div style="display:flex; align-items:center; gap:8px;">
                                 <svg style="animation: timer-spin 3s linear infinite; color: var(--pp-dark-muted, #64748b);" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/></svg>
                                 <span style="font-size:12.5px; font-weight:600; color:var(--pp-dark-muted, #475569);"><?= htmlspecialchars($L['redirecting_to_merchant'] ?? 'Redirecting to Merchant', ENT_QUOTES, 'UTF-8') ?></span>
                             </div>
                             <div style="font-size:12px; font-weight:700; color:<?= $gateway_color ?>; background:<?= $gateway_color ?>1A; padding:2px 8px; border-radius:12px;">
-                                <span id="auto-redirect-timer">5</span>s
+                                <span id="auto-redirect-timer"><?= $initial_redirect_secs ?></span>s
                             </div>
                         </div>
                         <div style="width:100%; height:6px; background:var(--pp-dark-raised, #e2e8f0); border-radius:6px; overflow:hidden; position:relative;">
@@ -771,7 +798,38 @@
         <?php if ($status === 'pending') { ?>
         <script>
             let currentStatus = 'pending';
+            let pendingRedirIv = null;
             const pollUrl = window.location.href.split('?')[0] + window.location.search;
+            function buildUpdatedReturnUrl(baseUrl, newStatus) {
+                try {
+                    const u = new URL(baseUrl, window.location.origin);
+                    u.searchParams.set('pp_status', newStatus);
+                    return u.toString();
+                } catch (e) {
+                    return baseUrl.replace(/([?&])pp_status=[^&]*/i, '$1pp_status=' + encodeURIComponent(newStatus));
+                }
+            }
+            <?php if ($pending_auto_redirect && !empty($has_return_url) && !empty($another_payment_url)): ?>
+            (function() {
+                const pendingRedirectUrl = <?= json_encode($another_payment_url) ?>;
+                const timerEl = document.getElementById('auto-redirect-timer');
+                const progEl = document.getElementById('auto-redirect-progress');
+                const totalSecs = <?= (int)$pending_redirect_delay ?>;
+                let left = totalSecs;
+                if (timerEl) timerEl.textContent = left;
+                setTimeout(() => { if (progEl) progEl.style.width = Math.round((1 / totalSecs) * 100) + '%'; }, 50);
+                pendingRedirIv = setInterval(() => {
+                    left--;
+                    if (timerEl && left >= 0) timerEl.textContent = left;
+                    if (progEl) progEl.style.width = Math.min(100, Math.round(((totalSecs - left + 1) / totalSecs) * 100)) + '%';
+                    if (left <= 0) {
+                        clearInterval(pendingRedirIv);
+                        pendingRedirIv = null;
+                        window.location.href = pendingRedirectUrl;
+                    }
+                }, 1000);
+            })();
+            <?php endif; ?>
             const statusPoll = setInterval(() => {
                 const body = new URLSearchParams();
                 body.append('action-v2', 'check-status');
@@ -793,6 +851,7 @@
                         const btnEl = document.getElementById('btn-make-another');
 
                         if (currentStatus === 'completed') {
+                            if (pendingRedirIv) { clearInterval(pendingRedirIv); pendingRedirIv = null; }
                             if(titleEl) { titleEl.innerText = <?= json_encode($L['payment_completed'] ?? 'Payment Completed') ?>; titleEl.style.color = 'var(--pp-dark-green, #15803d)'; }
                             if(descEl) descEl.innerText = <?= json_encode($L['payment_completed_desc'] ?? 'Your payment has been verified and confirmed.') ?>;
                             if(boxEl) {
@@ -800,17 +859,23 @@
                                 boxEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>';
                             }
                             if(badgeEl) { badgeEl.innerText = <?= json_encode($L['approved'] ?? 'Approved') ?>; badgeEl.style.background = 'var(--pp-dark-green-bg, #dcfce7)'; badgeEl.style.color = 'var(--pp-dark-green, #16a34a)'; }
+                            <?php if (!empty($has_return_url) && !empty($another_payment_url)): ?>
+                            const completedUrl = buildUpdatedReturnUrl(<?= json_encode($another_payment_url) ?>, 'completed');
+                            if(btnEl) { btnEl.href = completedUrl; btnEl.style.display = 'inline-flex'; }
+                            <?php else: ?>
                             if(btnEl) btnEl.style.display = 'inline-flex';
+                            <?php endif; ?>
                             clearInterval(statusPoll);
                             <?php if (!empty($has_return_url) && !empty($another_payment_url)): ?>
                             (function() {
-                                const redirectUrl = <?= json_encode($another_payment_url) ?>;
+                                const redirectUrl = completedUrl;
                                 const cardEl = document.getElementById('pp-rc-redirect-card');
                                 const timerEl = document.getElementById('auto-redirect-timer');
                                 const progEl = document.getElementById('auto-redirect-progress');
                                 if (cardEl) cardEl.style.display = 'block';
                                 let left = 5;
                                 if (timerEl) timerEl.textContent = left;
+                                if (progEl) progEl.style.width = '0%';
                                 setTimeout(() => { if (progEl) progEl.style.width = '20%'; }, 50);
                                 const redirIv = setInterval(() => {
                                     left--;
@@ -824,6 +889,9 @@
                             })();
                             <?php endif; ?>
                         } else if (currentStatus === 'canceled' || currentStatus === 'rejected') {
+                            if (pendingRedirIv) { clearInterval(pendingRedirIv); pendingRedirIv = null; }
+                            const cardEl = document.getElementById('pp-rc-redirect-card');
+                            if (cardEl) cardEl.style.display = 'none';
                             if(titleEl) { titleEl.innerText = <?= json_encode($L['payment_canceled'] ?? 'Payment Canceled') ?>; titleEl.style.color = 'var(--pp-dark-red, #b91c1c)'; }
                             if(descEl) descEl.innerText = <?= json_encode($L['payment_canceled_desc'] ?? 'Your payment request has been canceled or rejected.') ?>;
                             if(boxEl) {
@@ -831,7 +899,11 @@
                                 boxEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>';
                             }
                             if(badgeEl) { badgeEl.innerText = <?= json_encode($L['canceled_label'] ?? 'Canceled') ?>; badgeEl.style.background = 'var(--pp-dark-red-bg, #fee2e2)'; badgeEl.style.color = 'var(--pp-dark-red, #ef4444)'; }
+                            <?php if (!empty($has_return_url) && !empty($another_payment_url)): ?>
+                            if(btnEl) { btnEl.href = buildUpdatedReturnUrl(<?= json_encode($another_payment_url) ?>, currentStatus); btnEl.style.display = 'inline-flex'; }
+                            <?php else: ?>
                             if(btnEl) btnEl.style.display = 'inline-flex';
+                            <?php endif; ?>
                             clearInterval(statusPoll);
                         }
                     }

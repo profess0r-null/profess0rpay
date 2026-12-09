@@ -25,8 +25,12 @@ if (!defined('Profess0rPay_INIT')) {
     $paymentTolerance = $b['payment_tolerance'] ?? '0';
     $autoExchange     = $val('autoExchange');
     $emailReceipt     = $val('email_receipt', 'enabled');
-    $dynamicNumeric   = get_env('dynamicNumericRoute', $b['brand_id']);
-    $smsValidity      = get_env('sms_data_validity', $b['brand_id'], '1');
+    $dynamicNumeric       = get_env('dynamicNumericRoute', $b['brand_id']);
+    $pendingAutoRedirect  = get_env('pending_auto_redirect', $b['brand_id'], 'disabled');
+    $pendingRedirectDelay = get_env('pending_redirect_delay', $b['brand_id'], '3');
+    if ($pendingRedirectDelay === '--' || $pendingRedirectDelay === '' || !is_numeric($pendingRedirectDelay)) $pendingRedirectDelay = '3';
+    $pendingRedirectDelay = (string)max(1, min(60, intval($pendingRedirectDelay)));
+    $smsValidity          = get_env('sms_data_validity', $b['brand_id'], '1');
     $checkoutExpiry   = get_env('checkout_expiry_time', $b['brand_id'], '15');
     if ($checkoutExpiry === '--' || $checkoutExpiry === '') $checkoutExpiry = '15';
     $redirectUrl      = $val('redirect_url');
@@ -300,6 +304,30 @@ if (!defined('Profess0rPay_INIT')) {
                             </div>
                             <div class="form-check form-switch m-0">
                                 <input class="form-check-input" type="checkbox" id="dynamicNumericRoute" value="enabled" <?= ($dynamicNumeric === 'enabled') ? 'checked' : '' ?>>
+                            </div>
+                        </div>
+
+                        <div class="gs-toggle-row" style="flex-direction:column;align-items:stretch;gap:12px;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:20px;">
+                                <div class="gs-toggle-info">
+                                    <p class="gs-toggle-title">Auto-Redirect on Pending Payment</p>
+                                    <p class="gs-toggle-desc">Automatically redirect customers back to the merchant site after a short delay on pending payments. Webhooks still fire when you approve later. You can also override this per gateway in <code>Gateways → Edit → Advanced</code>.</p>
+                                </div>
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" id="pendingAutoRedirect" value="enabled" <?= ($pendingAutoRedirect === 'enabled') ? 'checked' : '' ?>>
+                                </div>
+                            </div>
+                            <div id="pendingRedirectDelayWrap" style="display:<?= ($pendingAutoRedirect === 'enabled') ? 'flex' : 'none' ?>;flex-wrap:wrap;align-items:center;gap:10px 14px;padding-top:10px;border-top:1px dashed var(--pp-dark-line, #e4e4e7);">
+                                <label for="pending_redirect_delay" class="gs-label m-0" style="font-size:13px;white-space:nowrap;">Default Redirect Delay</label>
+                                <div class="input-group" style="width:155px;">
+                                    <input type="number" class="form-control" id="pending_redirect_delay" name="pending_redirect_delay" value="<?= htmlspecialchars($pendingRedirectDelay, ENT_QUOTES, 'UTF-8') ?>" min="1" max="60" placeholder="3" style="height:34px;font-size:13px;">
+                                    <span class="input-group-text" style="height:34px;font-size:12.5px;">Seconds</span>
+                                </div>
+                                <div class="gs-presets m-0" role="group" aria-label="Pending redirect delay presets">
+                                    <?php foreach (['2' => '2s', '3' => '3s', '5' => '5s', '10' => '10s'] as $secVal => $secLbl): ?>
+                                        <button type="button" class="gs-preset-btn <?= ($pendingRedirectDelay === (string)$secVal) ? 'active' : '' ?>" data-delay-val="<?= $secVal ?>"><?= $secLbl ?></button>
+                                    <?php endforeach; ?>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -638,17 +666,35 @@ if (!defined('Profess0rPay_INIT')) {
     }
     window.FNcurrency = FNcurrency;
 
-    $(document).on('click.gsPage', '#gs-workspace .gs-preset-btn', function () {
+    $(document).on('click.gsPage', '#gs-workspace .gs-preset-btn[data-expiry-val]', function () {
         var val = this.getAttribute('data-expiry-val');
         $('#checkout_expiry_time').val(val);
-        $('#gs-workspace .gs-preset-btn').removeClass('active');
+        $('#gs-workspace .gs-preset-btn[data-expiry-val]').removeClass('active');
         $(this).addClass('active');
     });
 
     $(document).on('input.gsPage', '#checkout_expiry_time', function () {
         var cur = String(this.value).trim();
-        $('#gs-workspace .gs-preset-btn').each(function () {
+        $('#gs-workspace .gs-preset-btn[data-expiry-val]').each(function () {
             $(this).toggleClass('active', this.getAttribute('data-expiry-val') === cur);
+        });
+    });
+
+    $(document).on('change.gsPage', '#pendingAutoRedirect', function () {
+        $('#pendingRedirectDelayWrap').css('display', this.checked ? 'flex' : 'none');
+    });
+
+    $(document).on('click.gsPage', '#gs-workspace .gs-preset-btn[data-delay-val]', function () {
+        var val = this.getAttribute('data-delay-val');
+        $('#pending_redirect_delay').val(val);
+        $('#gs-workspace .gs-preset-btn[data-delay-val]').removeClass('active');
+        $(this).addClass('active');
+    });
+
+    $(document).on('input.gsPage', '#pending_redirect_delay', function () {
+        var cur = String(this.value).trim();
+        $('#gs-workspace .gs-preset-btn[data-delay-val]').each(function () {
+            $(this).toggleClass('active', this.getAttribute('data-delay-val') === cur);
         });
     });
 
@@ -948,6 +994,10 @@ if (!defined('Profess0rPay_INIT')) {
         formData.set('autoExchange', 'disabled');
         formData.set('email_receipt', document.getElementById('emailReceipt')?.checked ? 'enabled' : 'disabled');
         formData.set('dynamicNumericRoute', document.getElementById('dynamicNumericRoute')?.checked ? 'enabled' : 'disabled');
+        formData.set('pending_auto_redirect', document.getElementById('pendingAutoRedirect')?.checked ? 'enabled' : 'disabled');
+        var delayInput = document.getElementById('pending_redirect_delay');
+        var delayVal = delayInput ? Math.max(1, Math.min(60, parseInt(delayInput.value, 10) || 3)) : 3;
+        formData.set('pending_redirect_delay', String(delayVal));
 
         $.ajax({
             type: 'POST',

@@ -227,14 +227,20 @@
 
     $pp_adapter_loaded = true;
 
-    $dynVersion = '2.0.0';
+    $dynVersion = '2.0.1';
     try {
         if (function_exists('connectDatabase')) {
             $pdo = connectDatabase();
             $stmt = $pdo->prepare("SELECT `value` FROM `{$db_prefix}env` WHERE `option_name` = 'pp_version'");
             $stmt->execute();
             if($val = $stmt->fetchColumn()) {
-                $dynVersion = $val;
+                if (version_compare($val, '2.0.1', '<')) {
+                    $updVer = $pdo->prepare("UPDATE `{$db_prefix}env` SET `value` = '2.0.1' WHERE `option_name` = 'pp_version'");
+                    $updVer->execute();
+                    $dynVersion = '2.0.1';
+                } else {
+                    $dynVersion = $val;
+                }
             }
             
             
@@ -5744,6 +5750,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         set_env('dynamicNumericRoute', $dynamicNumericRoute, $global_response_brand['response'][0]['brand_id']);
                     }
 
+                    $pending_auto_redirect = escape_string($_POST['pending_auto_redirect'] ?? '');
+                    if ($pending_auto_redirect === 'enabled' || $pending_auto_redirect === 'disabled') {
+                        set_env('pending_auto_redirect', $pending_auto_redirect, $global_response_brand['response'][0]['brand_id']);
+                    }
+
+                    if (isset($_POST['pending_redirect_delay']) && $_POST['pending_redirect_delay'] !== '') {
+                        $pending_redirect_delay = max(1, min(60, intval($_POST['pending_redirect_delay'])));
+                        set_env('pending_redirect_delay', (string)$pending_redirect_delay, $global_response_brand['response'][0]['brand_id']);
+                    }
+
                     $sms_data_validity = escape_string($_POST['sms_data_validity'] ?? '');
                     if ($sms_data_validity !== '') {
                         set_env('sms_data_validity', $sms_data_validity, $global_response_brand['response'][0]['brand_id']);
@@ -10213,6 +10229,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 if($responseAdmin['status'] == true){
 
                                     $pp_dev_brand_id = $response['response'][0]['b_id'] ?? ($responseLog['response'][0]['b_id'] ?? '');
+                                    $pp_brand_logo_url = '';
+                                    $pp_brand_meta_q = ($pp_dev_brand_id !== '' && $pp_dev_brand_id !== '--')
+                                        ? getData($db_prefix.'brand', 'WHERE brand_id = :bid', 'favicon, logo FROM', [':bid' => $pp_dev_brand_id])
+                                        : getData($db_prefix.'brand', 'ORDER BY id ASC LIMIT 1', 'favicon, logo FROM');
+                                    $pp_brand_meta_res = json_decode($pp_brand_meta_q, true);
+                                    if (!empty($pp_brand_meta_res['status']) && !empty($pp_brand_meta_res['response'][0])) {
+                                        $pp_b_fav = trim((string)($pp_brand_meta_res['response'][0]['favicon'] ?? ''));
+                                        $pp_b_logo = trim((string)($pp_brand_meta_res['response'][0]['logo'] ?? ''));
+                                        $pp_pick_logo = ($pp_b_fav !== '' && $pp_b_fav !== '--') ? $pp_b_fav : (($pp_b_logo !== '' && $pp_b_logo !== '--') ? $pp_b_logo : '');
+                                        if ($pp_pick_logo !== '') {
+                                            $pp_brand_logo_url = preg_match('#^https?://#i', $pp_pick_logo) ? $pp_pick_logo : (rtrim($site_url, '/') . '/' . ltrim($pp_pick_logo, '/'));
+                                        }
+                                    }
                                     $response_result = json_decode(getData($db_prefix.'sms_data',' WHERE source = "app" AND device_id = "'.$response['response'][0]['device_id'].'" AND status NOT IN ("awaiting-review") ORDER BY 1 DESC'),true);
 
                                     if ($response_result['status'] == true) {
@@ -10221,6 +10250,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                             'status' => 'true',
                                             'fullname' => $responseAdmin['response'][0]['full_name'] ?? '',
                                             'email'    => $responseAdmin['response'][0]['email'] ?? '',
+                                            'brand_logo' => $pp_brand_logo_url,
                                             'stored_count'   => 0,
                                             'used_count' => 0,
                                             'error_count'    => 0,
@@ -10282,6 +10312,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                             'status' => 'true',
                                             'fullname' => $responseAdmin['response'][0]['full_name'] ?? '',
                                             'email'    => $responseAdmin['response'][0]['email'] ?? '',
+                                            'brand_logo' => $pp_brand_logo_url,
                                             'stored_count'   => 0,
                                             'used_count' => 0,
                                             'error_count'    => 0,

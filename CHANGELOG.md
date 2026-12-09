@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-09
+### Added
+- **Auto-Redirect on Pending Payment (Global & Per-Gateway):** Added a brand-level **Auto-Redirect on Pending Payment** toggle (OFF by default) with configurable delay (`1–60` seconds + `2s / 3s / 5s / 10s` presets) in **Brand Settings → General Settings → Automation & Features**, plus per-gateway override (`Use Global / Enable / Disable` + custom delay) in **Gateways → Edit Gateway → Advanced**. Webhooks still fire automatically when approved later.
+- **Redesigned System Requirements Page (`pp-requirement.php`):** Rebuilt with a clean 2-column Bento layout, enlarged `46px` brand logo, `X / Y Passed` compatibility progress bar, neutral Light/Dark palette, failed-first sorting with 1-line fix hints, and a **Re-check Requirements** button.
+- **Companion App v2.0.2 Backend Support:** Extended `pp-companion-payments.php` with `customer_name`, `customer_email`, `customer_phone`, and `source` for the Payment Details screen, and exposed `brand_logo` in `account-information` so the Companion App displays your brand logo on the Home screen.
+
+### Fixed
+- **Official Plugins & SDK Hub (`plugins/*.zip`):**
+  - **WHMCS (`profess0rpay-whmcs.zip`):** Fixed `Amount mismatch` (HTTP 400) on gateway fees/overpayment, added session-based return-page fallback verification, set WHMCS invoice status to `Payment Pending` on manual review, updated `pp_id` regex to `[A-Za-z0-9_\-]{1,64}`, replaced crashing `checkCbTransID()` with safe duplicate check, and added `headers_sent()` JS redirect fallback + `Capsule`/`logActivity` guards.
+  - **WooCommerce (`profess0rpay-woocommerce.zip`):** Allowed gateway fees/overpayment without falsely putting orders `on-hold`, automatically moves pending payments to `on-hold` with an order note, and updated `pp_id` regex.
+  - **SMM Panel (`profess0rpay-smm.zip`):** Fixed gateway fee/overpayment `Amount mismatch` rejection and updated `pp_id` regex.
+  - **PHP & Node.js SDK (`profess0rpay-sdk.zip`):** Updated `pp_id` validation regex in both `Profess0rPay.php` and `profess0rpay.js`.
+- **Checkout Live-Approval Redirect Query Param:** Fixed live-polling approval on `checkout-status.php` so `pp_status` updates cleanly from `pending` to `completed` (or `canceled`/`rejected`) before redirecting to the merchant site.
+- **Admin Devices Download Fallback:** Fixed the fallback Companion App download URL in `Devices → Download App` to point directly to `profess0r-null/profess0rpay-app/releases/latest`.
+
 ## [2.0.0] - 2026-12-05
 ### Added
 - **Official v2.0.0 Plugins & SDK Hub (`/admin/plugins`):** Dedicated authenticated Plugins page with search & category filters, plus 4 rebuilt v2.0.0 packages: **WooCommerce** (Classic + Checkout Blocks + HPOS), **WHMCS**, **SMM Panel** (atomic balance credit), and zero-dependency **PHP & Node.js SDKs**.
