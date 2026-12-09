@@ -10260,8 +10260,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     $pp_dev_brand_id = $response['response'][0]['b_id'] ?? ($responseLog['response'][0]['b_id'] ?? '');
                                     $pp_brand_logo_url = '';
                                     $pp_brand_meta_q = ($pp_dev_brand_id !== '' && $pp_dev_brand_id !== '--')
-                                        ? getData($db_prefix.'brand', 'WHERE brand_id = :bid', 'favicon, logo FROM', [':bid' => $pp_dev_brand_id])
-                                        : getData($db_prefix.'brand', 'ORDER BY id ASC LIMIT 1', 'favicon, logo FROM');
+                                        ? getData($db_prefix.'brands', 'WHERE brand_id = :bid', 'favicon, logo FROM', [':bid' => $pp_dev_brand_id])
+                                        : getData($db_prefix.'brands', 'ORDER BY id ASC LIMIT 1', 'favicon, logo FROM');
                                     $pp_brand_meta_res = json_decode($pp_brand_meta_q, true);
                                     if (!empty($pp_brand_meta_res['status']) && !empty($pp_brand_meta_res['response'][0])) {
                                         $pp_b_fav = trim((string)($pp_brand_meta_res['response'][0]['favicon'] ?? ''));
@@ -10270,6 +10270,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         if ($pp_pick_logo !== '') {
                                             $pp_brand_logo_url = preg_match('#^https?://#i', $pp_pick_logo) ? $pp_pick_logo : (rtrim($site_url, '/') . '/' . ltrim($pp_pick_logo, '/'));
                                         }
+                                    }
+                                    if ($pp_brand_logo_url === '') {
+                                        $pp_brand_logo_url = !empty($professorpay_favicon) ? $professorpay_favicon : (rtrim($site_url, '/') . '/assets/images/favicon-light.png');
                                     }
                                     $response_result = json_decode(getData($db_prefix.'sms_data',' WHERE source = "app" AND device_id = "'.$response['response'][0]['device_id'].'" AND status NOT IN ("awaiting-review") ORDER BY 1 DESC'),true);
 
