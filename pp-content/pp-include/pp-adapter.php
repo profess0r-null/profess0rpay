@@ -273,7 +273,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
     $temp_brand_query = json_decode(getData($db_prefix.'brands', 'LIMIT 1'), true);
     $default_brand = $temp_brand_query['status'] == true ? $temp_brand_query['response'][0] : null;
 
-    $professorpay_favicon = (isset($default_brand['favicon']) && !empty($default_brand['favicon']) && $default_brand['favicon'] !== '--') ? $default_brand['favicon'] : $site_url . 'assets/images/favicon-light.png';
+    $professorpay_favicon = (isset($default_brand['favicon']) && !empty($default_brand['favicon']) && $default_brand['favicon'] !== '--') ? $default_brand['favicon'] : $site_url . 'assets/images/default_favicon.png';
     $professorpay_logo_light = (isset($default_brand['logo']) && !empty($default_brand['logo']) && $default_brand['logo'] !== '--') ? $default_brand['logo'] : $site_url . 'assets/images/logo-light.png';
     $professorpay_logo_dark = $site_url . 'assets/images/logo-dark.png';
 
@@ -10272,7 +10272,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         }
                                     }
                                     if ($pp_brand_logo_url === '') {
-                                        $pp_brand_logo_url = !empty($professorpay_favicon) ? $professorpay_favicon : (rtrim($site_url, '/') . '/assets/images/favicon-light.png');
+                                        $pp_brand_logo_url = !empty($professorpay_favicon) ? $professorpay_favicon : (rtrim($site_url, '/') . '/assets/images/default_favicon.png');
                                     }
                                     $response_result = json_decode(getData($db_prefix.'sms_data',' WHERE source = "app" AND device_id = "'.$response['response'][0]['device_id'].'" AND status NOT IN ("awaiting-review") ORDER BY 1 DESC'),true);
 

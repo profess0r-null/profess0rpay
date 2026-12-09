@@ -59,14 +59,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <meta name="theme-color" content="#ffffff">
     <?php
-        $current_active_favicon = (!empty($global_response_brand['response'][0]['favicon']) && $global_response_brand['response'][0]['favicon'] !== '--')
+        $has_custom_brand_favicon = (!empty($global_response_brand['response'][0]['favicon']) && $global_response_brand['response'][0]['favicon'] !== '--');
+        $current_active_favicon = $has_custom_brand_favicon
             ? $global_response_brand['response'][0]['favicon']
-            : ($professorpay_favicon ?? '');
+            : ($professorpay_favicon ?? (rtrim($site_url, '/') . '/assets/images/default_favicon.png'));
+        $pwa_icon_192 = $has_custom_brand_favicon ? $current_active_favicon : (rtrim($site_url, '/') . '/assets/images/pwa-icon-192.png?v=2');
+        $pwa_icon_512 = $has_custom_brand_favicon ? $current_active_favicon : (rtrim($site_url, '/') . '/assets/images/pwa-icon-512.png?v=2');
+        $pwa_app_name = (!empty($global_response_brand['response'][0]['name']) && $global_response_brand['response'][0]['name'] !== '--')
+            ? $global_response_brand['response'][0]['name'] . ' Admin'
+            : 'Profess0rPay Admin';
     ?>
-    <link rel="shortcut icon" href="<?= htmlspecialchars($current_active_favicon) ?>">
+    <link rel="shortcut icon" href="<?= htmlspecialchars($current_active_favicon, ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="icon" type="image/png" href="<?= htmlspecialchars($current_active_favicon, ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="apple-touch-icon" href="<?= htmlspecialchars($current_active_favicon, ENT_QUOTES, 'UTF-8') ?>">
     <?php
         $manifestData = [
-            "name" => "Profess0rPay Admin",
+            "name" => $pwa_app_name,
             "short_name" => "Admin Panel",
             "description" => "Profess0rPay Admin Dashboard",
             "start_url" => rtrim($site_url, '/').'/'.$path_admin,
@@ -75,13 +83,13 @@
             "theme_color" => "#ffffff",
             "icons" => [
                 [
-                    "src" => rtrim($site_url, '/') . "/assets/images/pwa-icon-192.png",
+                    "src" => $pwa_icon_192,
                     "sizes" => "192x192",
                     "type" => "image/png",
                     "purpose" => "any maskable"
                 ],
                 [
-                    "src" => rtrim($site_url, '/') . "/assets/images/pwa-icon-512.png",
+                    "src" => $pwa_icon_512,
                     "sizes" => "512x512",
                     "type" => "image/png",
                     "purpose" => "any maskable"
