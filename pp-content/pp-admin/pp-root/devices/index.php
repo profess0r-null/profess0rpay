@@ -9,10 +9,86 @@
         exit('Access denied. You need permission to perform this action. Please contact the admin.');
     }
 
-    // Always point directly to the official GitHub Releases latest page so users never get stuck with an outdated bundled APK
+    // Resolve direct latest APK download URL from GitHub Releases (6-hour cache + rate-limit-proof fallback)
     $companion_app_url = 'https://github.com/profess0r-null/profess0rpay-app/releases/latest';
     $companion_app_size = 'Latest Release';
+    $companion_app_direct = false;
     $activeApkFile = '';
+
+    $appCacheFile = sys_get_temp_dir() . '/profess0rpay-app-release-cache.json';
+    $appRel = null;
+    if (is_file($appCacheFile) && (time() - (int)@filemtime($appCacheFile)) < 21600) {
+        $decoded = json_decode((string)@file_get_contents($appCacheFile), true);
+        if (is_array($decoded) && !empty($decoded['url'])) $appRel = $decoded;
+    }
+    if ($appRel === null && function_exists('curl_init')) {
+        // 1. Try GitHub Releases API for exact asset URL + size
+        $ch = curl_init('https://api.github.com/repos/profess0r-null/profess0rpay-app/releases/latest');
+        if ($ch) {
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_USERAGENT => 'Profess0rPay-Panel',
+                CURLOPT_CONNECTTIMEOUT => 3,
+                CURLOPT_TIMEOUT => 6,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+            ]);
+            $body = curl_exec($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code === 200 && is_string($body)) {
+                $json = json_decode($body, true);
+                if (is_array($json) && !empty($json['assets'])) {
+                    $tag = trim((string)($json['tag_name'] ?? ''));
+                    foreach ($json['assets'] as $asset) {
+                        $aName = (string)($asset['name'] ?? '');
+                        $aUrl  = (string)($asset['browser_download_url'] ?? '');
+                        if (preg_match('/\.apk$/i', $aName) && strpos($aUrl, 'https://github.com/profess0r-null/profess0rpay-app/releases/download/') === 0) {
+                            $mb = !empty($asset['size']) ? number_format(((float)$asset['size']) / 1048576, 1) . ' MB' : '';
+                            $appRel = ['url' => $aUrl, 'tag' => $tag, 'size' => $mb, 'direct' => true];
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        // 2. Rate-limit-proof fallback via /releases/latest redirect
+        if ($appRel === null) {
+            $ch2 = curl_init('https://github.com/profess0r-null/profess0rpay-app/releases/latest');
+            if ($ch2) {
+                curl_setopt_array($ch2, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_HEADER => true,
+                    CURLOPT_NOBODY => true,
+                    CURLOPT_FOLLOWLOCATION => false,
+                    CURLOPT_USERAGENT => 'Profess0rPay-Panel',
+                    CURLOPT_CONNECTTIMEOUT => 3,
+                    CURLOPT_TIMEOUT => 6,
+                    CURLOPT_SSL_VERIFYPEER => true,
+                    CURLOPT_SSL_VERIFYHOST => 2,
+                ]);
+                $hdr = (string)curl_exec($ch2);
+                curl_close($ch2);
+                if (preg_match('/^location:\s*https:\/\/github\.com\/profess0r-null\/profess0rpay-app\/releases\/tag\/(v?[0-9]+(?:\.[0-9]+){1,3})/im', $hdr, $m)) {
+                    $tag = trim($m[1]);
+                    $ver = ltrim($tag, 'vV');
+                    $directUrl = 'https://github.com/profess0r-null/profess0rpay-app/releases/download/' . $tag . '/Profess0rPay-Companion-v' . $ver . '.apk';
+                    $appRel = ['url' => $directUrl, 'tag' => $tag, 'size' => '', 'direct' => true];
+                }
+            }
+        }
+        if ($appRel !== null) {
+            @file_put_contents($appCacheFile, json_encode($appRel));
+        }
+    }
+    if (is_array($appRel) && !empty($appRel['url'])) {
+        $companion_app_url = $appRel['url'];
+        $companion_app_direct = !empty($appRel['direct']);
+        $parts = [];
+        if (!empty($appRel['tag'])) $parts[] = $appRel['tag'];
+        if (!empty($appRel['size'])) $parts[] = $appRel['size'];
+        $companion_app_size = !empty($parts) ? implode(' · ', $parts) : 'Latest Release';
+    }
 ?>
 
 <style>
@@ -648,9 +724,9 @@ echo str_replace(
             </section>
         </div>
         <div class="pair-footer">
-            <a class="pair-apk-link" href="<?= htmlspecialchars($companion_app_url, ENT_QUOTES, 'UTF-8') ?>" <?= $activeApkFile !== '' ? 'download="Profess0rPay.apk"' : 'target="_blank" rel="noopener"' ?>>
+            <a class="pair-apk-link" href="<?= htmlspecialchars($companion_app_url, ENT_QUOTES, 'UTF-8') ?>" <?= $companion_app_direct ? '' : 'target="_blank" rel="noopener"' ?>>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-                <?= $activeApkFile !== '' ? 'Download Companion APK' : 'Get Companion App' ?>
+                Download Companion APK
             </a>
             <button type="button" class="pair-done" data-bs-dismiss="modal">Close</button>
         </div>
@@ -683,7 +759,7 @@ echo str_replace(
                         <?= $pair_copy_svg ?>
                         <span>Copy Link</span>
                     </button>
-                    <a href="<?= htmlspecialchars($companion_app_url, ENT_QUOTES, 'UTF-8') ?>"<?= $activeApkFile !== '' ? ' download="Profess0rPay.apk"' : ' target="_blank" rel="noopener noreferrer"' ?> class="dlm-dl-primary">
+                    <a href="<?= htmlspecialchars($companion_app_url, ENT_QUOTES, 'UTF-8') ?>"<?= $companion_app_direct ? '' : ' target="_blank" rel="noopener noreferrer"' ?> class="dlm-dl-primary">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
                         <span>Download APK</span>
                     </a>
