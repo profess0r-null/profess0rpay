@@ -9,24 +9,10 @@
         exit('Access denied. You need permission to perform this action. Please contact the admin.');
     }
 
-    $shortApkPath = __DIR__ . '/../../../../Profess0rPay.apk';
-    $releaseApkPath = __DIR__ . '/../../../../Profess0rPay_Companion_v2.0.0.apk';
-    $legacyApkPath = __DIR__ . '/../../../../Profess0rPay_v3_Companion.apk';
-    $has_short_apk = file_exists($shortApkPath);
-    $has_release_apk = file_exists($releaseApkPath);
-    $has_legacy_apk = file_exists($legacyApkPath);
-    $companion_app_url = $has_short_apk
-        ? rtrim($site_url, '/') . '/Profess0rPay.apk'
-        : ($has_release_apk
-            ? rtrim($site_url, '/') . '/Profess0rPay_Companion_v2.0.0.apk'
-            : ($has_legacy_apk
-                ? rtrim($site_url, '/') . '/Profess0rPay_v3_Companion.apk'
-                : 'https://github.com/profess0r-null/profess0rpay-app/releases/latest'));
-    $companion_app_size = '';
-    $activeApkFile = $has_short_apk ? $shortApkPath : ($has_release_apk ? $releaseApkPath : ($has_legacy_apk ? $legacyApkPath : ''));
-    if ($activeApkFile !== '' && is_file($activeApkFile)) {
-        $companion_app_size = number_format(filesize($activeApkFile) / 1048576, 1) . ' MB';
-    }
+    // Always point directly to the official GitHub Releases latest page so users never get stuck with an outdated bundled APK
+    $companion_app_url = 'https://github.com/profess0r-null/profess0rpay-app/releases/latest';
+    $companion_app_size = 'Latest Release';
+    $activeApkFile = '';
 ?>
 
 <style>
