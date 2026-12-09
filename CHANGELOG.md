@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Official Plugins & SDK Hub (`plugins/*.zip`):**
-  - **WHMCS (`profess0rpay-whmcs.zip`):** Fixed `Amount mismatch` (HTTP 400) on gateway fees/overpayment, added session-based return-page fallback verification, set WHMCS invoice status to `Payment Pending` on manual review, updated `pp_id` regex to `[A-Za-z0-9_\-]{1,64}`, replaced crashing `checkCbTransID()` with safe duplicate check, and added `headers_sent()` JS redirect fallback + `Capsule`/`logActivity` guards.
+  - **WHMCS (`profess0rpay-whmcs.zip`):** Fixed `Amount mismatch` (HTTP 400) on gateway fees/overpayment, added session-based return-page fallback verification, sets WHMCS invoice status to `Payment Pending` on manual review and automatically reverts `Payment Pending` back to `Unpaid` when a payment is canceled/rejected/failed so clients can pay again, updated `pp_id` regex to `[A-Za-z0-9_\-]{1,64}`, replaced crashing `checkCbTransID()` with safe duplicate check, and added `headers_sent()` JS redirect fallback + `Capsule`/`logActivity` guards.
   - **WooCommerce (`profess0rpay-woocommerce.zip`):** Allowed gateway fees/overpayment without falsely putting orders `on-hold`, automatically moves pending payments to `on-hold` with an order note, and updated `pp_id` regex.
   - **SMM Panel (`profess0rpay-smm.zip`):** Fixed gateway fee/overpayment `Amount mismatch` rejection and updated `pp_id` regex.
   - **PHP & Node.js SDK (`profess0rpay-sdk.zip`):** Updated `pp_id` validation regex in both `Profess0rPay.php` and `profess0rpay.js`.
