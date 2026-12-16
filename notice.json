@@ -1,13 +1,13 @@
 {
   "active": true,
-  "id": "release-v202-app-v203",
+  "id": "release-v202-app-v203-update",
   "type": "info",
   "scope": "dashboard",
-  "badge": "NEW RELEASE",
+  "badge": "UPDATE",
   "title": "Profess0rPay v2.0.2 & Companion App v2.0.3 are live!",
-  "message": "Includes 2-Way Telegram Bot, Janata Bank Auto-Verify, critical anti-replay fixes & AMOLED Dark Mode APK.",
-  "cta_text": "Download App v2.0.3",
-  "cta_action": "url",
-  "cta_url": "https://github.com/profess0r-null/profess0rpay-app/releases/latest",
+  "message": "Includes 2-Way Telegram Bot, Janata Bank Auto-Verify, security fixes & AMOLED App v2.0.3.",
+  "cta_text": "Update Now",
+  "cta_action": "system-update",
+  "cta_url": "",
   "dismissible": true
 }
