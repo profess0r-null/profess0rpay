@@ -4,9 +4,9 @@
       "id": "profess0rpay-v202-app-v203",
       "type": "info",
       "min_version": "2.0.0",
-      "max_version": "2.0.1",
+      "max_version": "2.0.2",
       "title": "Profess0rPay v2.0.2 & Companion App v2.0.3 Released",
-      "message": "Update now from System Settings -> Update for 2-Way Telegram Admin Bot, Janata Bank Auto-Verify, critical anti-replay security fixes, and Companion App v2.0.3 AMOLED Dark Mode.",
+      "message": "Includes 2-Way Telegram Admin Bot, Janata Bank Auto-Verify, strict anti-replay security fixes, and Companion App v2.0.3 AMOLED Dark Mode.",
       "url": "system-settings/update",
       "expires_at": "2027-02-01 00:00:00"
     }
