@@ -23,7 +23,7 @@
   </a>
   <img src="https://img.shields.io/badge/PHP-8.3%20%E2%80%93%208.4-777BB4?style=for-the-badge&logo=php&logoColor=white" alt="PHP 8.3 - 8.4" />
   <a href="https://github.com/profess0r-null/profess0rpay-app">
-    <img src="https://img.shields.io/badge/Android_App-v2.0.1-3DDC84?style=for-the-badge&logo=android&logoColor=0F172A" alt="Android Companion App" />
+    <img src="https://img.shields.io/badge/Android_App-v2.0.3-3DDC84?style=for-the-badge&logo=android&logoColor=0F172A" alt="Android Companion App" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-AGPL--3.0-7C3AED?style=for-the-badge" alt="AGPL-3.0 License" />
@@ -37,11 +37,12 @@
   <a href="#-why-profess0rpay">Why Profess0rPay</a> &bull;
   <a href="#-interface-preview">UI Preview</a> &bull;
   <a href="#-supported-gateways">Gateways</a> &bull;
-  <a href="#-core-features-v200">Features</a> &bull;
+  <a href="#-core-features-v202">Features</a> &bull;
   <a href="#-official-plugins--sdks">Plugins &amp; SDKs</a> &bull;
   <a href="#-installation--deployment">Install Guide</a> &bull;
   <a href="https://github.com/profess0r-null/profess0rpay-app">Android App</a> &bull;
-  <a href="docs/API_DOCUMENTATION.md">API Docs</a>
+  <a href="docs/API_DOCUMENTATION.md">API Docs</a> &bull;
+  <a href=".github/SECURITY.md">Security</a>
 </p>
 
 </div>
@@ -53,7 +54,10 @@
 Traditional payment gateways take a percentage of every sale, delay settlements, and lock you into their rules. **Profess0rPay** gives merchants, agencies, and developers a fast, white-labeled, self-hosted payment engine where every Taka settles **directly into your own accounts**.
 
 > [!IMPORTANT]
-> **Zero Middleman Fees & Full Ownership:** Your database, your server, your brand, and your own MFS/Bank/Crypto wallets. Pair the open-source [Android Companion App](https://github.com/profess0r-null/profess0rpay-app) to verify payments automatically in real time.
+> **Zero Middleman Fees & Full Ownership:** Your database, your server, your brand, and your own MFS/Bank/Crypto wallets. Pair the official [Android Companion App (`v2.0.3`)](https://github.com/profess0r-null/profess0rpay-app) to verify payments automatically in real time.
+
+> [!WARNING]
+> **100% Free &mdash; Beware of Paid Scams:** **Profess0rPay** and its **Android Companion App** are completely **FREE** open software. **Never pay anyone** for Profess0rPay scripts, "pro/modded" ZIPs, or rebranded APKs. Only download official releases from [`profess0r-null/profess0rpay`](https://github.com/profess0r-null/profess0rpay/releases/latest) and [`profess0r-null/profess0rpay-app`](https://github.com/profess0r-null/profess0rpay-app/releases/latest). Report unauthorized sellers to **`profess0r.null.xyz@gmail.com`** or **[@profess0rpay_bot](https://t.me/profess0rpay_bot)**.
 
 - **⚡ Instant Auto-Verification:** Matches incoming MFS, Bank, and Bangla QR settlement SMS in real time with per-gateway tolerance & duplicate-TrxID protection.
 - **🏢 True Multi-Brand Architecture:** Manage multiple stores/brands from one install with isolated logos, favicons, currencies, SMTP, Telegram alerts, API keys, and staff roles.
@@ -115,6 +119,7 @@ Traditional payment gateways take a percentage of every sale, delay settlements,
   <img src="https://img.shields.io/badge/Bank_Asia-1D4ED8?style=flat-square&logoColor=white" alt="Bank Asia" />
   <img src="https://img.shields.io/badge/AB_Bank-B91C1C?style=flat-square&logoColor=white" alt="AB Bank" />
   <img src="https://img.shields.io/badge/UCB_Bank-334155?style=flat-square&logoColor=white" alt="UCB Bank" />
+  <img src="https://img.shields.io/badge/Janata_Bank_PLC-00A8CC?style=flat-square&logoColor=white" alt="Janata Bank PLC" />
 </p>
 
 #### International & Crypto
@@ -128,16 +133,16 @@ Traditional payment gateways take a percentage of every sale, delay settlements,
 
 ---
 
-## 🚀 Core Features (v2.0.0)
+## 🚀 Core Features (v2.0.2)
 
 | Area | Highlights |
 | :--- | :--- |
-| **🧠 Smart Gateway Rules** | Per-gateway Underpaid/Overpaid Tolerance, Auto-Pending Above Amount, Unmatched Pending toggle (2 retries &rarr; pending on 3rd), Scheduled Pause Hours, Min/Max limits, Discounts & Charges. |
-| **📱 Android Companion App (`v2.0.1`)** | Open-source [profess0rpay-app](https://github.com/profess0r-null/profess0rpay-app) (`com.profess0rpay.app`) with 21 whitelisted senders, offline retry outbox, 10-second QR pairing, and strict privacy filtering. |
-| **🔔 Instant Notifications** | Per-brand **Telegram Payment Alerts** (Completed & Pending Review with 1-click Test Alert), branded Stripe-style HTML email receipts via SMTP, and in-panel notifications. |
-| **🔗 Payment Links, Invoices & Reports** | Shareable Payment Links + Default Link (Enable/Disable + 1-click Regenerate + PNG/SVG QR), Invoices, and Reports with **CSV & A4 PDF Export**. |
-| **🎨 Modern Responsive UI** | Full Light & Dark Mode, mobile-first layouts, unified right-side Filter Drawers, `Ctrl+K` Quick Search, 5-language checkout with RTL (Arabic & Urdu), and Studio Logo/Favicon Cropper. |
-| **🛡️ Enterprise Security** | Signed update packages + owner-only imports, strict per-brand staff & SMS isolation, DB-backed login rate limiting, 2FA, CSRF protection, and HMAC-SHA256 webhooks with 1-click secret rotation. |
+| **🧠 Smart Gateway Rules** | Per-gateway Underpaid/Overpaid Tolerance (strict upper &amp; lower bounds), Auto-Pending Above Amount, Unmatched Pending toggle, Scheduled Pause Hours, Min/Max limits, Discounts &amp; Charges, and built-in **Janata Bank PLC** auto-verify. |
+| **📱 Android Companion App (`v2.0.3`)** | Official [profess0rpay-app](https://github.com/profess0r-null/profess0rpay-app) (`com.profess0rpay.app`) with 22 whitelisted senders, AMOLED Dark Mode, 7-Day Sync Analytics, Test SMS Simulator, 10-second QR pairing, and strict privacy filtering. |
+| **🔔 Instant Notifications** | Per-brand **Telegram Payment Alerts** (structured labeled cards + clean single-message proof slip viewer + 1-click Test Alert), branded Stripe-style HTML email receipts via SMTP, and in-panel notifications. |
+| **🔗 Payment Links, Invoices & Reports** | Shareable Payment Links + Default Link (Enable/Disable + 1-click Regenerate + PNG/SVG QR), Invoices, and Reports with **CSV &amp; A4 PDF Export**. |
+| **🎨 Modern Responsive UI** | Full Light &amp; Dark Mode, mobile-first layouts, unified right-side Filter Drawers, deep `Ctrl+K` Command Palette (41+ routes &amp; actions), 5-language checkout with RTL (Arabic &amp; Urdu), and Studio Logo/Favicon Cropper. |
+| **🛡️ Enterprise Security** | Signed update packages + owner-only imports, 2-layer SMS timestamp anti-replay, Bangla QR fail-closed &amp; concurrent checkout guard, strict per-brand staff &amp; SMS isolation, DB-backed login rate limiting, 2FA, CSRF protection, and HMAC-SHA256 webhooks. |
 
 ---
 
@@ -161,7 +166,7 @@ flowchart LR
     subgraph Input["1. Customer & SMS Sync"]
         direction TB
         C(["Customer Checkout<br/>MFS · Bangla QR · Bank"])
-        A(["Android App v2.0.1<br/>21 Official Senders"])
+        A(["Android App v2.0.3<br/>22 Official Senders"])
     end
 
     subgraph Core["2. Verification Engine"]
@@ -203,7 +208,7 @@ flowchart LR
 https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 
 ### Fresh Install (cPanel / VPS — Under 2 Minutes)
-1. Download **`Profess0rPay-v2.0.1.zip`** from **[GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest)**.
+1. Download **`Profess0rPay-v2.0.2.zip`** from **[GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest)**.
 2. Upload and extract it into your web root (e.g. `public_html`).
 3. Create an empty MySQL/MariaDB database and user with **All Privileges**.
 4. Visit `https://yourdomain.com/` to launch the **4-Step Installer** &mdash; enter your DB credentials and create your owner admin account.
@@ -221,11 +226,11 @@ https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 </details>
 
 <details>
-<summary><strong>⬆️ Upgrading from v1.x / v2.0.0 to v2.0.1 (Click to expand)</strong></summary>
+<summary><strong>⬆️ Upgrading from v1.x / v2.0.0 / v2.0.1 to v2.0.2 (Click to expand)</strong></summary>
 
 <br />
 
-1. Download **`Profess0rPay-v2.0.1.zip`** from [GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest) &mdash; it is safe for upgrades because `pp-config.php` is never included in the package, and the installer automatically locks itself (404) when `pp-config.php` already exists.
+1. Download **`Profess0rPay-v2.0.2.zip`** from [GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest) &mdash; it is safe for upgrades because `pp-config.php` and `pp-media/` are never overwritten, and the installer automatically locks itself (404) when `pp-config.php` already exists.
 2. Extract it over your installation directory &mdash; schema migrations run automatically on load.
 
 </details>
@@ -237,11 +242,12 @@ https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 
 ## 📱 Official Android Companion App
 
-The Android Companion App is open-source in its own dedicated repository:
+The official Android Companion App (`v2.0.3+`) lives in its dedicated repository with an Open-Core security model (public privacy/SMS core + official signed APKs):
 
 - **Repository:** **[profess0r-null/profess0rpay-app](https://github.com/profess0r-null/profess0rpay-app)**
-- **Download APK (`v2.0.2`):** [GitHub Releases](https://github.com/profess0r-null/profess0rpay-app/releases/latest) or directly from your Admin Panel under **Devices &rarr; Download App**
+- **Download Free APK (`v2.0.3`):** [GitHub Releases](https://github.com/profess0r-null/profess0rpay-app/releases/latest) or directly from your Admin Panel under **Devices &rarr; Download App**
 - **Pair in 10 Seconds:** Open **Devices &rarr; Connect Device** and scan the QR code from the app.
+- **Note on App Source (`v2.0.3+`):** Newer app UI/anti-rebrand source code is kept private solely to stop fraudsters from selling rebranded APKs. Legitimate testers/security auditors may request verified access via **`profess0r.null.xyz@gmail.com`**.
 
 ---
 
@@ -256,9 +262,10 @@ The Android Companion App is open-source in its own dedicated repository:
 | **Direct 1-on-1 Support** | [@profess0rpay_bot on Telegram](https://t.me/profess0rpay_bot) |
 
 ### Release History & Roadmap
-- **v2.0.1 (Current):** Global & Per-Gateway Pending Payment Auto-Redirect (custom delay), Redesigned System Requirements page, Companion App v2.0.2 API support (Customer Details + Brand Logo), and critical fixes across all 4 official plugins (WHMCS, WooCommerce, SMM, SDK).
+- **v2.0.2 (Current):** **Full 2-Way Interactive Telegram Admin Bot** (Approve/Reject, Payment Details, Proof Slip & `/stats`), built-in **Janata Bank PLC** auto-verify, strict tolerance upper/lower bound fix, universal 2-layer SMS timestamp anti-replay, Bangla QR Last-4 &amp; fail-closed guards, 1-Click SMTP Test Email, auto whole-Taka BDT rounding, deep `Ctrl+K` Command Palette, automatic obsolete-file cleanup &amp; hard-refresh updater, and Bank sender privacy fix.
+- **v2.0.1:** Global & Per-Gateway Pending Payment Auto-Redirect (custom delay), Redesigned System Requirements page, Companion App v2.0.2 API support (Customer Details + Brand Logo), and critical fixes across all 4 official plugins (WHMCS, WooCommerce, SMM, SDK).
 - **v2.0.0:** Complete Cobalt-Blue UI & Dark Mode overhaul, 4 Official Plugins/SDKs, Android App v2.0.1, Dynamic Bangla QR, Telegram Payment Alerts, HMAC-SHA256 Webhooks, Smart Gateway Rules, Reports PDF/CSV, and full security hardening.
-- **v2.1.0 (Planned):** Webhook Delivery Logs & 1-Click Retry UI, Sandbox/Test Payment Mode, 2-Way Telegram Approve/Reject buttons, and MFS Account Rotation / Daily Limit Guard.
+- **v2.1.0 (Planned):** Webhook Delivery Logs & 1-Click Retry UI, Sandbox/Test Payment Mode, and MFS Account Rotation / Daily Limit Guard.
 - **v1.3.4:** bKash Tokenized Checkout API, System Logs viewer, and PNG Receipts.
 - **v1.0.0:** Initial self-hosted release with 2-minute installer, white-label branding, and REST API.
 
@@ -268,7 +275,7 @@ The Android Companion App is open-source in its own dedicated repository:
 
 Built as a community-driven evolution of [PipraPay](https://github.com/PipraPay/PipraPay) with major security, multi-brand, UI/UX, Bangla QR, and plugin upgrades.
 
-Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) for full details.
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) for full details. Anyone redistributing or running modified versions **must** keep full source code publicly accessible under AGPL-3.0 — **never purchase closed/rebranded copies sold by third-party scammers**.
 
 <div align="center">
   <br />

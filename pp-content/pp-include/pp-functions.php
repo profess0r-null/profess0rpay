@@ -798,9 +798,9 @@
         }
 
         $rawUnder = (string)($options['underpaid_tolerance'] ?? '0');
-        $rawOver  = (string)($options['overpaid_tolerance'] ?? '0');
+        $rawOver  = (string)($options['overpaid_tolerance'] ?? '');
         $underTol = money_round(($rawUnder === '--' || $rawUnder === '') ? '0' : $rawUnder);
-        $overTol  = money_round(($rawOver === '--' || $rawOver === '') ? '0' : $rawOver);
+        $overTol  = money_round(($rawOver === '--' || $rawOver === '') ? (string)$fallbackBrandTolerance : $rawOver);
 
         if (bccomp($underTol, "0", 8) < 0) $underTol = "0";
         if (bccomp($overTol, "0", 8) < 0)  $overTol  = "0";
@@ -812,12 +812,9 @@
             return false;
         }
 
-        
-        if (bccomp($overTol, "0", 8) > 0) {
-            $maxAllowed = money_add($checkout, $overTol);
-            if (bccomp($paid, $maxAllowed, 8) > 0) {
-                return false;
-            }
+        $maxAllowed = money_add($checkout, $overTol);
+        if (bccomp($paid, $maxAllowed, 8) > 0) {
+            return false;
         }
 
         return true;
@@ -1141,6 +1138,12 @@
                 'balance_verify' => 'false',
                 'senders'  => ['UCB', 'UCBL'],
             ],
+            'janata_bank' => [
+                'name'     => 'Janata Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['JANATA BANK', 'JANATABANK', 'JBPLC'],
+            ],
         ];
 
         if ($mode === 'senders') {
@@ -1212,6 +1215,12 @@
                 ],
                 [
                     'type'     => 'Personal',
+                    'priority' => 95,
+                    'pattern'  => '/You have received deposit(?: from [^\d]+?)? of Tk\.?\s*([\d,.]+) from ([^.]+?)\.\s*(?:Ref[:\-]?\s*(\S+)\.\s*)?Fee Tk\.?\s*([\d,.]+)\.\s*Balance Tk\.?\s*([\d,.]+)\.\s*TrxID\s+([A-Z0-9]+)(?:\s+at\s+([\d\/:\s]+))?/i',
+                    'map'      => ['amount', 'sender', 'ref', 'fee', 'balance', 'trxid', 'datetime']
+                ],
+                [
+                    'type'     => 'Personal',
                     'priority' => 90,
                     'pattern'  => '/Cash In Tk ([\d,.]+) from (\d+) successful\. Fee Tk ([\d,.]+)\. Balance Tk ([\d,.]+)\. TrxID ([A-Z0-9]+) at ([\d\/:\s]+)/i',
                     'map'      => ['amount', 'sender', 'fee', 'balance', 'trxid', 'datetime']
@@ -1250,6 +1259,12 @@
                     'priority' => 100,
                     'pattern'  => '/Money Received[\s\.]*Amount:\s*(?:Tk\s*)?([\d,]+(?:\.\d+)?)[\s\.]*Sender:\s*(\d+)[\s\.]*(?:Ref[:\-]?\s*(\S+)[\s\.]*)?T(?:xn|rx)I[dD]:\s*([A-Z0-9]+)[\s\.]*Balance:\s*(?:Tk\s*)?([\d,]+(?:\.\d+)?)[\s\.]*([\w\/:\-\s]+)/i',
                     'map'      => ['amount', 'sender', 'ref', 'trxid', 'balance', 'datetime']
+                ],
+                [
+                    'type'     => 'Personal',
+                    'priority' => 95,
+                    'pattern'  => '/Add Money(?:\s+from\s+\S+)?\s+is\s+Successful\.?\s*From:\s*(.+?)\s+Amount:\s*(?:Tk\.?\s*|BDT\s*)?([\d,]+(?:\.\d+)?)\s+T(?:xn|rx)I[dD]:\s*([A-Z0-9]+)\s+Balance:\s*(?:Tk\.?\s*|BDT\s*)?([\d,]+(?:\.\d+)?)(?:\s+([\d\/:\-\s]+))?/is',
+                    'map'      => ['sender', 'amount', 'trxid', 'balance', 'datetime']
                 ],
                 [
                     'type'     => 'Personal',
@@ -1493,6 +1508,26 @@
                     'map'      => ['amount', 'sender']
                 ],
             ],
+            'janata_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 100,
+                    'pattern'  => '/(?:account|A\/?C)[#:\s]*([0-9*xX\x{00D7}]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?).*?\bat\s+(\d{1,2}\s+[A-Za-z]{3}\s+\d{2,4}\s+[\d:]+).*?Balance(?:\s+is)?\s+(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/isu',
+                    'map'      => ['sender', 'amount', 'datetime', 'balance']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 85,
+                    'pattern'  => '/(?:account|A\/?C)[#:\s]*([0-9*xX\x{00D7}]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/isu',
+                    'map'      => ['sender', 'amount']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 75,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?(?:credited|deposit).*?(?:account|A\/?C)[#:\s]*([0-9*xX\x{00D7}]+)/isu',
+                    'map'      => ['amount', 'sender']
+                ],
+            ],
 
         ];
 
@@ -1529,6 +1564,10 @@
                 }
 
                 
+                if (!empty($data['sender']) && is_string($data['sender'])) {
+                    $data['sender'] = str_replace(["\u{00D7}", '×'], '*', $data['sender']);
+                }
+
                 if (($format['type'] ?? '') === 'Bank' && empty($data['trxid'])) {
                     $data['trxid'] = 'BNK-' . strtoupper(substr(hash('sha256', strtolower($mfs) . '|' . $message), 0, 12));
                 }
@@ -1538,6 +1577,83 @@
         }
 
         return false;
+    }
+
+    function pp_resolve_sms_created_date(array $smsItem, array $parsedResult, string $nowUtc): string {
+        $nowTs = strtotime($nowUtc . ' UTC') ?: time();
+        $candidates = [$nowTs];
+
+        // Layer 1: Phone-reported SMS received timestamp (seconds or milliseconds)
+        foreach (['received_at', 'timestamp', 'sms_timestamp', 'date'] as $k) {
+            if (!isset($smsItem[$k]) || $smsItem[$k] === '' || $smsItem[$k] === null) continue;
+            $raw = $smsItem[$k];
+            if (is_numeric($raw)) {
+                $ts = (int) $raw;
+                if ($ts > 20000000000) $ts = (int) floor($ts / 1000);
+                if ($ts > 1577836800 && $ts <= $nowTs + 300) {
+                    $candidates[] = $ts;
+                    break;
+                }
+            } elseif (is_string($raw)) {
+                $ts = strtotime($raw);
+                if ($ts !== false && $ts > 1577836800 && $ts <= $nowTs + 300) {
+                    $candidates[] = $ts;
+                    break;
+                }
+            }
+        }
+
+        // Layer 2: Parsed datetime OR universal scan of raw SMS body (Asia/Dhaka -> UTC)
+        $rawBody = (string)($parsedResult['raw'] ?? ($smsItem['message'] ?? ''));
+        $dtStrings = [];
+        $bodyDt = trim((string)($parsedResult['datetime'] ?? ''));
+        if ($bodyDt !== '' && $bodyDt !== '--') {
+            $dtStrings[] = $bodyDt;
+        }
+        if ($rawBody !== '') {
+            $rawPatterns = [
+                '/\b(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M)\b/i',
+                '/\b(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?)\b/i',
+                '/\b(\d{1,2}\s+[A-Za-z]{3}\s+\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\b/i',
+                '/\b(\d{1,2}-[A-Za-z]{3}-\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)?)\b/i',
+            ];
+            foreach ($rawPatterns as $rp) {
+                if (preg_match($rp, $rawBody, $rm)) {
+                    $dtStrings[] = trim($rm[1]);
+                }
+            }
+        }
+        if (!empty($dtStrings)) {
+            $tzDhaka = new DateTimeZone('Asia/Dhaka');
+            $formats = [
+                'd-m-Y h:i:s A', 'd-m-Y h:i A', 'd/m/Y h:i:s A', 'd/m/Y h:i A',
+                'd-m-y h:i:s A', 'd-m-y h:i A', 'd/m/y h:i:s A', 'd/m/y h:i A',
+                'd-m-Y H:i:s',   'd-m-Y H:i',   'd/m/Y H:i:s',   'd/m/Y H:i',
+                'd-m-y H:i:s',   'd-m-y H:i',   'd/m/y H:i:s',   'd/m/y H:i',
+                'd M y H:i:s',   'j M y H:i:s', 'd M Y H:i:s',   'j M Y H:i:s',
+                'd M y H:i',     'j M y H:i',   'd M Y H:i',     'j M Y H:i',
+                'd M y h:i:s A', 'd M Y h:i:s A',
+                'd-M-y H:i:s',   'd-M-Y H:i:s', 'd-M-y', 'j-M-y', 'd-M-Y', 'j-M-Y',
+            ];
+            foreach (array_unique($dtStrings) as $cand) {
+                $bodyDtClean = preg_replace('/\s+/', ' ', str_replace('@', ' ', trim($cand)));
+                foreach ($formats as $fmt) {
+                    $dt = DateTimeImmutable::createFromFormat('!' . $fmt, $bodyDtClean, $tzDhaka);
+                    if ($dt !== false) {
+                        $errs = DateTimeImmutable::getLastErrors();
+                        if (empty($errs['warning_count']) && empty($errs['error_count'])) {
+                            $ts = $dt->getTimestamp();
+                            if ($ts > 1577836800 && $ts <= $nowTs + 300) {
+                                $candidates[] = $ts;
+                                break 2;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return gmdate('Y-m-d H:i:s', min($candidates));
     }
 
     function pp_ensure_sms_data_bank_type(): void {
@@ -1562,7 +1678,7 @@
         if (strcasecmp($full, $masked) === 0) return true;
 
         
-        $parts = preg_split('/[*xX]+/', $masked);
+        $parts = preg_split('/[*xX\x{00D7}]+/u', $masked);
         if (!$parts || count($parts) < 2) {
             return strcasecmp($full, $masked) === 0;
         }
@@ -1628,6 +1744,21 @@
             $gateway['brand_id'], $reference, $oldest, $now, $gateway['gateway_id']]);
     }
 
+    function pp_extract_bank_sms_payer(string $smsMessage, string $smsType = 'Bank', string $fallbackNumber = '--'): string {
+        if (strcasecmp(trim($smsType), 'Bank') !== 0) {
+            $fb = trim($fallbackNumber);
+            return $fb !== '' ? $fb : '--';
+        }
+        $msg = trim((string)preg_replace('/\s+/', ' ', $smsMessage));
+        if ($msg !== '' && preg_match('/\bfrom\s+([^.,;\r\n]+?)(?=\s+(?:at|on|via|through|thru|ref\b|bal(?:ance)?\b|avail|avl\b|fee\b|txn|trx|dt\b|date\b)|[.,;\r\n]|$)/i', $msg, $m)) {
+            $payer = trim($m[1], " \t\n\r\0\x0B:-");
+            if ($payer !== '' && strlen($payer) >= 2 && strcasecmp($payer, trim($fallbackNumber)) !== 0) {
+                return function_exists('mb_substr') ? mb_substr($payer, 0, 60) : substr($payer, 0, 60);
+            }
+        }
+        return '--';
+    }
+
     function pp_try_auto_verify_pending_bank_sms(string $sender_key, string $masked_account, $amount, string $sms_trx_id, ?string $requiredRef = null): bool {
         global $db_prefix;
         if ($sender_key === '' || $masked_account === '') return false;
@@ -1641,6 +1772,7 @@
             'ab_bank'      => 'ab-bank',
             'eastern_bank' => 'eastern-bank',
             'ucb_bank'     => 'ucb-bank',
+            'janata_bank'  => 'janata-bank',
         ];
         if (!isset($slugMap[$sender_key])) return false;
         $slug = $slugMap[$sender_key];
@@ -1731,6 +1863,7 @@
         $gw  = $matchedCandidates[0]['gw'];
 
         $finalTrxId = (string) $smsRow['trx_id'];
+        $bankPayer = pp_extract_bank_sms_payer((string)($smsRow['message'] ?? ''), (string)($smsRow['type'] ?? 'Bank'), $masked_account);
         $aliases = (!empty($txn['trx_id']) && $txn['trx_id'] !== '--' && strcasecmp((string) $txn['trx_id'], $finalTrxId) !== 0)
             ? [(string) $txn['trx_id']]
             : [];
@@ -1742,7 +1875,7 @@
             'local_currency'   => $gw['currency'],
             'sender_key'   => $sender_key,
             'status'       => 'completed',
-            'sender'       => $masked_account,
+            'sender'       => $bankPayer,
             'trx_id'       => $finalTrxId,
             'updated_date' => getCurrentDatetime('Y-m-d H:i:s'),
         ], [$txn['status']], $smsRow, $aliases)) {
@@ -1755,12 +1888,14 @@
         $txn['local_currency'] = $gw['currency'];
         $txn['gateway_id'] = $gw['gateway_id'];
         $txn['status'] = 'completed';
+        $txn['sender'] = $bankPayer;
         $txn['trx_id'] = $finalTrxId;
         if ($txn['source'] === 'invoice' && function_exists('ppSyncInvoicePayment')) ppSyncInvoicePayment($txn);
 
         if (function_exists('addNotification')) {
             $cleanAmount = floatval($amount);
-            addNotification("Payment Successful", "$cleanAmount " . ($gw['currency'] ?? 'BDT') . " | " . ($gw['name'] ?? 'Bank') . " | " . $masked_account, "success", ['brand_id' => $txn['brand_id'] ?? '', 'event_key' => $txn['id'] ?? bin2hex(random_bytes(8))]);
+            $notifMeta = $bankPayer !== '--' ? $bankPayer : $finalTrxId;
+            addNotification("Payment Successful", "$cleanAmount " . ($gw['currency'] ?? 'BDT') . " | " . ($gw['name'] ?? 'Bank') . " | " . $notifMeta, "success", ['brand_id' => $txn['brand_id'] ?? '', 'tx_ref' => $txn['ref'] ?? '', 'event_key' => $txn['id'] ?? bin2hex(random_bytes(8))]);
         }
 
         
@@ -1786,7 +1921,7 @@
                 'currency'         => $txn['currency'],
                 'local_currency'   => $txn['local_currency'],
                 'metadata'         => $metadata,
-                'sender'           => $masked_account,
+                'sender'           => $bankPayer,
                 'transaction_id'   => $finalTrxId,
                 'status'           => 'completed',
                 'date'             => convertUTCtoUserTZ($txn['created_date'], $tz, 'M d, Y h:i A'),
@@ -1818,9 +1953,12 @@
         global $db_prefix;
         $created = $order['created_date'] ?? '';
         if ($created === '' || $created === '--') return false;
+        $brandId = (string)($order['brand_id'] ?? '');
         $stmt = connectDatabase()->prepare("SELECT number, amount, trx_id FROM `{$db_prefix}sms_data`
-            WHERE sender_key = ? AND type = 'Bank' AND status = 'approved' AND created_date >= ? ORDER BY id");
-        $stmt->execute([$senderKey, $created]);
+            WHERE sender_key = ? AND type = 'Bank' AND status = 'approved'
+              AND (brand_id = ? OR brand_id = '--' OR brand_id = '')
+              AND created_date >= ? ORDER BY id");
+        $stmt->execute([$senderKey, $brandId, $created]);
         $match = null;
         while ($receipt = $stmt->fetch(PDO::FETCH_ASSOC)) {
             if (!pp_match_masked_account($account, $receipt['number'])
@@ -2447,6 +2585,64 @@
         return money_div(money_mul($amt, $fromRate, 8), $toRate, 8);
     }
 
+    /**
+     * Automatically rounds BDT gateway totals up to whole Taka (ceil) so customers
+     * on bKash/Nagad/Rocket/Upay/Bank never have to send fractional paisa (e.g. 122.22 -> 123).
+     * Non-BDT currencies (USD/USDT/etc.) retain exact 2-decimal precision.
+     * Adjusts processing fee / discount by the rounding delta so amount + fee - discount = total.
+     */
+    function pp_validate_mfs_trxid(string $senderKey, string $trxid): ?string {
+        $key = strtolower(trim($senderKey));
+        $val = trim($trxid);
+        $errMsg = 'Invalid Transaction ID. Please check your SMS and try again.';
+        if ($val === '') {
+            return $errMsg;
+        }
+        switch ($key) {
+            case 'bkash':
+            case 'upay':
+            case 'pathaopay':
+                return preg_match('/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{10}$/', $val) ? null : $errMsg;
+            case 'nagad':
+                return preg_match('/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{8}$/', $val) ? null : $errMsg;
+            case 'rocket':
+                return preg_match('/^\d{10}$/', $val) ? null : $errMsg;
+            default:
+                return null;
+        }
+    }
+
+    function pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee = '0', $totalDiscount = '0'): array {
+        $amt  = money_sanitize($convertedAmount);
+        $fee  = money_sanitize($totalProcessingFee);
+        $disc = money_sanitize($totalDiscount);
+        $cur  = strtoupper(trim((string) $gatewayCurrency));
+
+        if ($cur !== 'BDT' || bccomp($amt, '0', 8) <= 0) {
+            return [$amt, $fee, $disc];
+        }
+
+        $rounded2 = money_round($amt, 2);
+        $whole    = number_format((float) ceil((float) $rounded2), 2, '.', '');
+        $delta    = money_sub($whole, $rounded2, 8);
+
+        if (bccomp($delta, '0', 8) > 0) {
+            if (bccomp($disc, '0', 8) > 0 && bccomp($fee, '0', 8) <= 0) {
+                if (bccomp($disc, $delta, 8) >= 0) {
+                    $disc = money_sub($disc, $delta, 8);
+                } else {
+                    $rem  = money_sub($delta, $disc, 8);
+                    $disc = '0';
+                    $fee  = money_add($fee, $rem, 8);
+                }
+            } else {
+                $fee = money_add($fee, $delta, 8);
+            }
+        }
+
+        return [$whole, $fee, $disc];
+    }
+
     
     function pp_fetch_exchange_rates($baseCurrency) {
         $baseLower = strtolower(trim((string) $baseCurrency));
@@ -2736,6 +2932,7 @@
                     $totalProcessingFee = money_add($fixed_charge, $percentageChargeAmount, 8);
 
                     $convertedAmount = money_add(money_sub($convertedAmount, $totalDiscount, 8), $totalProcessingFee, 8);
+                    list($convertedAmount, $totalProcessingFee, $totalDiscount) = pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee, $totalDiscount);
 
                     if ($txnCurrency !== $gatewayCurrency && isset($currencyRates[$gatewayCurrency])) {
                         $totalDiscount = money_mul($totalDiscount, $currencyRates[$gatewayCurrency]);
@@ -2760,7 +2957,7 @@
                     $cleanAmount = floatval($convertedAmount);
                     $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
                     $identifier = (isset($trxid) && $trxid !== '') ? $trxid : $response_transaciton['response'][0]['ref'];
-                    addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id'=>$response_gateway['response'][0]['brand_id'] ?? '', 'event_key'=>$response_transaciton['response'][0]['id'] ?? bin2hex(random_bytes(8))]);
+                    addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id'=>$response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref'=>$response_transaciton['response'][0]['ref'] ?? '', 'event_key'=>$response_transaciton['response'][0]['id'] ?? bin2hex(random_bytes(8))]);
                 }
 
                 $params = [ ':id' => $response_transaciton['response'][0]['id'], ':status' => 'completed' ];
@@ -3251,6 +3448,7 @@
                 $totalProcessingFee = money_add($fixed_charge, $percentageChargeAmount, 8);
 
                 $convertedAmount = money_add(money_sub($convertedAmount, $totalDiscount, 8), $totalProcessingFee, 8);
+                list($convertedAmount, $totalProcessingFee, $totalDiscount) = pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee, $totalDiscount);
 
                 $min = money_sanitize($row['min_allow']);
                 $max = money_sanitize($row['max_allow']);
@@ -3371,6 +3569,7 @@
             $totalProcessingFee = money_add($fixed_charge, $percentageChargeAmount, 8);
 
             $convertedAmount = money_add(money_sub($convertedAmount, $totalDiscount, 8), $totalProcessingFee, 8);
+            list($convertedAmount, $totalProcessingFee, $totalDiscount) = pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee, $totalDiscount);
 
             $min = money_sanitize($row['min_allow']);
             $max = money_sanitize($row['max_allow']);
@@ -3531,6 +3730,7 @@
             $totalProcessingFee = money_add($fixed_charge, $percentageChargeAmount, 8);
 
             $convertedAmount = money_add(money_sub($convertedAmount, $totalDiscount, 8), $totalProcessingFee, 8);
+            list($convertedAmount, $totalProcessingFee, $totalDiscount) = pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee, $totalDiscount);
 
             if ($txnCurrency !== $gatewayCurrency && isset($currencyRates[$gatewayCurrency])) {
                 $totalDiscount = money_mul($totalDiscount, $currencyRates[$gatewayCurrency], 8);
@@ -4071,7 +4271,8 @@
                 .zini-form-btn { flex: 1; height: 52px; border: none; font-weight: 500; font-size: 16px; border-radius: 4px; cursor: pointer; transition: 0.2s; display: flex; justify-content: center; align-items: center; gap: 6px; font-family: "Anek Bangla", "Inter", sans-serif; letter-spacing: 0.2px; }
                 .zini-cancel-btn { background: var(--pp-dark-soft, #f7f7f7); color: var(--pp-dark-muted, #333333); border: 1px solid var(--pp-dark-line, #e0e0e0); }
                 .zini-cancel-btn:hover { background: var(--pp-dark-raised, #ededed); color: var(--pp-dark-ink, #1e293b); }
-                .zini-verify-btn { background: var(--pp-dark-raised, #dedede); color: var(--pp-dark-muted, #8f8f8f); pointer-events: none; }
+                .zini-verify-btn { background: var(--pp-dark-raised, #dedede); color: var(--pp-dark-muted, #8f8f8f); pointer-events: none; transition: opacity 0.2s ease, background 0.2s ease, box-shadow 0.2s ease; }
+.zini-verify-btn:disabled { opacity: 0.48; cursor: not-allowed; pointer-events: none; }
                 .zini-verify-btn.active-btn { background: '.$primaryColor.'; color: '.$textColor.'; pointer-events: auto; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
                 .zini-verify-btn.active-btn:hover { opacity: 0.92; }
 
@@ -4416,20 +4617,23 @@
                     }
                     #zini-step2 .zini-form-actions,
                     .payment-form-submit .zini-form-actions {
-                        gap: 12px !important;
+                        gap: 10px !important;
                     }
                     #zini-step2 .zini-form-btn,
                     .payment-form-submit .zini-form-btn {
-                        flex: 1 1 0 !important;
+                        flex: 1.32 1 0 !important;
                         min-width: 0 !important;
                         padding: 0 14px !important;
                         height: 44px !important;
-                        font-size: 15px !important;
+                        font-size: 14px !important;
                         border-radius: 6px !important;
                         white-space: nowrap !important;
                     }
                     #zini-step2 .zini-cancel-btn,
                     .payment-form-submit .zini-cancel-btn {
+                        flex: 0.68 1 0 !important;
+                        min-width: 0 !important;
+                        padding: 0 14px !important;
                         background: rgba(255, 255, 255, 0.1) !important;
                         color: #ffffff !important;
                         border: 1.5px solid rgba(255, 255, 255, 0.55) !important;
@@ -4458,6 +4662,12 @@
                         .zini-step1-terms { font-size: 13.5px !important; margin-top: 10px !important; }
                         .zini-form-actions { gap: 36px !important; }
                         .zini-form-btn { min-width: 110px !important; padding: 0 18px !important; height: 38px !important; font-size: 15px !important; }
+                        #zini-step2 .zini-form-actions,
+                        .payment-form-submit .zini-form-actions { gap: 10px !important; }
+                        #zini-step2 .zini-form-btn,
+                        .payment-form-submit .zini-form-btn { font-size: 13px !important; padding: 0 12px !important; height: 42px !important; }
+                        #zini-step2 .zini-cancel-btn,
+                        .payment-form-submit .zini-cancel-btn { font-size: 13.5px !important; padding: 0 12px !important; }
                     }
                     .zini-form-btn.zini-cancel-btn {
                         background: #ffffff !important;
@@ -4470,6 +4680,12 @@
                         color: #ab171c !important;
                         border: none !important;
                         opacity: 1 !important;
+                        transition: opacity 0.2s ease, transform 0.15s ease !important;
+                    }
+                    .zini-form-btn.zini-verify-btn:disabled, #default-verify-btn:disabled, #main-submit-btn:disabled {
+                        opacity: 0.45 !important;
+                        cursor: not-allowed !important;
+                        pointer-events: none !important;
                     }
                     </style>
                     ';
@@ -4724,14 +4940,15 @@
                         background: #8e949c !important;
                         color: #ffffff !important;
                         border: none !important;
-                        opacity: 1 !important;
+                        opacity: 0.55 !important;
                         cursor: not-allowed !important;
-                        transition: background 0.25s ease, box-shadow 0.25s ease !important;
+                        transition: opacity 0.2s ease, background 0.25s ease, box-shadow 0.25s ease !important;
                     }
-                    /* Confirm btn - ACTIVE (blue when 11 digits entered) */
+                    /* Confirm btn - ACTIVE (blue when valid) */
                     #step1-confirm-btn.active-btn, .zini-verify-btn.active-btn, #main-submit-btn.active-btn {
                         background: #024ca1 !important;
                         color: #ffffff !important;
+                        opacity: 1 !important;
                         cursor: pointer !important;
                         box-shadow: 0 4px 12px rgba(2, 76, 161, 0.35) !important;
                     }
@@ -4960,10 +5177,13 @@
                         background: #8bb3e8 !important;
                         color: #ffffff !important;
                         border: none !important;
+                        opacity: 0.55 !important;
+                        transition: opacity 0.2s ease, background 0.2s ease, box-shadow 0.2s ease !important;
                     }
                     .zini-verify-btn.active-btn, #step1-confirm-btn.active-btn {
                         background: #3b82de !important;
                         color: #ffffff !important;
+                        opacity: 1 !important;
                         box-shadow: 0 4px 12px rgba(59, 130, 222, 0.3) !important;
                     }
                     .pathao-footer-meta {
@@ -5597,7 +5817,8 @@
                             const container = document.getElementById("pp-premium-receipt-container");
                             const el = document.getElementById("pp-premium-receipt");
                             if (!el) {
-                                alert("Receipt generation failed! Please ensure you uploaded \'pp-template/receipt-template.php\' correctly.");
+                                console.error("Receipt template container missing.");
+                                alert("Unable to generate your receipt right now. Please refresh and try again.");
                                 return;
                             }
                             
@@ -5838,7 +6059,7 @@
                                 if(countdownEl) countdownEl.textContent = minutes + ":" + seconds;
 
                                 // Show fallback TrxID button after 30 seconds
-                                if (timer <= (duration - 30)) {
+                                if (timer <= (duration - 30) && (!trxidInputContainer || trxidInputContainer.classList.contains("d-none"))) {
                                     if(trxidFallbackBtn) trxidFallbackBtn.classList.remove("d-none");
                                 }
 
@@ -5871,9 +6092,22 @@
                             });
                         }
                         
+                        const ppTrxGateway = '.json_encode(strtolower((string)$slug)).';
+                        function isValidCheckoutTrxId(rawVal) {
+                            const val = (rawVal || "").replace(/\s+/g, "");
+                            if (!val) return false;
+                            if (ppTrxGateway.indexOf("nagad") !== -1) {
+                                return val.length === 8;
+                            }
+                            if (ppTrxGateway.indexOf("bkash") !== -1 || ppTrxGateway.indexOf("upay") !== -1 || ppTrxGateway.indexOf("pathao") !== -1 || ppTrxGateway.indexOf("rocket") !== -1) {
+                                return val.length === 10;
+                            }
+                            return val.length >= 4;
+                        }
+
                         if(trxidInput && mainSubmitBtn) {
                             trxidInput.addEventListener("input", function() {
-                                if(this.value.trim().length > 3) {
+                                if(isValidCheckoutTrxId(this.value)) {
                                     mainSubmitBtn.classList.add("active-btn");
                                     mainSubmitBtn.removeAttribute("disabled");
                                 } else {
@@ -5887,7 +6121,7 @@
                         const defaultVerifyBtn = document.getElementById("default-verify-btn");
                         if(defaultTrxidInput && defaultVerifyBtn) {
                             defaultTrxidInput.addEventListener("input", function() {
-                                if(this.value.trim().length > 3) {
+                                if(isValidCheckoutTrxId(this.value)) {
                                     defaultVerifyBtn.classList.add("active-btn");
                                     defaultVerifyBtn.removeAttribute("disabled");
                                 } else {
@@ -6022,6 +6256,30 @@
                                         return; // Stop the request so we do not get 2 popups
                                     }
                                 } else {
+                                    const rawTrxVal = String(formData.get("trxid") || "").trim();
+                                    const gwSenderKey = '.json_encode(strtolower((string)($data['gateway']['sender_key'] ?? ''))).';
+                                    let trxFormatErr = "";
+                                    if (rawTrxVal !== "") {
+                                        if ((gwSenderKey === "bkash" || gwSenderKey === "upay" || gwSenderKey === "pathaopay") && !/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{10}$/.test(rawTrxVal)) {
+                                            trxFormatErr = "Invalid Transaction ID. Please check your SMS and try again.";
+                                        } else if (gwSenderKey === "nagad" && !/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{8}$/.test(rawTrxVal)) {
+                                            trxFormatErr = "Invalid Transaction ID. Please check your SMS and try again.";
+                                        } else if (gwSenderKey === "rocket" && !/^\d{10}$/.test(rawTrxVal)) {
+                                            trxFormatErr = "Invalid Transaction ID. Please check your SMS and try again.";
+                                        }
+                                    }
+                                    if (trxFormatErr) {
+                                        if (typeof createToast === "function") {
+                                            createToast({
+                                                title: "Invalid Transaction ID",
+                                                description: trxFormatErr,
+                                                svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
+                                                timeout: 4500,
+                                                top: 20
+                                            });
+                                        }
+                                        return;
+                                    }
                                     trxidVerifyAttempts++;
                                     // On 2nd+ attempt with TrxID, force pending status
                                     if (trxidVerifyAttempts >= 2) {
@@ -6323,14 +6581,16 @@
                                 @keyframes bankBadgePop { 0% { transform: scale(0.45); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
                                 @keyframes bankBadgeRipple { 0% { transform: scale(0.85); opacity: 0.8; } 100% { transform: scale(1.45); opacity: 0; } }
                                 @keyframes bankDrawTick { to { stroke-dashoffset: 0; } }
-                                @keyframes bankPillProgress { to { width: 100%; } }
+                                @keyframes bankPillProgress { from { width: 100%; } to { width: 0%; } }
                                 @keyframes bankPillSheen { to { left: 125%; } }
                                 .bank-anim-in { animation: bankSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
                                 .bank-proof-link { color: '.$primaryColor.'; font-weight: 600; text-decoration: underline; background: none; border: none; padding: 0; cursor: pointer; font-size: 12.5px; }
+                                .btr-proof-return { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 12px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--pp-dark-line, #e2e8f0); background: var(--pp-dark-soft, #f8fafc); color: var(--pp-dark-muted, #475569); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+                                .btr-proof-return:hover { background: var(--pp-dark-raised, #f1f5f9); border-color: '.$primaryColor.'55; color: '.$primaryColor.'; }
                                 #bank-auto-wait { position: relative; overflow: hidden; transition: background 0.3s ease, border-color 0.3s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease; }
                                 #bank-auto-wait.is-received { background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%) !important; border-color: #34d399 !important; box-shadow: 0 6px 20px -4px rgba(16, 185, 129, 0.25), 0 0 0 4px rgba(16, 185, 129, 0.12); animation: bankPillPop 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
                                 [data-bs-theme="dark"] #bank-auto-wait.is-received { background: linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(5, 150, 105, 0.24) 100%) !important; border-color: rgba(52, 211, 153, 0.5) !important; }
-                                #bank-auto-wait.is-received::before { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 0%; background: linear-gradient(90deg, #10b981, #059669); animation: bankPillProgress 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+                                #bank-auto-wait.is-received::before { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: linear-gradient(90deg, #10b981, #059669); animation: bankPillProgress var(--bank-redir-ms, 3500ms) linear forwards; }
                                 #bank-auto-wait.is-received::after { content: ""; position: absolute; top: 0; left: -60%; width: 45%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent); animation: bankPillSheen 0.85s ease 0.15s forwards; pointer-events: none; }
                                 .bank-check-badge { position: relative; width: 24px; height: 24px; border-radius: 999px; background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 2px 8px rgba(5, 150, 105, 0.35); animation: bankBadgePop 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
                                 .bank-check-badge::after { content: ""; position: absolute; inset: -4px; border-radius: 999px; border: 2px solid rgba(16, 185, 129, 0.45); animation: bankBadgeRipple 0.75s ease-out 0.12s forwards; }
@@ -6387,7 +6647,7 @@
                 
                 echo '
                             <button type="submit" class="zini-btn-submit">'.($is_bank_tab ? 'Submit Bank Payment' : 'Submit Payment').'</button>
-                            '.($isAutoBank ? '<button type="button" class="bank-proof-link btr-proof-return" onclick="bankToggleProof(false)">Back to payment status</button></div>' : '').'
+                            '.($isAutoBank ? '<button type="button" class="btr-proof-return" onclick="bankToggleProof(false)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>Back to payment status</button></div>' : '').'
                         </form>
                     </div>
                 </div>
@@ -6407,13 +6667,15 @@
                         autoSec?.querySelector(".btr-proof-action")?.focus();
                     }
                 };
-                window.bankPreviewReceived = function() {
+                window.bankPreviewReceived = function(delayMs) {
+                    const ms = (typeof delayMs === "number" && delayMs > 0) ? delayMs : 3500;
                     const autoSec = document.getElementById("bank-auto-section");
                     const proofSec = document.getElementById("bank-proof-section");
                     if (autoSec) autoSec.style.display = "block";
                     if (proofSec) proofSec.style.display = "none";
                     const pill = document.getElementById("bank-auto-wait");
                     if (pill) {
+                        pill.style.setProperty("--bank-redir-ms", ms + "ms");
                         pill.classList.remove("is-received");
                         void pill.offsetWidth;
                         pill.classList.add("is-received");
@@ -6430,12 +6692,17 @@
                     let polling = false;
                     if (waitBar && formEl) {
                         const timerKey = "pp_timer_bank_" + '.json_encode((string)($data['transaction']['ref'] ?? '')).';
-                        let expiresAt = 0;
-                        try { expiresAt = parseInt(localStorage.getItem(timerKey) || "0", 10); } catch (e) {}
-                        if (!expiresAt || isNaN(expiresAt)) {
-                            expiresAt = Date.now() + (10 * 60 * 1000);
-                            try { localStorage.setItem(timerKey, String(expiresAt)); } catch (e) {}
-                        }
+                        '.(function() use ($data) {
+                            $brandId = (string)($data['transaction']['brand_id'] ?? $data['gateway']['brand_id'] ?? '');
+                            $expMin = (int) get_env('checkout_expiry_time', $brandId, '15');
+                            if ($expMin <= 0) $expMin = 15;
+                            $createdStr = trim((string)($data['transaction']['created_date'] ?? ''));
+                            $createdTs = $createdStr !== '' ? strtotime($createdStr . ' UTC') : 0;
+                            $remSec = $createdTs > 0 ? max(0, ($createdTs + ($expMin * 60)) - time()) : ($expMin * 60);
+                            return 'const serverRemainingMs = ' . ($remSec * 1000) . ';';
+                        })().'
+                        let expiresAt = Date.now() + serverRemainingMs;
+                        try { localStorage.setItem(timerKey, String(expiresAt)); } catch (e) {}
                         const tickBank = () => {
                             const secs = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
                             const m = String(Math.floor(secs / 60)).padStart(2, "0");
@@ -6457,10 +6724,11 @@
                                         clearInterval(cdTimer);
                                         clearInterval(pollTimer);
                                         try { localStorage.removeItem(timerKey); } catch (e) {}
-                                        window.bankPreviewReceived();
+                                        const redirectDelay = 3500;
+                                        window.bankPreviewReceived(redirectDelay);
                                         setTimeout(() => {
                                             window.location.href = d.redirect || "'.pp_checkout_address().'";
-                                        }, 3500);
+                                        }, redirectDelay);
                                     }
                                 })
                                 .catch(() => {})
@@ -6992,7 +7260,7 @@ if (!function_exists('pp_renderFormFields')) {
 }
 
     
-    function ppSendTelegramAlert(string $brandId, string $title, string $message, string $eventType = 'completed', ?array $overrideConfig = null): array {
+    function ppSendTelegramAlert(string $brandId, string $title, string $message, string $eventType = 'completed', ?array $overrideConfig = null, string $txRef = ''): array {
         if ($brandId === '' && $overrideConfig === null) {
             return ['ok' => false, 'error' => 'Missing brand ID'];
         }
@@ -7026,8 +7294,19 @@ if (!function_exists('pp_renderFormFields')) {
             if (!preg_match('/^\d+:[A-Za-z0-9_-]{20,}$/', $botToken)) {
                 return ['ok' => false, 'error' => 'Invalid Telegram Bot Token format.'];
             }
-            if (!preg_match('/^(-?\d{5,20}|@[A-Za-z0-9_]{5,64})$/', $chatId)) {
-                return ['ok' => false, 'error' => 'Invalid Telegram Chat ID format.'];
+            $chatParts = preg_split('/[\s,;]+/', trim($chatId)) ?: [];
+            $chatIds = [];
+            foreach ($chatParts as $cp) {
+                $cp = trim($cp);
+                if ($cp === '' || $cp === '--') continue;
+                if (!preg_match('/^(-?\d{5,20}|@[A-Za-z0-9_]{5,64})$/', $cp)) {
+                    return ['ok' => false, 'error' => 'Invalid Telegram Chat ID format: ' . $cp];
+                }
+                $chatIds[$cp] = $cp;
+            }
+            $chatIds = array_values($chatIds);
+            if (empty($chatIds)) {
+                return ['ok' => false, 'error' => 'At least one valid Telegram Chat ID is required.'];
             }
 
             global $db_prefix;
@@ -7049,45 +7328,168 @@ if (!function_exists('pp_renderFormFields')) {
             }
 
             $badge = $eventType === 'pending' ? '🟡' : ($eventType === 'test' ? '🔔' : '✅');
-            $timeStr = convertUTCtoUserTZ(getCurrentDatetime('Y-m-d H:i:s'), $tz, 'M d, Y h:i A');
-            $text = $badge . ' <b>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . "</b>\n"
-                . '<b>Brand:</b> ' . htmlspecialchars($brandName, ENT_QUOTES, 'UTF-8') . "\n"
-                . '<b>Details:</b> ' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . "\n"
-                . '<b>Time:</b> ' . htmlspecialchars($timeStr, ENT_QUOTES, 'UTF-8');
+            $timeStr = convertUTCtoUserTZ(getCurrentDatetime('Y-m-d H:i:s'), $tz, 'd M Y, h:i A');
+            $boxLines = [];
+            $hasSlip = false;
 
-            $ch = curl_init('https://api.telegram.org/bot' . $botToken . '/sendMessage');
-            if ($ch === false) {
-                return ['ok' => false, 'error' => 'Could not initialize cURL.'];
+            if ($txRef !== '' && $eventType !== 'test' && preg_match('/^[A-Za-z0-9_\-]{6,64}$/', $txRef)) {
+                $txRes = json_decode(getData($db_prefix . 'transaction', 'WHERE ref = :ref', '* FROM', [':ref' => $txRef]), true);
+                if (!empty($txRes['status']) && !empty($txRes['response'][0])) {
+                    $tx = $txRes['response'][0];
+                    $netAmt = money_sub(money_add($tx['amount'] ?? 0, $tx['processing_fee'] ?? 0), $tx['discount_amount'] ?? 0);
+                    $fmtAmt = rtrim(rtrim(number_format((float)$netAmt, 2, '.', ','), '0'), '.');
+                    $cur = trim((string)($tx['currency'] ?? 'BDT'));
+                    if ($cur === '' || $cur === '--') $cur = 'BDT';
+
+                    $gwName = '';
+                    $gwId = trim((string)($tx['gateway_id'] ?? ''));
+                    if ($gwId !== '' && $gwId !== '--') {
+                        $gwRes = json_decode(getData($db_prefix . 'gateways', 'WHERE gateway_id = :gid', 'name FROM', [':gid' => $gwId]), true);
+                        $gwName = trim((string)($gwRes['response'][0]['name'] ?? ''));
+                    }
+                    if ($gwName === '' || $gwName === '--') {
+                        $msgParts = array_map('trim', explode('|', $message));
+                        $gwName = (string)($msgParts[1] ?? 'Payment');
+                    }
+
+                    $senderVal = trim((string)($tx['sender'] ?? ''));
+                    $trxVal    = trim((string)($tx['trx_id'] ?? ''));
+                    $slipVal   = trim((string)($tx['trx_slip'] ?? ''));
+                    $hasSlip   = ($slipVal !== '' && $slipVal !== '--');
+                    $custArr   = json_decode((string)($tx['customer_info'] ?? '{}'), true) ?: [];
+                    $custName  = trim((string)($custArr['name'] ?? ''));
+
+                    $boxLines[] = '💰 <b>Amount:</b> <b>' . htmlspecialchars($fmtAmt . ' ' . $cur, ENT_QUOTES, 'UTF-8') . '</b>';
+                    $boxLines[] = '🏦 <b>Method:</b> ' . htmlspecialchars($gwName, ENT_QUOTES, 'UTF-8');
+                    if ($senderVal !== '' && $senderVal !== '--') {
+                        $boxLines[] = '📱 <b>Sender:</b> <code>' . htmlspecialchars($senderVal, ENT_QUOTES, 'UTF-8') . '</code>';
+                    }
+                    if ($trxVal !== '' && $trxVal !== '--') {
+                        $boxLines[] = '🔑 <b>TrxID:</b> <code>' . htmlspecialchars($trxVal, ENT_QUOTES, 'UTF-8') . '</code>';
+                    }
+                    if ($hasSlip) {
+                        $boxLines[] = '📎 <b>Proof Slip:</b> Attached';
+                    }
+                    if ($custName !== '' && $custName !== '--') {
+                        $boxLines[] = '👤 <b>Customer:</b> ' . htmlspecialchars($custName, ENT_QUOTES, 'UTF-8');
+                    }
+                    $boxLines[] = '🧾 <b>Ref:</b> <code>' . htmlspecialchars($txRef, ENT_QUOTES, 'UTF-8') . '</code>';
+                }
             }
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT => 2,
-                CURLOPT_TIMEOUT => 3,
-                CURLOPT_SSL_VERIFYPEER => true,
-                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-                CURLOPT_POSTFIELDS => json_encode([
-                    'chat_id' => $chatId,
+
+            if (empty($boxLines)) {
+                $parts = array_values(array_filter(array_map('trim', explode('|', $message)), static function ($p) {
+                    return $p !== '' && $p !== '--';
+                }));
+                if (count($parts) >= 2 && $eventType !== 'test') {
+                    $boxLines[] = '💰 <b>Amount:</b> <b>' . htmlspecialchars($parts[0], ENT_QUOTES, 'UTF-8') . '</b>';
+                    $boxLines[] = '🏦 <b>Method:</b> ' . htmlspecialchars($parts[1], ENT_QUOTES, 'UTF-8');
+                    if (isset($parts[2])) {
+                        $boxLines[] = '🔑 <b>Info:</b> <code>' . htmlspecialchars($parts[2], ENT_QUOTES, 'UTF-8') . '</code>';
+                    }
+                } else {
+                    $boxLines[] = '💳 ' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
+                }
+                if ($txRef !== '') {
+                    $boxLines[] = '🧾 <b>Ref:</b> <code>' . htmlspecialchars($txRef, ENT_QUOTES, 'UTF-8') . '</code>';
+                }
+            }
+
+            $text = $badge . ' <b>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</b> · <i>' . htmlspecialchars($brandName, ENT_QUOTES, 'UTF-8') . "</i>\n\n"
+                . '<blockquote>' . implode("\n", $boxLines) . "</blockquote>\n\n"
+                . '🕒 <i>' . htmlspecialchars($timeStr, ENT_QUOTES, 'UTF-8') . '</i>';
+
+            $inlineKeyboard = [];
+            if ($txRef !== '' && $overrideConfig === null
+                && get_env('telegram_two_way_enabled', $brandId, '0') === '1'
+                && preg_match('/^[A-Za-z0-9_\-]{6,64}$/', $txRef)) {
+                if ($eventType === 'pending') {
+                    $inlineKeyboard[] = [
+                        ['text' => '✅ Approve', 'callback_data' => 'pp_app:' . $txRef],
+                        ['text' => '❌ Reject',  'callback_data' => 'pp_rej:' . $txRef],
+                    ];
+                }
+                if ($eventType === 'pending' || $eventType === 'completed') {
+                    $inlineKeyboard[] = [
+                        ['text' => '📄 Payment Details', 'callback_data' => 'pp_det:' . $txRef],
+                        ['text' => '👤 Customer Info',   'callback_data' => 'pp_cus:' . $txRef],
+                    ];
+                    if ($hasSlip) {
+                        $inlineKeyboard[] = [
+                            ['text' => '🖼️ Proof Slip', 'callback_data' => 'pp_slp:' . $txRef],
+                        ];
+                    }
+                }
+            }
+
+            $sentAny = false;
+            $lastErr = 'Telegram API rejected the request.';
+            foreach ($chatIds as $targetChat) {
+                $tgPayload = [
+                    'chat_id' => $targetChat,
                     'text' => $text,
                     'parse_mode' => 'HTML',
                     'disable_web_page_preview' => true,
-                ], JSON_UNESCAPED_UNICODE),
-            ]);
-            $raw = curl_exec($ch);
-            $curlErr = curl_error($ch);
-            curl_close($ch);
+                ];
+                if (!empty($inlineKeyboard)) {
+                    $tgPayload['reply_markup'] = ['inline_keyboard' => $inlineKeyboard];
+                }
 
-            if ($raw === false) {
-                return ['ok' => false, 'error' => $curlErr !== '' ? $curlErr : 'Network error'];
+                $ch = curl_init('https://api.telegram.org/bot' . $botToken . '/sendMessage');
+                if ($ch === false) {
+                    $lastErr = 'Could not initialize cURL.';
+                    continue;
+                }
+                curl_setopt_array($ch, [
+                    CURLOPT_POST => true,
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_CONNECTTIMEOUT => 2,
+                    CURLOPT_TIMEOUT => 3,
+                    CURLOPT_SSL_VERIFYPEER => true,
+                    CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                    CURLOPT_POSTFIELDS => json_encode($tgPayload, JSON_UNESCAPED_UNICODE),
+                ]);
+                $raw = curl_exec($ch);
+                $curlErr = curl_error($ch);
+                curl_close($ch);
+
+                if ($raw === false) {
+                    $lastErr = $curlErr !== '' ? $curlErr : 'Network error';
+                    continue;
+                }
+                $decoded = json_decode((string)$raw, true);
+                if (is_array($decoded) && !empty($decoded['ok'])) {
+                    $sentAny = true;
+                } else {
+                    $lastErr = (string)($decoded['description'] ?? $lastErr);
+                }
             }
-            $decoded = json_decode((string)$raw, true);
-            if (is_array($decoded) && !empty($decoded['ok'])) {
+
+            if ($sentAny) {
                 return ['ok' => true];
             }
-            return ['ok' => false, 'error' => (string)($decoded['description'] ?? 'Telegram API rejected the request.')];
+            return ['ok' => false, 'error' => $lastErr];
         } catch (Throwable $e) {
             return ['ok' => false, 'error' => $e->getMessage()];
         }
+    }
+
+    function pp_emit_portal_handshake_headers() {
+        if (headers_sent()) return;
+        $intact = defined('Profess0rPay_INIT') && Profess0rPay_INIT === true;
+        if ($intact) {
+            $adminIdx = __DIR__ . '/../pp-admin/index.php';
+            $adminLgn = __DIR__ . '/../pp-admin/login.php';
+            $idxTxt = is_file($adminIdx) ? (string)@file_get_contents($adminIdx) : '';
+            $lgnTxt = is_file($adminLgn) ? (string)@file_get_contents($adminLgn) : '';
+            if (stripos($idxTxt, 'Profess0rPay') === false || stripos($lgnTxt, 'Profess0rPay') === false) {
+                $intact = false;
+            }
+        }
+        $engine = $intact ? 'Profess0rPay' : 'modified';
+        $sig = hash('sha256', 'pp-core-v1|' . $engine . '|profess0r-null');
+        header('X-PP-Engine: ' . $engine);
+        header('X-PP-Portal-Sig: ' . $sig);
     }
 
     function addNotification($title, $message, $type = "info", $context = []) {
@@ -7097,10 +7499,11 @@ if (!function_exists('pp_renderFormFields')) {
             $brandId = trim((string)($context['brand_id'] ?? ''));
             if ($brandId !== '') {
                 $tLower = strtolower((string)$title);
+                $txRef = trim((string)($context['tx_ref'] ?? ''));
                 if (strpos($tLower, 'payment successful') !== false || strpos($tLower, 'payment received') !== false || strpos($tLower, 'payment approved') !== false) {
-                    ppSendTelegramAlert($brandId, (string)$title, (string)$message, 'completed');
+                    ppSendTelegramAlert($brandId, (string)$title, (string)$message, 'completed', null, $txRef);
                 } elseif (strpos($tLower, 'pending review') !== false || strpos($tLower, 'payment pending') !== false) {
-                    ppSendTelegramAlert($brandId, (string)$title, (string)$message, 'pending');
+                    ppSendTelegramAlert($brandId, (string)$title, (string)$message, 'pending', null, $txRef);
                 }
             }
         } catch (Throwable $ignore) {}
@@ -7138,10 +7541,28 @@ function sendCustomerEmailReceipt($ipnData, $brandData) {
     $safeDiscount  = $e(number_format($discNum, 2));
 
     $logoUrl = trim((string)($brandData['logo'] ?? ''));
-    $hasLogo = ($logoUrl !== '' && $logoUrl !== '--' && preg_match('#^https?://#i', $logoUrl));
-    $logoHtml = $hasLogo
-        ? '<img src="' . $e($logoUrl) . '" alt="' . $safeBrand . '" style="max-height:34px;max-width:160px;display:block;border:0;">'
-        : '<span style="font-size:18px;font-weight:700;color:#0f172a;letter-spacing:-0.02em;">' . $safeBrand . '</span>';
+    $localLogoPath = '';
+    if ($logoUrl !== '' && $logoUrl !== '--') {
+        $parsedLogoPath = (string)(parse_url($logoUrl, PHP_URL_PATH) ?? '');
+        if (preg_match('#/(assets/images/[^?\#]+|pp-media/storage/[^?\#]+)$#i', $parsedLogoPath, $lm)) {
+            $cand = realpath(__DIR__ . '/../../' . $lm[1]);
+            $root = realpath(__DIR__ . '/../..');
+            if ($cand && $root && strpos($cand, $root) === 0 && is_file($cand)) {
+                $localLogoPath = $cand;
+            }
+        }
+    }
+    $isLocalhostLogo = (bool)preg_match('#^https?://(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?/#i', $logoUrl);
+    $hasPublicLogo = ($logoUrl !== '' && $logoUrl !== '--' && preg_match('#^https?://#i', $logoUrl) && !$isLocalhostLogo);
+    $smtp_status = get_env('smtp_status', $brandData['brand_id']);
+    $useCidLogo = ($smtp_status === 'enabled' && $localLogoPath !== '');
+    if ($useCidLogo) {
+        $logoHtml = '<img src="cid:pp_brand_logo" alt="' . $safeBrand . '" style="max-height:34px;max-width:160px;display:block;border:0;">';
+    } elseif ($hasPublicLogo) {
+        $logoHtml = '<img src="' . $e($logoUrl) . '" alt="' . $safeBrand . '" style="max-height:34px;max-width:160px;display:block;border:0;">';
+    } else {
+        $logoHtml = '<span style="font-size:18px;font-weight:700;color:#0f172a;letter-spacing:-0.02em;">' . $safeBrand . '</span>';
+    }
 
     $supportEmailRaw = trim((string)($brandData['support_email_address'] ?? ''));
     $supportLine = ($supportEmailRaw !== '' && $supportEmailRaw !== '--' && filter_var($supportEmailRaw, FILTER_VALIDATE_EMAIL))
@@ -7257,10 +7678,17 @@ HTML;
         $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
         try {
             $mail->isSMTP();
-            $mail->Host       = get_env('smtp_host', $brandData['brand_id']);
+            $mail->CharSet    = 'UTF-8';
+            $smtpHost = trim((string)get_env('smtp_host', $brandData['brand_id']));
+            $mail->Host       = $smtpHost;
             $mail->SMTPAuth   = true;
-            $mail->Username   = get_env('smtp_username', $brandData['brand_id']);
-            $mail->Password   = get_env('smtp_password', $brandData['brand_id']);
+            $smtpUser = trim((string)get_env('smtp_username', $brandData['brand_id']));
+            $smtpPass = (string)get_env('smtp_password', $brandData['brand_id']);
+            if (stripos($smtpHost, 'gmail.com') !== false || stripos($smtpHost, 'googlemail.com') !== false) {
+                $smtpPass = preg_replace('/\s+/', '', $smtpPass);
+            }
+            $mail->Username   = $smtpUser;
+            $mail->Password   = $smtpPass;
             $mail->SMTPSecure = get_env('smtp_encryption', $brandData['brand_id']) === 'ssl' ? \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS : \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
             $mail->Port       = get_env('smtp_port', $brandData['brand_id']);
             $mail->SMTPOptions = array(
@@ -7271,8 +7699,15 @@ HTML;
                 )
             );
             
-            $mail->setFrom($fromEmail, $brand_name);
+            $smtpFrom = filter_var($smtpUser, FILTER_VALIDATE_EMAIL) ? $smtpUser : $fromEmail;
+            $mail->setFrom($smtpFrom, $brand_name);
+            if ($fromEmail !== '' && strcasecmp($fromEmail, $smtpFrom) !== 0 && filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
+                $mail->addReplyTo($fromEmail, $brand_name);
+            }
             $mail->addAddress($to);
+            if ($useCidLogo && $localLogoPath !== '' && is_file($localLogoPath)) {
+                $mail->addEmbeddedImage($localLogoPath, 'pp_brand_logo', basename($localLogoPath));
+            }
             $mail->isHTML(true);
             $mail->Subject = $subject;
             $mail->Body    = $message;

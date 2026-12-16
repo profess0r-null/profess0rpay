@@ -8,7 +8,10 @@
     $acctFullName = trim((string)($acctUser['full_name'] ?? 'Admin'));
     $acctUsername = trim((string)($acctUser['username'] ?? ''));
     $acctEmail    = trim((string)($acctUser['email'] ?? ''));
-    $acctRoleRaw  = trim((string)($acctUser['role'] ?? 'admin'));
+    $acctRoleRaw  = trim((string)($acctUser['role'] ?? ''));
+    if ($acctRoleRaw === '' || $acctRoleRaw === '--') {
+        $acctRoleRaw = 'admin';
+    }
     $acctRole     = ucwords(str_replace(['_', '-'], ' ', $acctRoleRaw));
     $acct2faOn    = (($acctUser['2fa_status'] ?? '') === 'enable');
     $acct2faSecret = (string)($acctUser['2fa_secret'] ?? '');

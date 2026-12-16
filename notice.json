@@ -1,0 +1,13 @@
+{
+  "active": false,
+  "id": "demo-notice-v202",
+  "type": "info",
+  "scope": "dashboard",
+  "badge": "UPDATE",
+  "title": "Profess0rPay v2.0.2 is now available",
+  "message": "Includes Bank & BanglaQR security hardening, 2-Way Telegram Approve/Reject, and the redesigned Multi-Brand Switcher.",
+  "cta_text": "Update Now",
+  "cta_action": "system-update",
+  "cta_url": "",
+  "dismissible": true
+}

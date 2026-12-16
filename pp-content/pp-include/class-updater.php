@@ -183,7 +183,12 @@ final class Profess0rPayUpdater
             }
             $this->writeProgress($root, 80, 'install', 'Installing updated files...', 'Preserving your configuration and database.');
             $this->install($staging, $root);
-            $this->writeProgress($root, 97, 'finalize', 'Finalizing update...', 'Cleaning up temporary staging files.');
+            $this->writeProgress($root, 97, 'finalize', 'Finalizing update...', 'Cleaning up obsolete Profess0rPay files and cache...');
+            self::cleanupObsoleteFiles($root);
+            if (function_exists('opcache_reset')) {
+                @opcache_reset();
+            }
+            $this->writeProgress($root, 100, 'done', 'Update installed!', 'Reloading your updated Profess0rPay panel...', false);
             return $version;
         } catch (Throwable $e) {
             $this->writeProgress($root, 0, 'error', 'Update failed', $e->getMessage(), false);
@@ -334,6 +339,80 @@ final class Profess0rPayUpdater
             }
             throw $error;
         }
+    }
+
+    /**
+     * Safely remove known obsolete Profess0rPay-only files left over from older versions.
+     * Never touches pp-config.php, pp-media/, .htaccess, cPanel folders, or custom user files.
+     */
+    public static function cleanupObsoleteFiles(string $root): int
+    {
+        $removed = 0;
+        $realRoot = realpath($root);
+        if ($realRoot === false || $realRoot === '') {
+            return 0;
+        }
+        $realRootNorm = rtrim(str_replace('\\', '/', $realRoot), '/') . '/';
+
+        $obsoleteFiles = [
+            'Profess0rPay.apk',
+            'mail_test.php',
+            'test_update.php',
+            'create_release.php',
+            'create_hotfix.php',
+            'check_zip.php',
+            'cleanup.php',
+            'fix_zip.php',
+            'append_chat.php',
+            'export_chat.php',
+            'chat_history_backup.md',
+            'pp-content/pp-include/pp-adapter-trace.php',
+            'assets/images/cellfin_agent.jpg',
+            'assets/images/demo.png',
+            'assets/images/supported-apps.png',
+            'downloads/profess0rpay-woocommerce.zip',
+            'profess0rpay-plugins/profess0rpay_smm_module_new_v2.1.zip',
+            'profess0rpay-plugins/profess0rpay_smm_v1.zip',
+            'profess0rpay-plugins/profess0rpay_smmmodule_modified.zip',
+            'profess0rpay-plugins/profess0rpay_whmcs_module_v2.2.zip',
+            'profess0rpay-plugins/profess0rpay_wordpress_api3.1.zip',
+            'profess0rpay-plugins/profess0rpay_wordpress_v0.4.zip',
+        ];
+
+        // Remove install/database.sql only when already installed
+        if (is_file($realRootNorm . 'pp-config.php')) {
+            $obsoleteFiles[] = 'install/database.sql';
+        }
+
+        foreach ($obsoleteFiles as $rel) {
+            try {
+                $candidate = $realRootNorm . ltrim($rel, '/');
+                if (!is_file($candidate) && !is_link($candidate)) continue;
+                $realTarget = realpath($candidate);
+                if ($realTarget === false) continue;
+                $realTargetNorm = str_replace('\\', '/', $realTarget);
+                if (strpos($realTargetNorm, $realRootNorm) !== 0) continue;
+                if (@unlink($realTarget)) {
+                    $removed++;
+                }
+            } catch (Throwable $ignore) {
+            }
+        }
+
+        // Remove legacy Profess0rPay-only folders only if completely empty
+        foreach (['downloads', 'profess0rpay-plugins'] as $emptyDir) {
+            try {
+                $dirPath = $realRootNorm . $emptyDir;
+                if (!is_dir($dirPath)) continue;
+                $entries = @scandir($dirPath);
+                if (is_array($entries) && count(array_diff($entries, ['.', '..'])) === 0) {
+                    @rmdir($dirPath);
+                }
+            } catch (Throwable $ignore) {
+            }
+        }
+
+        return $removed;
     }
 }
 

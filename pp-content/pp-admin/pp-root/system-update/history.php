@@ -80,8 +80,8 @@ echo str_replace(
             </div>
             <div class="col-auto ms-auto d-print-none">
                 <button type="button" class="suh-btn-back" onclick="load_content('System Update','<?php echo $site_url.$path_admin ?>/system-settings/update','nav-item-system-settings')">
-                    <svg viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
-                    Back to Updater
+                    <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+                    Back
                 </button>
             </div>
         </div>

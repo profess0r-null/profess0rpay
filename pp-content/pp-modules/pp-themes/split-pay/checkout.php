@@ -1101,6 +1101,20 @@ $bgImage = $hasBgImage ? $data['options']['background_image'] : '';
                 var calcDisc = fixD + (BASE_SUBTOTAL * pctD / 100);
                 var calcChg  = fixC + (BASE_SUBTOTAL * pctC / 100);
                 var calcTotal = Math.max(0, BASE_SUBTOTAL - calcDisc + calcChg);
+                if (String(BASE_CURRENCY || '').toUpperCase() === 'BDT' && calcTotal > 0) {
+                    var rounded2 = Math.round(calcTotal * 100) / 100;
+                    var wholeBdt = Math.ceil(rounded2);
+                    var delta = Math.round((wholeBdt - rounded2) * 100) / 100;
+                    if (delta > 0) {
+                        if (calcDisc > 0 && calcChg <= 0) {
+                            if (calcDisc >= delta) { calcDisc -= delta; }
+                            else { calcChg += (delta - calcDisc); calcDisc = 0; }
+                        } else {
+                            calcChg += delta;
+                        }
+                    }
+                    calcTotal = wholeBdt;
+                }
                 var totalLabel = fmtMoney(calcTotal);
 
                 if (methodRow && methodValEl && gwName) {

@@ -84,7 +84,7 @@ if (!canAccessPage($ssPerm, 'system_settings', $ssRole) || !hasPermission($ssPer
             </div>
             <button type="button" class="im-btn" onclick="load_content('System Settings','<?php echo $site_url.$path_admin ?>/system-settings','nav-item-system-settings')">
                 <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
-                Back to Settings
+                Back
             </button>
         </div>
     </div>

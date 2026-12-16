@@ -84,7 +84,7 @@ if (!defined('Profess0rPay_INIT')) {
                                     $gatewayInfo = json_decode(getData($db_prefix.'gateways', 'WHERE (gateway_id ="'.$transactionRow['gateway_id'].'" OR id ="'.$transactionRow['gateway_id'].'")'.$gwBrandCond), true);
                                     $gatewayName = $gatewayInfo['response'][0]['display'] ?? ($gatewayInfo['response'][0]['name'] ?? 'Payment');
                                     $identifier = ($transactionRow['sender'] && $transactionRow['sender'] !== '--') ? $transactionRow['sender'] : (($transactionRow['trx_id'] && $transactionRow['trx_id'] !== '--') ? $transactionRow['trx_id'] : '');
-                                    addNotification("Payment Successful", "$cleanAmount " . $transactionRow['local_currency'] . " | " . $gatewayName . ($identifier !== '' ? " | " . $identifier : ""), "success", ['brand_id'=>$transactionRow['brand_id'] ?? '', 'event_key'=>$transactionRow['id'] ?? bin2hex(random_bytes(8))]);
+                                    addNotification("Payment Successful", "$cleanAmount " . $transactionRow['local_currency'] . " | " . $gatewayName . ($identifier !== '' ? " | " . $identifier : ""), "success", ['brand_id'=>$transactionRow['brand_id'] ?? '', 'tx_ref'=>$transactionRow['ref'] ?? '', 'event_key'=>$transactionRow['id'] ?? bin2hex(random_bytes(8))]);
                                 }
 
                                 $response_brand['response'][0]['status'] = 'completed';

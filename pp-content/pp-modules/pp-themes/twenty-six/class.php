@@ -4,8 +4,8 @@
         public function info()
         {
             return [
-                'title'       => 'Twenty Six',
-                'logo'        => 'assets/logo.jpg'
+                'title'       => 'Classic Card (Default)',
+                'logo'        => 'assets/logo.svg'
             ];
         }
 

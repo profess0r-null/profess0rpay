@@ -12,6 +12,7 @@
 *.tar.gz
 *.rar
 *.bak
+*.apk
 
 # Editor & OS files
 .vscode/

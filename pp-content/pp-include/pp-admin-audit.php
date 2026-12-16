@@ -9,6 +9,8 @@ if (!defined('Profess0rPay_INIT')) {
 const PP_ADMIN_AUDIT_ACTIONS = [
     'account-login' => ['Account', 'Signed in'],
     'account-logout' => ['Account', 'Signed out'],
+    'telegram-approve-payment' => ['Transactions', 'Approved payment via Telegram'],
+    'telegram-reject-payment' => ['Transactions', 'Rejected payment via Telegram'],
     'set-default-brand' => ['Account', 'Switched active brand'],
     'my-account-profile-information' => ['Account', 'Updated account profile'],
     'my-account-account-browser-sessions' => ['Account', 'Ended other login sessions'],

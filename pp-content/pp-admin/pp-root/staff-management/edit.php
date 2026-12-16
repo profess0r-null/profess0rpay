@@ -93,7 +93,7 @@
                 <?php endif; ?>
                 <button type="button" class="sme-btn" onclick="load_content('Staff Management','<?php echo $site_url.$path_admin ?>/staff-management','nav-item-staff-management')">
                     <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
-                    Back to Staff
+                    Back
                 </button>
             </div>
         </div>

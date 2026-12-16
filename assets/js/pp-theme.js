@@ -1,6 +1,7 @@
 (() => {
     const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
     const admin = document.currentScript.hasAttribute('data-admin-theme');
+    const defaultLight = document.currentScript.hasAttribute('data-default-light');
 
     function getTheme() {
         let saved;
@@ -10,7 +11,7 @@
 
         }
         if (saved === 'light' || saved === 'dark') return saved;
-        return !admin && systemTheme.matches ? 'dark' : 'light';
+        return !admin && !defaultLight && systemTheme.matches ? 'dark' : 'light';
     }
 
     function syncThemeColor(theme) {

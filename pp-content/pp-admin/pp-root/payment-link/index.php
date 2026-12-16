@@ -28,6 +28,7 @@
     $defCollectName   = get_env('payment-link-default-collect-name', $brandId) === '1';
     $defCollectEmail  = get_env('payment-link-default-collect-email', $brandId) === '1';
     $defCollectPhone  = get_env('payment-link-default-collect-phone', $brandId) === '1';
+    $defLinkActive    = (get_env('payment-link-default-status', $brandId, 'active') !== 'inactive');
     $currenciesRes    = json_decode(getData($db_prefix . 'currency', 'WHERE brand_id ="' . $brandId . '" ORDER BY 1 DESC'), true);
     $currencies       = (!empty($currenciesRes['status']) && !empty($currenciesRes['response'])) ? $currenciesRes['response'] : [];
 ?>
@@ -157,23 +158,55 @@ echo str_replace(
 .pl-logo-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-top:7px}
 .pl-file-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .pl-url-bar{margin-top:16px;padding-top:16px;border-top:1px solid var(--pp-dark-line, #e4e4e7)}
-.pl-url-group{display:flex;align-items:stretch;border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;overflow:hidden;background:var(--pp-dark-soft, #f8fafc)}
-.pl-url-group input{border:0;background:transparent;padding:0 13px;height:40px;font-size:13px;color:var(--pp-dark-ink, #18181b);flex:1;min-width:0;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.pl-url-copy{border:0;border-left:1px solid var(--pp-dark-line, #e4e4e7);background:var(--pp-dark-surface, #fff);color:var(--pp-dark-muted, #52525b);padding:0 12px;gap:6px;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;text-decoration:none;transition:background .15s,color .15s}
-.pl-url-copy:hover{background:var(--pp-dark-blue-bg, #eff6ff);color:var(--pp-dark-blue, #2563eb)}
-.pl-url-copy svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.pl-qr-panel{padding:20px 18px;border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:14px;background:var(--pp-dark-soft, #fafafa);text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:100%}
+.pl-url-box{display:flex;align-items:center;border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;background:var(--pp-dark-soft, #f8fafc);padding:0 12px;height:40px;margin-bottom:10px}
+.pl-url-box input{border:0;background:transparent;width:100%;font-size:12.5px;color:var(--pp-dark-ink, #18181b);outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.pl-url-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pl-url-act{height:34px;padding:0 12px;border-radius:9px;border:1px solid var(--pp-dark-line, #e4e4e7);background:var(--pp-dark-surface, #fff);color:var(--pp-dark-ink, #18181b);font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;text-decoration:none;transition:background .15s,border-color .15s,color .15s}
+.pl-url-act svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pl-url-act:hover{background:var(--pp-dark-soft, #f8fafc);border-color:var(--pp-dark-line-strong, #cbd5e1);color:var(--pp-dark-ink, #09090b);text-decoration:none}
+.pl-url-act.is-primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.pl-url-act.is-primary:hover{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.pl-url-act.is-wa{background:#ecfdf5;border-color:#bbf7d0;color:#047857}
+.pl-url-act.is-wa:hover{background:#d1fae5;border-color:#86efac;color:#065f46}
+.pl-url-act.is-regen{margin-left:auto;color:var(--pp-dark-muted, #64748b);background:transparent}
+.pl-url-act.is-regen:hover{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+.pl-qr-panel{padding:20px 18px;border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:14px;background:var(--pp-dark-soft, #fafafa);text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:100%;transition:opacity .2s ease}
+.pl-qr-panel.is-paused{opacity:.68}
+.pl-qr-panel.is-paused .pl-qr-badge{background:#fffbeb;color:#b45309}
+.pl-qr-panel.is-paused .pl-qr-badge span.dot{background:#f59e0b}
+.pl-status-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;margin-bottom:16px;border-radius:11px;border:1px solid #bbf7d0;background:#ecfdf5;transition:background .18s ease,border-color .18s ease}
+.pl-status-bar.is-paused{border-color:#fde68a;background:#fffbeb}
+.pl-status-left{display:flex;align-items:center;gap:10px;min-width:0}
+.pl-status-dot{width:9px;height:9px;border-radius:999px;background:#10b981;flex:none;box-shadow:0 0 0 3px rgba(16,185,129,.18)}
+.pl-status-bar.is-paused .pl-status-dot{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.18)}
+.pl-status-title{font-size:13px;font-weight:700;color:#065f46;line-height:1.25}
+.pl-status-bar.is-paused .pl-status-title{color:#92400e}
+.pl-status-desc{font-size:11.5px;color:#047857;opacity:.88;margin-top:1px}
+.pl-status-bar.is-paused .pl-status-desc{color:#b45309}
+.pl-status-bar .form-check-input{width:40px;height:22px;margin:0;cursor:pointer;background-color:#cbd5e1;border-color:#cbd5e1}
+.pl-status-bar .form-check-input:checked{background-color:#10b981;border-color:#10b981}
+[data-bs-theme="dark"] .pl-status-bar{background:rgba(16,185,129,.12);border-color:rgba(16,185,129,.3)}
+[data-bs-theme="dark"] .pl-status-bar.is-paused{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.3)}
+[data-bs-theme="dark"] .pl-status-title{color:#34d399}
+[data-bs-theme="dark"] .pl-status-desc{color:#6ee7b7}
+[data-bs-theme="dark"] .pl-status-bar.is-paused .pl-status-title{color:#fbbf24}
+[data-bs-theme="dark"] .pl-status-bar.is-paused .pl-status-desc{color:#fde68a}
 .pl-qr-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:var(--pp-dark-blue-bg, #eff6ff);color:#2563eb;font-size:11.5px;font-weight:600;letter-spacing:.01em}
 .pl-qr-badge span.dot{width:6px;height:6px;border-radius:50%;background:#10b981}
-.pl-qr-frame{display:inline-flex;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--pp-dark-line, #e4e4e7);box-shadow:0 4px 14px rgba(15,23,42,.05)}
+.pl-qr-frame{position:relative;display:inline-flex;align-items:center;justify-content:center;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--pp-dark-line, #e4e4e7);box-shadow:0 4px 14px rgba(15,23,42,.05)}
+.pl-qr-center-logo{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:38px;height:38px;border-radius:9px;background:#fff;padding:4px;border:2px solid #fff;box-shadow:0 2px 8px rgba(15,23,42,.16);display:flex;align-items:center;justify-content:center;pointer-events:none}
+.pl-qr-center-logo img{width:100%;height:100%;object-fit:contain;border-radius:6px;display:block}
 .pl-qr-caption{margin:0;font-size:12.5px;color:var(--pp-dark-muted, #71717a)}
 .pl-qr-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-top:2px}
 .pl-qr-btns .plm-btn{width:100%;height:35px;padding:0 10px;font-size:12.5px}
-.pl-fields-card{border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:11px;background:var(--pp-dark-soft, #fafafa);overflow:visible}
-.pl-field-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;cursor:pointer;user-select:none;transition:background .15s}
+.pl-fields-card{border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:11px;background:var(--pp-dark-soft, #fafafa);overflow:hidden}
+.pl-field-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;cursor:pointer;user-select:none;transition:background .15s}
 .pl-field-row+.pl-field-row{border-top:1px solid var(--pp-dark-line, #e4e4e7)}
 .pl-field-row:hover{background:var(--pp-dark-surface, #fff)}
 .pl-field-left{display:flex;align-items:center;gap:10px;min-width:0}
+.pl-field-right{display:inline-flex;align-items:center;gap:9px;flex:none}
+.pl-field-tag{font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;background:#f1f5f9;color:#64748b;border:1px solid #e2e8f0;transition:all .15s}
+.pl-field-tag.is-req{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
 .pl-field-ico{width:32px;height:32px;border-radius:8px;background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);color:var(--pp-dark-muted, #52525b);display:inline-flex;align-items:center;justify-content:center;flex:none}
 .pl-field-ico svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .pl-field-meta{min-width:0}
@@ -182,8 +215,9 @@ echo str_replace(
 .pl-field-row .form-check-input{width:38px;height:21px;margin:0;cursor:pointer;flex:none;background-color:#cbd5e1;border-color:#cbd5e1}
 .pl-field-row .form-check-input:checked{background-color:#2563eb;border-color:#2563eb}
 .pl-default-modal .modal-footer{justify-content:space-between;align-items:center}
-.pl-autosave-hint{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--pp-dark-muted, #71717a)}
+.pl-autosave-hint{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--pp-dark-muted, #71717a);transition:color .15s}
 .pl-autosave-hint svg{width:14px;height:14px;color:#10b981;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.pl-autosave-hint.is-saving{color:#2563eb}
 
 @media (max-width: 767px) {
     #modal-createItem .modal-dialog{max-width:calc(100% - 20px) !important;margin:10px auto}
@@ -194,17 +228,21 @@ echo str_replace(
     .pl-head-btns .global-loaderSpinner:empty{display:none}
     .pl-head-btns .pl-hbtn{width:100%;justify-content:center;font-size:13px;padding:0 10px}
     .pl-head-btns .pl-hbtn.primary{grid-column:1 / -1}
-    .pl-url-group{flex-wrap:wrap;gap:6px;padding:8px}
-    .pl-url-group .DefaultPaymentLink{flex:1 1 100%;width:100%;padding:6px 4px;border-bottom:1px solid var(--pp-dark-line,#e4e4e7);margin-bottom:2px}
-    .pl-url-group .pl-url-copy{flex:1 1 0;justify-content:center;min-width:0;padding:0 8px;height:34px;font-size:12px}
+    .pl-url-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+    .pl-url-act{width:100%;margin-left:0 !important}
 }
 
 [data-bs-theme="dark"] #pl-workspace table th{background:#18181b;color:#f4f4f5}
 [data-bs-theme="dark"] .pl-modal .modal-content,[data-bs-theme="dark"] .pl-modal .modal-header,[data-bs-theme="dark"] .pl-modal .modal-body,[data-bs-theme="dark"] .pl-modal .plm-option{background:#18181b;border-color:#27272a}
 [data-bs-theme="dark"] .pl-modal .modal-title,[data-bs-theme="dark"] .pl-modal .plm-opt-title,[data-bs-theme="dark"] .pl-modal .plm-label,[data-bs-theme="dark"] .pl-field-name{color:#f4f4f5}
 [data-bs-theme="dark"] .pl-modal .modal-footer,[data-bs-theme="dark"] .pl-logo-card,[data-bs-theme="dark"] .pl-qr-panel,[data-bs-theme="dark"] .pl-fields-card{background:#111114;border-color:#27272a}
-[data-bs-theme="dark"] .pl-field-ico,[data-bs-theme="dark"] .pl-url-group{background:#111114;border-color:#27272a}
-[data-bs-theme="dark"] .pl-url-copy{background:#18181b;border-color:#27272a;color:#a1a1aa}
+[data-bs-theme="dark"] .pl-field-ico,[data-bs-theme="dark"] .pl-url-box{background:#111114;border-color:#27272a}
+[data-bs-theme="dark"] .pl-url-act{background:#18181b;border-color:#27272a;color:#e4e4e7}
+[data-bs-theme="dark"] .pl-url-act.is-primary{background:#2563eb;border-color:#2563eb;color:#fff}
+[data-bs-theme="dark"] .pl-url-act.is-wa{background:rgba(16,185,129,.14);border-color:rgba(16,185,129,.3);color:#34d399}
+[data-bs-theme="dark"] .pl-url-act.is-regen{background:transparent;color:#a1a1aa}
+[data-bs-theme="dark"] .pl-field-tag{background:#27272a;border-color:#3f3f46;color:#a1a1aa}
+[data-bs-theme="dark"] .pl-field-tag.is-req{background:rgba(37,99,235,.18);border-color:rgba(96,165,250,.35);color:#60a5fa}
 [data-bs-theme="dark"] .pl-field-row+.pl-field-row,[data-bs-theme="dark"] .pl-url-bar{border-color:#27272a}
 [data-bs-theme="dark"] .pl-field-row:hover{background:#18181b}
 [data-bs-theme="dark"] .pl-field-row .form-check-input{background-color:#3f3f46;border-color:#3f3f46}
@@ -220,16 +258,16 @@ echo str_replace(
             <div class="col-auto ms-auto d-print-none">
                 <div class="pl-head-btns">
                     <span class="global-loaderSpinner"></span>
-                    <button type="button" class="pl-hbtn" data-bs-target="#modal-createItem" data-bs-toggle="modal">
+                    <button type="button" class="pl-hbtn" data-bs-target="#modal-createItem" data-bs-toggle="modal" title="Your permanent reusable store payment link &amp; QR code">
                         <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                         Default Link
                     </button>
                     <?php if ($allowCreate): ?>
-                    <button type="button" class="pl-hbtn amber" onclick="load_content('Create Temp Link','<?php echo $site_url.$path_admin ?>/payment-link/create?type=temp','nav-item-payment-link')">
+                    <button type="button" class="pl-hbtn amber" onclick="load_content('Create Temp Link','<?php echo $site_url.$path_admin ?>/payment-link/create?type=temp','nav-item-payment-link')" title="Create a one-time or expiring link for a single customer payment">
                         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                         Create Temp Link
                     </button>
-                    <button type="button" class="pl-hbtn primary" onclick="load_content('Create Payment Link','<?php echo $site_url.$path_admin ?>/payment-link/create','nav-item-payment-link')">
+                    <button type="button" class="pl-hbtn primary" onclick="load_content('Create Payment Link','<?php echo $site_url.$path_admin ?>/payment-link/create','nav-item-payment-link')" title="Create a custom reusable link for a product, service, or fixed amount">
                         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
                         Create Payment Link
                     </button>
@@ -370,6 +408,46 @@ echo str_replace(
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                <label class="pl-status-bar<?= $defLinkActive ? '' : ' is-paused' ?>" id="pl-def-status-bar" for="def-link-status">
+                    <span class="pl-status-left">
+                        <span class="pl-status-dot"></span>
+                        <span>
+                            <span class="pl-status-title d-block" id="pl-def-status-title"><?= $defLinkActive ? 'Default Payment Link is Active' : 'Default Payment Link is Paused' ?></span>
+                            <span class="pl-status-desc d-block" id="pl-def-status-desc"><?= $defLinkActive ? 'Customers can open this link or scan the QR code to pay.' : 'Temporarily disabled — customers cannot open or pay via this link.' ?></span>
+                        </span>
+                    </span>
+                    <span class="form-check form-switch m-0 p-0">
+                        <input class="form-check-input" type="checkbox" id="def-link-status" <?= $defLinkActive ? 'checked' : '' ?> onchange="DefaultchangeStatus()">
+                    </span>
+                </label>
+
+                <div class="pl-url-bar" style="margin-top:0;margin-bottom:18px;padding-top:0;padding-bottom:16px;border-top:0;border-bottom:1px solid var(--pp-dark-line, #e4e4e7);">
+                    <label class="plm-label">Shareable Payment Link</label>
+                    <div class="pl-url-box">
+                        <input type="text" class="DefaultPaymentLink" readonly onclick="this.select()" value="<?php echo htmlspecialchars($defaultLinkUrl, ENT_QUOTES, 'UTF-8'); ?>">
+                    </div>
+                    <div class="pl-url-actions">
+                        <button type="button" class="pl-url-act is-primary" onclick="copyDefaultPaymentLink()" title="Copy Payment Link" aria-label="Copy Payment Link">
+                            <svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+                            <span>Copy Link</span>
+                        </button>
+                        <button type="button" class="pl-url-act is-wa" onclick="shareDefaultPaymentWhatsApp()" title="Share on WhatsApp" aria-label="Share on WhatsApp">
+                            <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                            <span>WhatsApp</span>
+                        </button>
+                        <a id="def-url-open" href="<?php echo htmlspecialchars($defaultLinkUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="pl-url-act" title="Open Payment Link" aria-label="Open Payment Link">
+                            <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                            <span>Open</span>
+                        </a>
+                        <?php if ($allowEdit): ?>
+                        <button type="button" class="pl-url-act is-regen" id="def-url-regen" onclick="regenerateDefaultPaymentLink()" title="Generate a new random link code (invalidates old QR)" aria-label="Regenerate URL">
+                            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                            <span>Regenerate</span>
+                        </button>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
                 <div class="pl-def-grid">
 
                     <div class="pl-def-col">
@@ -415,8 +493,11 @@ echo str_replace(
                                             <span class="pl-field-desc d-block">Require customer name</span>
                                         </span>
                                     </span>
-                                    <span class="form-check form-switch m-0 p-0">
-                                        <input class="form-check-input" type="checkbox" id="def-collect-name" <?php echo $defCollectName ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                    <span class="pl-field-right">
+                                        <span class="pl-field-tag<?= $defCollectName ? ' is-req' : '' ?>" id="tag-collect-name"><?= $defCollectName ? 'Required' : 'Optional' ?></span>
+                                        <span class="form-check form-switch m-0 p-0">
+                                            <input class="form-check-input" type="checkbox" id="def-collect-name" <?php echo $defCollectName ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                        </span>
                                     </span>
                                 </label>
                                 <label class="pl-field-row" for="def-collect-email">
@@ -429,8 +510,11 @@ echo str_replace(
                                             <span class="pl-field-desc d-block">Require email address</span>
                                         </span>
                                     </span>
-                                    <span class="form-check form-switch m-0 p-0">
-                                        <input class="form-check-input" type="checkbox" id="def-collect-email" <?php echo $defCollectEmail ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                    <span class="pl-field-right">
+                                        <span class="pl-field-tag<?= $defCollectEmail ? ' is-req' : '' ?>" id="tag-collect-email"><?= $defCollectEmail ? 'Required' : 'Optional' ?></span>
+                                        <span class="form-check form-switch m-0 p-0">
+                                            <input class="form-check-input" type="checkbox" id="def-collect-email" <?php echo $defCollectEmail ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                        </span>
                                     </span>
                                 </label>
                                 <label class="pl-field-row" for="def-collect-phone">
@@ -443,8 +527,11 @@ echo str_replace(
                                             <span class="pl-field-desc d-block">Require phone number</span>
                                         </span>
                                     </span>
-                                    <span class="form-check form-switch m-0 p-0">
-                                        <input class="form-check-input" type="checkbox" id="def-collect-phone" <?php echo $defCollectPhone ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                    <span class="pl-field-right">
+                                        <span class="pl-field-tag<?= $defCollectPhone ? ' is-req' : '' ?>" id="tag-collect-phone"><?= $defCollectPhone ? 'Required' : 'Optional' ?></span>
+                                        <span class="form-check form-switch m-0 p-0">
+                                            <input class="form-check-input" type="checkbox" id="def-collect-phone" <?php echo $defCollectPhone ? 'checked' : ''; ?> onchange="DefaultchangeFields()">
+                                        </span>
                                     </span>
                                 </label>
                             </div>
@@ -452,10 +539,13 @@ echo str_replace(
                     </div>
 
                     <div class="pl-def-col">
-                        <div class="pl-qr-panel">
-                            <span class="pl-qr-badge"><span class="dot"></span> Instant Payment QR</span>
+                        <div class="pl-qr-panel<?= $defLinkActive ? '' : ' is-paused' ?>" id="pl-def-qr-panel">
+                            <span class="pl-qr-badge"><span class="dot"></span> <span id="pl-def-qr-badge-txt"><?= $defLinkActive ? 'Instant Payment QR' : 'Link Paused' ?></span></span>
                             <div class="pl-qr-frame">
                                 <div id="qrcode"></div>
+                                <span class="pl-qr-center-logo" aria-hidden="true">
+                                    <img id="default-qr-logo-img" src="<?php echo htmlspecialchars($hasCustomDefLogo ? $currentDefLogo : $fallbackLogo, ENT_QUOTES, 'UTF-8'); ?>" crossorigin="anonymous" alt="">
+                                </span>
                             </div>
                             <p class="pl-qr-caption DefaultPaymentLinkText">Scan to pay in <?php echo htmlspecialchars($activeCurrency, ENT_QUOTES, 'UTF-8'); ?></p>
                             <div class="pl-qr-btns">
@@ -471,32 +561,11 @@ echo str_replace(
                         </div>
                     </div>
                 </div>
-
-                <div class="pl-url-bar">
-                    <label class="plm-label">Payment Link URL</label>
-                    <div class="pl-url-group">
-                        <input type="text" class="DefaultPaymentLink" readonly value="<?php echo htmlspecialchars($defaultLinkUrl, ENT_QUOTES, 'UTF-8'); ?>">
-                        <button type="button" class="pl-url-copy" onclick="copyDefaultPaymentLink()" title="Copy URL" aria-label="Copy URL">
-                            <svg viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><rect x="9" y="3" width="6" height="4" rx="2"/></svg>
-                            <span>Copy</span>
-                        </button>
-                        <?php if ($allowEdit): ?>
-                        <button type="button" class="pl-url-copy" id="def-url-regen" onclick="regenerateDefaultPaymentLink()" title="Generate a new random link code" aria-label="Regenerate URL">
-                            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-                            <span>Regenerate</span>
-                        </button>
-                        <?php endif; ?>
-                        <a id="def-url-open" href="<?php echo htmlspecialchars($defaultLinkUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="pl-url-copy" title="Open Payment Link" aria-label="Open Payment Link">
-                            <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                            <span>Open</span>
-                        </a>
-                    </div>
-                </div>
             </div>
             <div class="modal-footer">
-                <span class="pl-autosave-hint">
+                <span class="pl-autosave-hint" id="pl-autosave-hint">
                     <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-                    Changes save automatically
+                    <span id="pl-autosave-text">Changes save automatically</span>
                 </span>
                 <button type="button" class="plm-btn" data-bs-dismiss="modal">Close</button>
             </div>
@@ -571,17 +640,35 @@ echo str_replace(
         if (typeof createToast === 'function') createToast({ title: title || (ok ? 'Done' : 'Something Wrong!'), description: desc || 'For further assistance, please contact our support team.', svg: svg, timeout: 5500, top: 70 });
     }
 
+    function setAutosaveState(saving, msg) {
+        var wrap = document.getElementById('pl-autosave-hint');
+        var txt = document.getElementById('pl-autosave-text');
+        if (!wrap || !txt) return;
+        wrap.classList.toggle('is-saving', !!saving);
+        txt.textContent = msg || (saving ? 'Saving changes…' : 'Saved just now');
+    }
+
     function renderQR() {
         var qrEl = document.getElementById('qrcode');
         if (!qrEl || typeof QRCode === 'undefined') return;
         qrEl.innerHTML = '';
-        new QRCode(qrEl, { text: DEF_URL, width: 180, height: 180 });
+        var opts = { text: DEF_URL, width: 180, height: 180 };
+        if (QRCode.CorrectLevel && QRCode.CorrectLevel.H) opts.correctLevel = QRCode.CorrectLevel.H;
+        new QRCode(qrEl, opts);
     }
 
     function copyDefaultPaymentLink() {
         var val = (document.querySelector('.DefaultPaymentLink') || {}).value || DEF_URL;
         if (typeof copyContent === 'function') copyContent(val, 'Copied!', 'Payment Link copied successfully.');
     }
+
+    function shareDefaultPaymentWhatsApp() {
+        var val = (document.querySelector('.DefaultPaymentLink') || {}).value || DEF_URL;
+        var curr = (document.querySelector('.DefaultCurrency') || {}).value || 'BDT';
+        var text = 'Pay securely online (' + curr + '): ' + val;
+        window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener,noreferrer');
+    }
+    window.shareDefaultPaymentWhatsApp = shareDefaultPaymentWhatsApp;
 
     var regenConfirmTimer = null;
     function regenerateDefaultPaymentLink() {
@@ -646,21 +733,66 @@ echo str_replace(
         var urlInput = document.querySelector('.DefaultPaymentLink');
         if (urlInput) urlInput.value = DEF_URL;
         var txt = document.querySelector('.DefaultPaymentLinkText');
-        if (txt) txt.textContent = 'Scan to access payment link for ' + curr;
+        if (txt) txt.textContent = 'Scan to pay in ' + curr;
         renderQR();
+        setAutosaveState(true, 'Saving currency…');
         $.ajax({
             type: 'POST', url: ENDPOINT_URL, dataType: 'json',
             data: { action: 'paymentLink-defaultLinkCurrency', csrf_token: getCsrf(), DefaultCurrency: curr },
             success: function (res) {
                 syncCsrf(res && res.csrf_token);
-                if (res && res.status !== 'true') notice('error', res.title, res.message);
+                if (res && res.status !== 'true') {
+                    setAutosaveState(false, 'Save failed');
+                    notice('error', res.title, res.message);
+                } else {
+                    setAutosaveState(false, 'Saved just now');
+                }
             },
-            error: function () { notice('error'); }
+            error: function () { setAutosaveState(false, 'Save failed'); notice('error'); }
         });
     }
     window.DefaultchangeCurrency = DefaultchangeCurrency;
 
+    function syncFieldTags() {
+        [['#def-collect-name', '#tag-collect-name'], ['#def-collect-email', '#tag-collect-email'], ['#def-collect-phone', '#tag-collect-phone']].forEach(function (pair) {
+            var on = $(pair[0]).is(':checked');
+            $(pair[1]).toggleClass('is-req', on).text(on ? 'Required' : 'Optional');
+        });
+    }
+
+    function DefaultchangeStatus() {
+        var active = $('#def-link-status').is(':checked');
+        $('#pl-def-status-bar').toggleClass('is-paused', !active);
+        $('#pl-def-status-title').text(active ? 'Default Payment Link is Active' : 'Default Payment Link is Paused');
+        $('#pl-def-status-desc').text(active ? 'Customers can open this link or scan the QR code to pay.' : 'Temporarily disabled — customers cannot open or pay via this link.');
+        $('#pl-def-qr-panel').toggleClass('is-paused', !active);
+        $('#pl-def-qr-badge-txt').text(active ? 'Instant Payment QR' : 'Link Paused');
+        setAutosaveState(true, active ? 'Enabling link…' : 'Pausing link…');
+        $.ajax({
+            type: 'POST', url: ENDPOINT_URL, dataType: 'json',
+            data: {
+                action: 'paymentLink-defaultLinkStatus',
+                csrf_token: getCsrf(),
+                status: active ? 'active' : 'inactive'
+            },
+            success: function (res) {
+                syncCsrf(res && res.csrf_token);
+                if (res && res.status === 'true') {
+                    setAutosaveState(false, 'Saved just now');
+                    notice('success', res.title, res.message);
+                } else {
+                    setAutosaveState(false, 'Save failed');
+                    notice('error', res && res.title, res && res.message);
+                }
+            },
+            error: function () { setAutosaveState(false, 'Save failed'); notice('error'); }
+        });
+    }
+    window.DefaultchangeStatus = DefaultchangeStatus;
+
     function DefaultchangeFields() {
+        syncFieldTags();
+        setAutosaveState(true, 'Saving fields…');
         $.ajax({
             type: 'POST', url: ENDPOINT_URL, dataType: 'json',
             data: {
@@ -673,17 +805,20 @@ echo str_replace(
             success: function (res) {
                 syncCsrf(res && res.csrf_token);
                 if (res && res.status === 'true') {
+                    setAutosaveState(false, 'Saved just now');
                     notice('success', res.title, res.message);
                 } else {
+                    setAutosaveState(false, 'Save failed');
                     notice('error', res && res.title, res && res.message);
                 }
             },
-            error: function () { notice('error'); }
+            error: function () { setAutosaveState(false, 'Save failed'); notice('error'); }
         });
     }
     window.DefaultchangeFields = DefaultchangeFields;
 
     function RemoveDefaultLogo() {
+        setAutosaveState(true, 'Removing logo…');
         var fd = new FormData();
         fd.append('action', 'paymentLink-removeDefaultLogo');
         fd.append('csrf_token', getCsrf());
@@ -693,12 +828,16 @@ echo str_replace(
                 syncCsrf(res && res.csrf_token);
                 if (res && res.status === 'true') {
                     var img = document.getElementById('default-logo-img');
-                    if (img) img.src = img.getAttribute('data-fallback') || '';
+                    var fb = (img && img.getAttribute('data-fallback')) || '';
+                    if (img) img.src = fb;
+                    var qrImg = document.getElementById('default-qr-logo-img');
+                    if (qrImg) qrImg.src = fb;
                     $('#default-logo-remove-btn').addClass('d-none');
+                    setAutosaveState(false, 'Saved just now');
                     notice('success', res.title, res.message);
-                } else { notice('error', res && res.title, res && res.message); }
+                } else { setAutosaveState(false, 'Save failed'); notice('error', res && res.title, res && res.message); }
             },
-            error: function () { notice('error', 'Error', 'Failed to remove logo.'); }
+            error: function () { setAutosaveState(false, 'Save failed'); notice('error', 'Error', 'Failed to remove logo.'); }
         });
     }
     window.RemoveDefaultLogo = RemoveDefaultLogo;
@@ -712,9 +851,15 @@ echo str_replace(
             return;
         }
         var reader = new FileReader();
-        reader.onload = function (e) { var img = document.getElementById('default-logo-img'); if (img) img.src = e.target.result; };
+        reader.onload = function (e) {
+            var img = document.getElementById('default-logo-img');
+            if (img) img.src = e.target.result;
+            var qrImg = document.getElementById('default-qr-logo-img');
+            if (qrImg) qrImg.src = e.target.result;
+        };
         reader.readAsDataURL(file);
 
+        setAutosaveState(true, 'Uploading logo…');
         var fd = new FormData();
         fd.append('action', 'paymentLink-defaultLinkLogo');
         fd.append('csrf_token', getCsrf());
@@ -725,26 +870,54 @@ echo str_replace(
                 syncCsrf(res && res.csrf_token);
                 if (res && res.status === 'true') {
                     $('#default-logo-remove-btn').removeClass('d-none');
+                    setAutosaveState(false, 'Saved just now');
                     notice('success', res.title, res.message);
-                } else { notice('error', res && res.title, res && res.message); }
+                } else { setAutosaveState(false, 'Save failed'); notice('error', res && res.title, res && res.message); }
             },
-            error: function () { notice('error'); }
+            error: function () { setAutosaveState(false, 'Save failed'); notice('error'); }
         });
     }
     window.DefaultchangeLogo = DefaultchangeLogo;
+
+    function buildBrandedQrCanvas(srcCanvas) {
+        var pad = 20;
+        var out = document.createElement('canvas');
+        out.width = srcCanvas.width + pad * 2;
+        out.height = srcCanvas.height + pad * 2;
+        var ctx = out.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, out.width, out.height);
+        ctx.drawImage(srcCanvas, pad, pad);
+        try {
+            var logoEl = document.getElementById('default-qr-logo-img');
+            if (logoEl && logoEl.complete && logoEl.naturalWidth > 0) {
+                var boxSize = Math.round(srcCanvas.width * 0.22);
+                var bx = Math.round((out.width - boxSize) / 2);
+                var by = Math.round((out.height - boxSize) / 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                if (ctx.roundRect) { ctx.roundRect(bx - 4, by - 4, boxSize + 8, boxSize + 8, 8); }
+                else { ctx.rect(bx - 4, by - 4, boxSize + 8, boxSize + 8); }
+                ctx.fill();
+                ctx.drawImage(logoEl, bx, by, boxSize, boxSize);
+            }
+        } catch (e) {}
+        return out;
+    }
 
     function downloadQR(type) {
         var qrContainer = document.getElementById('qrcode');
         if (!qrContainer) return;
         var canvas = qrContainer.querySelector('canvas');
         var img = qrContainer.querySelector('img');
+        var branded = canvas ? buildBrandedQrCanvas(canvas) : null;
         if (type === 'png') {
-            var dataURL = canvas ? canvas.toDataURL('image/png') : (img ? img.src : '');
+            var dataURL = branded ? branded.toDataURL('image/png') : (img ? img.src : '');
             if (!dataURL) return;
             var a = document.createElement('a'); a.href = dataURL; a.download = 'payment-link-qr.png';
             document.body.appendChild(a); a.click(); document.body.removeChild(a);
-        } else if (type === 'svg' && canvas) {
-            var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + canvas.width + '" height="' + canvas.height + '"><image href="' + canvas.toDataURL('image/png') + '" width="' + canvas.width + '" height="' + canvas.height + '" /></svg>';
+        } else if (type === 'svg' && branded) {
+            var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + branded.width + '" height="' + branded.height + '"><image href="' + branded.toDataURL('image/png') + '" width="' + branded.width + '" height="' + branded.height + '" /></svg>';
             var blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8;' });
             var url = URL.createObjectURL(blob);
             var a2 = document.createElement('a'); a2.href = url; a2.download = 'payment-link-qr.svg';

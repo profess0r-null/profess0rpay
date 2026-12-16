@@ -24,6 +24,7 @@ A clear and concise description of what you expected to happen.
 If applicable, add screenshots to help explain your problem.
 
 **Environment (please complete the following information):**
- - OS: [e.g. Ubuntu 20.04]
- - Browser [e.g. chrome, safari]
- - PHP Version [e.g. 8.1]
+ - Profess0rPay Version: [e.g. v2.0.2]
+ - Hosting / OS: [e.g. cPanel / Ubuntu 22.04]
+ - Browser: [e.g. Chrome, Mobile Safari]
+ - PHP Version: [e.g. 8.3 / 8.4]

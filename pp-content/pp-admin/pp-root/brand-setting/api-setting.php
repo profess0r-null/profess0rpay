@@ -226,10 +226,10 @@ echo str_replace(
                 <div class="page-pretitle">
                     <ol class="breadcrumb breadcrumb-arrow mb-0">
                         <li class="breadcrumb-item"><a href="javascript:void(0)" onclick="load_content('Brand Settings','<?php echo $site_url.$path_admin ?>/brand-setting','nav-item-brand-setting')">Brand Settings</a></li>
-                        <li class="breadcrumb-item active"><a href="javascript:void(0)">Api Settings</a></li>
+                        <li class="breadcrumb-item active"><a href="javascript:void(0)">API Settings</a></li>
                     </ol>
                 </div>
-                <h2 class="page-title">Api Settings</h2>
+                <h2 class="page-title">API Settings</h2>
             </div>
 
             <div class="col-auto ms-auto d-print-none">
@@ -237,16 +237,16 @@ echo str_replace(
                     <span class="global-loaderSpinner"></span>
                     <button type="button" class="api-hbtn" onclick="load_content('API Documentation','<?php echo htmlspecialchars($site_url.$path_admin, ENT_QUOTES, 'UTF-8'); ?>/brand-setting/api-docs','nav-item-api-docs')">
                         <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-                        Api Docs
+                        API Docs
                     </button>
                     <button type="button" class="api-hbtn cobalt-soft" data-bs-target="#modal-apiEndPoint" data-bs-toggle="modal">
                         <svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-                        Api Endpoints
+                        API Endpoints
                     </button>
                     <?php if ($allowCreate): ?>
                     <button type="button" class="api-hbtn primary" data-bs-target="#modal-createItem" data-bs-toggle="modal">
                         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                        Create Api
+                        Create API Key
                     </button>
                     <?php endif; ?>
                 </div>
@@ -449,7 +449,7 @@ echo str_replace(
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <p class="am-sub">Use these endpoints with your API key in the request header to integrate Profess0rPay.</p>
+                <p class="am-sub">Pass your API key in the <code>mh-profess0rpay-api-key</code> request header when calling these endpoints.</p>
                 <div class="api-ep-list">
                     <div class="api-ep-card">
                         <div class="api-ep-top">
@@ -517,10 +517,10 @@ echo str_replace(
                 </div>
             </div>
             <div class="modal-footer">
-                <a href="<?php echo htmlspecialchars($apiDocsUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="am-btn">
-                    <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                <button type="button" class="am-btn" data-bs-dismiss="modal" onclick="load_content('API Documentation','<?php echo htmlspecialchars($site_url.$path_admin, ENT_QUOTES, 'UTF-8'); ?>/brand-setting/api-docs','nav-item-api-docs')">
+                    <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
                     Read API Docs
-                </a>
+                </button>
                 <button type="button" class="am-btn primary" data-bs-dismiss="modal">Done</button>
             </div>
         </div>

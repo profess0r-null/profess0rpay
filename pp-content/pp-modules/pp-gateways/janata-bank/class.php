@@ -10,15 +10,17 @@
                 'tab'          => 'bank',
                 'gateway_type' => 'manual',
                 'verify_by'    => 'trxid',
+                'sender_key'   => 'janata_bank',
+                'sender_type'  => 'Bank',
             ];
         }
 
         public function color()
         {
             return [
-                'primary_color'  => '#006837',
+                'primary_color'  => '#00a8cc',
                 'text_color'     => '#FFFFFF',
-                'btn_color'      => '#006837',
+                'btn_color'      => '#00a8cc',
                 'btn_text_color' => '#FFFFFF',
             ];
         }
@@ -26,11 +28,21 @@
         public function fields()
         {
             return [
-                ['name' => 'account_holder_name', 'label' => 'Account Holder Name', 'type' => 'text', 'required' => true,  'placeholder' => 'Enter account holder name'],
-                ['name' => 'account_number',      'label' => 'Account Number',      'type' => 'text', 'required' => true,  'placeholder' => 'Enter account number'],
-                ['name' => 'branch_name',         'label' => 'Branch Name',         'type' => 'text', 'required' => true,  'placeholder' => 'Enter branch name'],
-                ['name' => 'routing_number',      'label' => 'Routing Number',      'type' => 'text', 'required' => true,  'placeholder' => 'Enter routing number'],
-                ['name' => 'swift_code',          'label' => 'SWIFT/BIC Code',      'type' => 'text', 'required' => false, 'placeholder' => 'Optional'],
+                [
+                    'name'       => 'verification_mode',
+                    'label'      => 'Payment Verification Mode',
+                    'type'       => 'bank_verification_radio',
+                    'value'      => 'auto',
+                    'required'   => true,
+                    'full_width' => true,
+                    'hint'       => 'Auto Verify matches incoming Janata Bank SMS (amount + masked account). If multiple identical pending orders exist at the same time, it safely holds them as Pending for manual review.',
+                    '_tab'       => 'verification',
+                ],
+                ['name' => 'account_holder_name', 'label' => 'Account Holder Name', 'type' => 'text', 'required' => true,  'placeholder' => 'Enter account holder name', '_tab' => 'account'],
+                ['name' => 'account_number',      'label' => 'Account Number',      'type' => 'text', 'required' => true,  'placeholder' => 'Enter account number',      '_tab' => 'account'],
+                ['name' => 'branch_name',         'label' => 'Branch Name',         'type' => 'text', 'required' => true,  'placeholder' => 'Enter branch name',         '_tab' => 'account'],
+                ['name' => 'routing_number',      'label' => 'Routing Number',      'type' => 'text', 'required' => true,  'placeholder' => 'Enter routing number',      '_tab' => 'account'],
+                ['name' => 'swift_code',          'label' => 'SWIFT/BIC Code',      'type' => 'text', 'required' => false, 'placeholder' => 'Optional',                  '_tab' => 'account'],
             ];
         }
 

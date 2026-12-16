@@ -73,10 +73,10 @@ $allowEdit      = hasPermission($smtpPerm, 'brand_settings', 'edit', $smtpRole);
 .smtp-dialog-close:hover{background:#f4f4f5;color:#09090b}
 .smtp-seg-wrap{padding:14px 22px 0;flex:none}
 .smtp-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#f4f4f5;border-radius:10px;border:1px solid #e4e4e7}
-.smtp-seg button{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;border:0;border-radius:7px;background:transparent;color:#52525b;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+.smtp-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:#52525b;font-size:13px;font-weight:600;white-space:nowrap;min-width:0;cursor:pointer;transition:background .15s,color .15s}
 .smtp-seg button:hover{color:#09090b}
 .smtp-seg button.active{background:#fff;color:#0f172a;box-shadow:0 1px 3px rgba(15,23,42,.08)}
-.smtp-seg .smtp-seg-tag{font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:9999px;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
+.smtp-seg .smtp-seg-tag{font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:9999px;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;white-space:nowrap;flex-shrink:0}
 .smtp-dialog-body{padding:18px 22px 20px;overflow-y:auto;flex:1 1 auto;min-height:0;font-size:13.5px;line-height:1.6;color:#3f3f46}
 .smtp-pane{display:none}
 .smtp-pane.active{display:block}
@@ -106,6 +106,9 @@ $allowEdit      = hasPermission($smtpPerm, 'brand_settings', 'edit', $smtpRole);
 @media (max-width:576px){
     .smtp-dialog-head,.smtp-dialog-body,.smtp-dialog-foot{padding-inline:16px}
     .smtp-seg-wrap{padding:12px 16px 0}
+    .smtp-seg{grid-template-columns:auto 1fr}
+    .smtp-seg button{font-size:12px;gap:5px;padding:0 10px;height:34px}
+    .smtp-seg .smtp-seg-tag{font-size:9.5px;padding:1px 6px}
     .smtp-kv-row{grid-template-columns:1fr auto;gap:4px 10px;padding:10px 12px}
     .smtp-kv-key{grid-column:1/-1;font-size:12px}
     .smtp-dialog-foot{flex-wrap:wrap}
@@ -230,6 +233,38 @@ $allowEdit      = hasPermission($smtpPerm, 'brand_settings', 'edit', $smtpRole);
             </div>
             <?php endif; ?>
         </form>
+
+        <?php if ($allowEdit):
+            $defaultTestEmail = trim((string)($global_user_response['response'][0]['email'] ?? ''));
+            if ($defaultTestEmail === '--') $defaultTestEmail = '';
+        ?>
+        <div class="smtp-card" style="margin-top:18px;">
+            <div class="smtp-card-head">
+                <div class="smtp-head-left">
+                    <span class="smtp-head-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                    </span>
+                    <div>
+                        <h3 class="smtp-card-title">Test SMTP Delivery</h3>
+                        <p class="smtp-card-sub">Send a real test email using the settings above to verify inbox delivery.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="smtp-card-body">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-8">
+                        <label class="smtp-label" for="smtp_test_email">Recipient Email Address</label>
+                        <input type="email" class="form-control" id="smtp_test_email" placeholder="e.g. you@gmail.com" value="<?= htmlspecialchars($defaultTestEmail, ENT_QUOTES, 'UTF-8') ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <button type="button" class="smtp-btn-save w-100" id="btn-send-test-email" style="background:var(--pp-dark-surface,#fff);color:var(--pp-dark-blue,#2563eb);border:1px solid var(--pp-dark-blue-line,#bfdbfe);box-shadow:none;">
+                            Send Test Email
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -465,6 +500,52 @@ $allowEdit      = hasPermission($smtpPerm, 'brand_settings', 'edit', $smtpRole);
                     if (parsed.title) msg = parsed.title + ': ' + parsed.message;
                 } catch (e) {}
                 toast('error', 'Error', msg);
+            },
+            complete: function () {
+                $btn.prop('disabled', false).html(origHtml);
+            }
+        });
+    });
+
+    $(document).on('click.smtpPage', '#btn-send-test-email', function () {
+        var $btn = $(this);
+        if ($btn.prop('disabled')) return;
+        var toEmail = String($('#smtp_test_email').val() || '').trim();
+        if (!toEmail || toEmail.indexOf('@') === -1) {
+            toast('error', 'Invalid Email', 'Please enter a valid recipient email address.');
+            $('#smtp_test_email').focus();
+            return;
+        }
+        var csrfEl = document.querySelector('#smtp-workspace input[name="csrf_token"]') || document.querySelector('input[name="csrf_token_default"]');
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm" role="status"></span> Sending...');
+
+        $.ajax({
+            type: 'POST',
+            url: ENDPOINT,
+            dataType: 'json',
+            data: {
+                action: 'smtp-test-email',
+                csrf_token: csrfEl ? csrfEl.value : '',
+                test_email: toEmail,
+                smtp_host: $('#smtp_host').val(),
+                smtp_port: $('#smtp_port').val(),
+                smtp_encryption: $('#smtp_encryption').val(),
+                smtp_username: $('#smtp_username').val(),
+                smtp_password: $('#smtp_password').val()
+            },
+            success: function (res) {
+                if (res && res.csrf_token) {
+                    document.querySelectorAll('input[name="csrf_token"], input[name="csrf_token_default"]').forEach(function (i) { i.value = res.csrf_token; });
+                }
+                if (res && res.status === 'true') {
+                    toast('success', res.title || 'Test Email Sent', res.message || 'Check your inbox (and spam folder).');
+                } else {
+                    toast('error', (res && res.title) || 'Test Failed', (res && res.message) || 'Could not send test email.');
+                }
+            },
+            error: function () {
+                toast('error', 'Error', 'Failed to reach server. Please try again.');
             },
             complete: function () {
                 $btn.prop('disabled', false).html(origHtml);

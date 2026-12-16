@@ -227,17 +227,17 @@
 
     $pp_adapter_loaded = true;
 
-    $dynVersion = '2.0.1';
+    $dynVersion = '2.0.2';
     try {
         if (function_exists('connectDatabase')) {
             $pdo = connectDatabase();
             $stmt = $pdo->prepare("SELECT `value` FROM `{$db_prefix}env` WHERE `option_name` = 'pp_version'");
             $stmt->execute();
             if($val = $stmt->fetchColumn()) {
-                if (version_compare($val, '2.0.1', '<')) {
-                    $updVer = $pdo->prepare("UPDATE `{$db_prefix}env` SET `value` = '2.0.1' WHERE `option_name` = 'pp_version'");
+                if (version_compare($val, '2.0.2', '<')) {
+                    $updVer = $pdo->prepare("UPDATE `{$db_prefix}env` SET `value` = '2.0.2' WHERE `option_name` = 'pp_version'");
                     $updVer->execute();
-                    $dynVersion = '2.0.1';
+                    $dynVersion = '2.0.2';
                 } else {
                     $dynVersion = $val;
                 }
@@ -5638,8 +5638,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $smtp_host = escape_string($_POST['smtp_host'] ?? '');
                     $smtp_port = escape_string($_POST['smtp_port'] ?? '');
                     $smtp_encryption = escape_string($_POST['smtp_encryption'] ?? 'tls');
-                    $smtp_username = escape_string($_POST['smtp_username'] ?? '');
+                    $smtp_username = trim(escape_string($_POST['smtp_username'] ?? ''));
                     $smtp_password = escape_string($_POST['smtp_password'] ?? '');
+                    if (stripos($smtp_host, 'gmail.com') !== false || stripos($smtp_host, 'googlemail.com') !== false) {
+                        $smtp_password = preg_replace('/\s+/', '', $smtp_password);
+                    }
 
                     if ($smtp_status === 'enabled') {
                         register_shutdown_function(function() use ($new_csrf_token) {
@@ -5702,6 +5705,89 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     set_env('smtp_password', $smtp_password, $global_response_brand['response'][0]['brand_id']);
 
                     echo ppAdminAuditJson(['status' => 'true', 'title' => 'SMTP Setting Updated', 'message' => 'The SMTP setting has been updated successfully.', 'csrf_token' => $new_csrf_token]);
+                    exit();
+                }
+            }
+
+            if ($action == "smtp-test-email") {
+                if ($global_user_login == true) {
+                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', $global_user_response['response'][0]['role'])
+                        || !hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brand_settings', 'edit', $global_user_response['response'][0]['role'])) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $test_email = trim((string)($_POST['test_email'] ?? ''));
+                    if (!filter_var($test_email, FILTER_VALIDATE_EMAIL)) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Email', 'message' => 'Please enter a valid recipient email address.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $brandRow = $global_response_brand['response'][0] ?? [];
+                    $brandId  = $brandRow['brand_id'] ?? '';
+                    $brandName = (!empty($brandRow['name']) && $brandRow['name'] !== '--') ? $brandRow['name'] : 'Profess0rPay';
+
+                    $smtp_host       = trim((string)($_POST['smtp_host'] ?? get_env('smtp_host', $brandId)));
+                    $smtp_port       = intval($_POST['smtp_port'] ?? get_env('smtp_port', $brandId));
+                    $smtp_encryption = strtolower(trim((string)($_POST['smtp_encryption'] ?? get_env('smtp_encryption', $brandId, 'ssl'))));
+                    $smtp_username   = trim((string)($_POST['smtp_username'] ?? get_env('smtp_username', $brandId)));
+                    $smtp_password   = (string)($_POST['smtp_password'] ?? get_env('smtp_password', $brandId));
+                    if (stripos($smtp_host, 'gmail.com') !== false || stripos($smtp_host, 'googlemail.com') !== false) {
+                        $smtp_password = preg_replace('/\s+/', '', $smtp_password);
+                    }
+
+                    if ($smtp_host === '' || $smtp_port <= 0 || $smtp_username === '' || $smtp_password === '') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Incomplete SMTP Config', 'message' => 'Please fill in Host, Port, Username, and Password first.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    require_once __DIR__ . '/PHPMailer/Exception.php';
+                    require_once __DIR__ . '/PHPMailer/PHPMailer.php';
+                    require_once __DIR__ . '/PHPMailer/SMTP.php';
+
+                    ob_start();
+                    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+                    try {
+                        $mail->isSMTP();
+                        $mail->CharSet    = 'UTF-8';
+                        $mail->Encoding   = 'base64';
+                        $mail->Host       = $smtp_host;
+                        $mail->SMTPAuth   = true;
+                        $mail->Username   = $smtp_username;
+                        $mail->Password   = $smtp_password;
+                        $mail->SMTPSecure = ($smtp_encryption === 'ssl') ? \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS : \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+                        $mail->Port       = $smtp_port;
+                        $mail->Timeout    = 12;
+                        $mail->SMTPOptions = [
+                            'ssl' => [
+                                'verify_peer' => true,
+                                'verify_peer_name' => true,
+                                'allow_self_signed' => false
+                            ]
+                        ];
+
+                        $fromAddr = filter_var($smtp_username, FILTER_VALIDATE_EMAIL) ? $smtp_username : ('noreply@' . preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'localhost'));
+                        $mail->setFrom($fromAddr, $brandName);
+                        $mail->addAddress($test_email);
+                        $mail->isHTML(true);
+                        $mail->Subject = $brandName . ' — SMTP Test Email';
+                        $safeBrand = htmlspecialchars($brandName, ENT_QUOTES, 'UTF-8');
+                        $safeHost  = htmlspecialchars($smtp_host . ':' . $smtp_port . ' (' . strtoupper($smtp_encryption) . ')', ENT_QUOTES, 'UTF-8');
+                        $brandTz   = (!empty($brandRow['timezone']) && $brandRow['timezone'] !== '--') ? $brandRow['timezone'] : 'Asia/Dhaka';
+                        $sentTime  = htmlspecialchars(convertUTCtoUserTZ(getCurrentDatetime('Y-m-d H:i:s'), $brandTz, 'd M Y, h:i A'), ENT_QUOTES, 'UTF-8');
+                        $mail->Body = '<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">'
+                            . '<h2 style="margin:0 0 8px;color:#0f172a;font-size:18px;">SMTP Delivery Verified</h2>'
+                            . '<p style="margin:0 0 14px;color:#475569;font-size:14px;line-height:1.55;">This is a test email from <strong>' . $safeBrand . '</strong>. Your SMTP configuration is working properly and ready to deliver payment receipts.</p>'
+                            . '<div style="padding:12px 14px;background:#f8fafc;border-radius:8px;font-size:12.5px;color:#334155;">'
+                            . '<div><strong>Server:</strong> ' . $safeHost . '</div>'
+                            . '<div style="margin-top:4px;"><strong>Sent at:</strong> ' . $sentTime . '</div>'
+                            . '</div></div>';
+                        $mail->AltBody = "SMTP Delivery Verified - Test email from {$brandName} via {$smtp_host}:{$smtp_port}.";
+                        $mail->send();
+                        while (ob_get_level()) { ob_end_clean(); }
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Test Email Sent', 'message' => 'Test email delivered to ' . $test_email . '. Check your inbox (or spam folder).', 'csrf_token' => $new_csrf_token]);
+                    } catch (\Throwable $e) {
+                        while (ob_get_level()) { ob_end_clean(); }
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'SMTP Test Failed', 'message' => $mail->ErrorInfo ?: $e->getMessage(), 'csrf_token' => $new_csrf_token]);
+                    }
                     exit();
                 }
             }
@@ -6311,7 +6397,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                        $sql_limit = " LIMIT $offset, $show_limit";
                     }
 
-                    $response_result = json_decode(getData($db_prefix.'balance_verification',' WHERE '.$where_sql.' device_id = "'.$d_id.'" AND status NOT IN ("--") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
+                    $response_result = json_decode(getData($db_prefix.'balance_verification',' WHERE '.$where_sql.' device_id = "'.$d_id.'" AND type != "Bank" AND status NOT IN ("--") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
                     if($response_result['status'] == true){
                         $response = [];
 
@@ -6338,7 +6424,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             ];
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'balance_verification',' WHERE '.$where_sql.' device_id = "'.$d_id.'" AND status NOT IN ("--") '.$sql_query),true);
+                        $count_data = json_decode(getData($db_prefix.'balance_verification',' WHERE '.$where_sql.' device_id = "'.$d_id.'" AND type != "Bank" AND status NOT IN ("--") '.$sql_query),true);
 
                         $total_records = count($count_data['response'] ?? []);
                         $total_pages = ceil($total_records / $show_limit);
@@ -6664,25 +6750,67 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $tgChatId    = trim((string)($_POST['telegram_chat_id'] ?? ''));
                     $tgCompleted = (($_POST['telegram_alert_completed'] ?? '1') === '1') ? '1' : '0';
                     $tgPending   = (($_POST['telegram_alert_pending'] ?? '1') === '1') ? '1' : '0';
+                    $tgTwoWay    = (($_POST['telegram_two_way_enabled'] ?? '0') === '1') ? '1' : '0';
+                    $tgConfirm   = (($_POST['telegram_confirm_actions'] ?? '1') === '1') ? '1' : '0';
 
                     if ($tgStatus === 'enabled') {
                         if (!preg_match('/^\d+:[A-Za-z0-9_-]{20,}$/', $tgToken)) {
                             echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Bot Token', 'message' => 'Please enter a valid Telegram Bot Token from @BotFather.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
-                        if (!preg_match('/^(-?\d{5,20}|@[A-Za-z0-9_]{5,64})$/', $tgChatId)) {
-                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Chat ID', 'message' => 'Please enter a valid numeric Chat ID or @channel username.', 'csrf_token' => $new_csrf_token]);
+                        $chatParts = preg_split('/[\s,;]+/', $tgChatId) ?: [];
+                        $validChats = [];
+                        foreach ($chatParts as $cp) {
+                            $cp = trim($cp);
+                            if ($cp === '') continue;
+                            if (!preg_match('/^(-?\d{5,20}|@[A-Za-z0-9_]{5,64})$/', $cp)) {
+                                echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Chat ID', 'message' => 'Invalid Chat ID "' . $cp . '". Use numeric IDs, group IDs (-100...), or @channel separated by commas.', 'csrf_token' => $new_csrf_token]);
+                                exit();
+                            }
+                            $validChats[$cp] = $cp;
+                        }
+                        if (empty($validChats)) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Chat ID', 'message' => 'Please enter at least one valid numeric Chat ID or @channel username.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
+                        $tgChatId = implode(', ', array_values($validChats));
                     }
+
+                    $prevTwoWay = get_env('telegram_two_way_enabled', $activeBrandId, '0') === '1';
+                    $prevWebhookActive = get_env('telegram_webhook_active', $activeBrandId, '0') === '1';
 
                     set_env('telegram_alert_status', $tgStatus, $activeBrandId);
                     set_env('telegram_bot_token', $tgToken !== '' ? $tgToken : '--', $activeBrandId);
                     set_env('telegram_chat_id', $tgChatId !== '' ? $tgChatId : '--', $activeBrandId);
                     set_env('telegram_alert_completed', $tgCompleted, $activeBrandId);
                     set_env('telegram_alert_pending', $tgPending, $activeBrandId);
+                    set_env('telegram_two_way_enabled', $tgTwoWay, $activeBrandId);
+                    set_env('telegram_confirm_actions', $tgConfirm, $activeBrandId);
 
-                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Settings Saved', 'message' => 'Telegram payment alert settings have been updated.', 'csrf_token' => $new_csrf_token]);
+                    $wantWebhook = ($tgStatus === 'enabled' && $tgTwoWay === '1');
+                    $saveMsg = 'Telegram payment alert settings have been updated.';
+                    $webhookActiveNow = $prevWebhookActive;
+
+                    if ($wantWebhook || ($prevTwoWay && $tgToken !== '')) {
+                        require_once __DIR__ . '/pp-telegram-bot.php';
+                        $whRes = ppTelegramSyncWebhook($activeBrandId, $site_url, $wantWebhook, $tgToken);
+                        if ($wantWebhook) {
+                            if (!empty($whRes['ok'])) {
+                                $webhookActiveNow = true;
+                                $saveMsg = 'Telegram settings saved & 2-Way Bot Webhook registered!';
+                            } else {
+                                $webhookActiveNow = false;
+                                $saveMsg = 'Settings saved, but 2-Way Webhook could not register: ' . ($whRes['error'] ?? 'Unknown error');
+                            }
+                        } else {
+                            $webhookActiveNow = false;
+                        }
+                    } else {
+                        set_env('telegram_webhook_active', '0', $activeBrandId);
+                        $webhookActiveNow = false;
+                    }
+
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => 'Settings Saved', 'message' => $saveMsg, 'webhook_active' => $webhookActiveNow, 'csrf_token' => $new_csrf_token]);
                 }else{
                     echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
                 }
@@ -6875,6 +7003,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     echo ppAdminAuditJson(['status' => 'true', 'title' => 'Customer Fields Updated', 'message' => 'Default payment link customer fields have been saved.', 'csrf_token' => $new_csrf_token]);
                 }else{
                     echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+            }
+
+            if($action == "paymentLink-defaultLinkStatus"){
+                if($global_user_login == true){
+                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', $global_user_response['response'][0]['role'])
+                        || !hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'payment_link', 'edit', $global_user_response['response'][0]['role'])) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $brand_id_target = $global_response_brand['response'][0]['brand_id'];
+                    $newStatus = (($_POST['status'] ?? 'active') === 'inactive') ? 'inactive' : 'active';
+                    set_env('payment-link-default-status', $newStatus, $brand_id_target);
+                    $titleMsg = $newStatus === 'active' ? 'Default Link Activated' : 'Default Link Paused';
+                    $bodyMsg  = $newStatus === 'active' ? 'Your default payment link is now live for customers.' : 'Your default payment link has been temporarily paused.';
+                    echo ppAdminAuditJson(['status' => 'true', 'title' => $titleMsg, 'message' => $bodyMsg, 'csrf_token' => $new_csrf_token]);
+                }else{
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
                 }
             }
 
@@ -9076,6 +9222,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 $totalProcessingFee = money_add($fixed_charge, $percentageChargeAmount, 8);
 
                 $convertedAmount = money_add(money_sub($convertedAmount, $totalDiscount, 8), $totalProcessingFee, 8);
+                if (function_exists('pp_round_gateway_amount')) {
+                    [$convertedAmount, $totalProcessingFee, $totalDiscount] = pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee, $totalDiscount);
+                }
 
                 if ($txnCurrency !== $gatewayCurrency && isset($currencyRates[$gatewayCurrency])) {
                     $rate = $currencyRates[$gatewayCurrency];
@@ -9111,15 +9260,27 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $matched_sms = null;
+                    $txnBrandId = (string)($response_transaction['response'][0]['brand_id'] ?? '');
+                    $brandScopeCond = " AND (brand_id = :sms_brand_id OR brand_id = '--' OR brand_id = '')";
                     if ($verification_method === 'number_amount') {
-                        if (!empty($mobile_number)) {
-                            $search_number = '%'.$mobile_number.'%';
-                            if($gateway_info['sender_key'] == 'rocket'){
-                                $search_number = '%'.substr($mobile_number, -3).'%';
+                        $cleanDigits = preg_replace('/\D+/', '', (string)$mobile_number);
+                        $minDigits = ($gateway_info['sender_key'] == 'rocket') ? 3 : 8;
+                        if (strlen($cleanDigits) >= $minDigits) {
+                            $search_number = '%' . ($gateway_info['sender_key'] == 'rocket' ? substr($cleanDigits, -3) : $cleanDigits) . '%';
+                            $numValCond = $validity_condition;
+                            $numValParams = $validity_params;
+                            $txnCreatedTs = strtotime((string)($response_transaction['response'][0]['created_date'] ?? ''));
+                            if ($txnCreatedTs) {
+                                $minTs = $txnCreatedTs - 120;
+                                if (!empty($numValParams[':validity_time'])) {
+                                    $existingTs = strtotime((string)$numValParams[':validity_time']);
+                                    if ($existingTs && $existingTs > $minTs) $minTs = $existingTs;
+                                }
+                                $numValCond = " AND created_date >= :validity_time";
+                                $numValParams[':validity_time'] = date('Y-m-d H:i:s', $minTs);
                             }
-                            
-                            $params = array_merge([ ':sender_key' => $gateway_info['sender_key'], ':type' => $gateway_info['sender_type'], ':number' => $search_number, ':status' => 'approved' ], $validity_params);
-                            $response_pending_SMSTransaction = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND type = :type AND number LIKE :number AND status = :status'.$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
+                            $params = array_merge([ ':sender_key' => $gateway_info['sender_key'], ':type' => $gateway_info['sender_type'], ':number' => $search_number, ':status' => 'approved', ':sms_brand_id' => $txnBrandId ], $numValParams);
+                            $response_pending_SMSTransaction = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND type = :type AND number LIKE :number AND status = :status'.$brandScopeCond.$numValCond.' ORDER BY id DESC', '* FROM', $params), true);
 
                             if($response_pending_SMSTransaction['status'] == true && !empty($response_pending_SMSTransaction['response'])){
                                 foreach($response_pending_SMSTransaction['response'] as $sms) {
@@ -9131,10 +9292,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
                         }
                     } elseif ($verification_method === 'trxid') {
-                        $input_trxid = trim(escape_string($_POST['trxid'] ?? ''));
+                        $input_trxid = preg_replace('/\s+/', '', escape_string($_POST['trxid'] ?? ''));
                         if (!empty($input_trxid)) {
-                            $params = array_merge([ ':sender_key' => $gateway_info['sender_key'], ':type' => $gateway_info['sender_type'], ':trx_id' => $input_trxid, ':status' => 'approved' ], $validity_params);
-                            $response_sms = json_decode(getData($db_prefix.'sms_data', 'WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status'.$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
+                            $params = array_merge([ ':sender_key' => $gateway_info['sender_key'], ':type' => $gateway_info['sender_type'], ':trx_id' => $input_trxid, ':status' => 'approved', ':sms_brand_id' => $txnBrandId ], $validity_params);
+                            $response_sms = json_decode(getData($db_prefix.'sms_data', 'WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status'.$brandScopeCond.$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
 
                             if ($response_sms['status'] == true && !empty($response_sms['response'])) {
                                 foreach ($response_sms['response'] as $sms) {
@@ -9163,7 +9324,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     $cleanAmount = floatval($convertedAmount);
                                     $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
                                     $identifier = (isset($mobile_number) && $mobile_number !== '--') ? $mobile_number : $trxid;
-                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                 }
                                 echo json_encode(['status' => 'pending', 'title' => 'Payment Pending Review', 'message' => 'Your payment has been received and held for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id]);
                                 exit;
@@ -9173,7 +9334,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 $cleanAmount = floatval($convertedAmount);
                                 $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
                                 $identifier = (isset($mobile_number) && $mobile_number !== '--') ? $mobile_number : $trxid;
-                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                             }
 
                             
@@ -9328,6 +9489,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     $totalProcessingFee = money_add($fixed_charge, $percentageChargeAmount, 8);
 
                                     $convertedAmount = money_add(money_sub($convertedAmount, $totalDiscount, 8), $totalProcessingFee, 8);
+                if (function_exists('pp_round_gateway_amount')) {
+                    [$convertedAmount, $totalProcessingFee, $totalDiscount] = pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee, $totalDiscount);
+                }
 
                                     if ($txnCurrency !== $gatewayCurrency && isset($currencyRates[$gatewayCurrency])) {
                                         $rate = $currencyRates[$gatewayCurrency];
@@ -9369,31 +9533,38 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                             
                                             if ($verification_method === 'number_amount') {
                                                 $mobile_number = trim(escape_string($_POST['mobile_number'] ?? ''));
+                                                $cleanDigits = preg_replace('/\D+/', '', $mobile_number);
+                                                $minDigits = ($gateway_info['sender_key'] === 'rocket') ? 3 : 8;
 
                                                 if ($mobile_number === '') {
                                                     echo json_encode(['status' => "false", 'title' => 'Missing Number', 'message' => 'Please enter your mobile number to verify.']);
+                                                } elseif (strlen($cleanDigits) < $minDigits) {
+                                                    echo json_encode(['status' => "false", 'title' => 'Invalid Number', 'message' => 'Please enter a valid mobile number (at least '.$minDigits.' digits).']);
                                                 } else {
-                                                    $search_number = '%'.$mobile_number.'%';
-                                                    if ($gateway_info['sender_key'] === 'rocket') {
-                                                        $search_number = '%'.substr($mobile_number, -3).'%';
-                                                    }
+                                                    $search_number = '%' . ($gateway_info['sender_key'] === 'rocket' ? substr($cleanDigits, -3) : $cleanDigits) . '%';
+                                                    $txnBrandId = (string)($response_transaction['response'][0]['brand_id'] ?? '');
 
                                                     $params = [
-                                                        ':sender_key' => $gateway_info['sender_key'],
-                                                        ':type'       => $gateway_info['sender_type'],
-                                                        ':number'     => $search_number,
-                                                        ':status'     => 'approved'
+                                                        ':sender_key'   => $gateway_info['sender_key'],
+                                                        ':type'         => $gateway_info['sender_type'],
+                                                        ':number'       => $search_number,
+                                                        ':status'       => 'approved',
+                                                        ':sms_brand_id' => $txnBrandId,
                                                     ];
 
-                                                    $sms_validity = get_env('sms_data_validity', $response_transaction['response'][0]['brand_id'], '1');
+                                                    $sms_validity = get_env('sms_data_validity', $txnBrandId, '1');
+                                                    $minTs = ($sms_validity > 0) ? strtotime("-{$sms_validity} hours") : 0;
+                                                    $txnCreatedTs = strtotime((string)($response_transaction['response'][0]['created_date'] ?? ''));
+                                                    if ($txnCreatedTs && ($txnCreatedTs - 120) > $minTs) {
+                                                        $minTs = $txnCreatedTs - 120;
+                                                    }
                                                     $validity_condition = "";
-                                                    if ($sms_validity > 0) {
-                                                        $validity_time = date('Y-m-d H:i:s', strtotime("-{$sms_validity} hours"));
+                                                    if ($minTs > 0) {
                                                         $validity_condition = " AND created_date >= :validity_time";
-                                                        $params[':validity_time'] = $validity_time;
+                                                        $params[':validity_time'] = date('Y-m-d H:i:s', $minTs);
                                                     }
 
-                                                    $response_sms = json_decode(getData($db_prefix.'sms_data', 'WHERE sender_key = :sender_key AND type = :type AND number LIKE :number AND status = :status'.$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
+                                                    $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE sender_key = :sender_key AND type = :type AND number LIKE :number AND status = :status AND (brand_id = :sms_brand_id OR brand_id = '--' OR brand_id = '')".$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
 
                                                     $matched_sms = null;
                                                     if ($response_sms['status'] == true && !empty($response_sms['response'])) {
@@ -9423,7 +9594,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             if (function_exists('addNotification')) {
                                                                 $cleanAmount = floatval($convertedAmount);
                                                                 $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
-                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $mobile_number, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $mobile_number, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                             }
                                                             echo json_encode(['status' => "pending", 'title' => 'Payment Pending Review', 'message' => 'Your payment has been received and held for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $matched_trxid, 'sender' => $mobile_number]);
                                                         } else {
@@ -9431,7 +9602,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 $cleanAmount = floatval($convertedAmount);
                                                                 $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
                                                                 $identifier = (isset($mobile_number) && $mobile_number !== '--') ? $mobile_number : $matched_trxid;
-                                                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                             }
 
                                                             echo json_encode(['status' => "true", 'title' => 'Payment Verified', 'message' => 'Your payment has been successfully verified.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $matched_trxid, 'sender' => $mobile_number]);
@@ -9464,7 +9635,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$txn_id.'"');
                                                             if (function_exists('addNotification')) {
                                                                 $cleanAmount = floatval($convertedAmount);
-                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $mobile_number, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $mobile_number, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                             }
                                                             echo json_encode(['status' => "pending", 'title' => 'Payment Submitted', 'message' => 'Your payment is under review. Please wait for confirmation.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id]);
                                                         }                                                    }
@@ -9472,10 +9643,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                             
                                             } else {
-                                                $trxid = escape_string($_POST['trxid'] ?? '');
+                                                $trxid = preg_replace('/\s+/', '', escape_string($_POST['trxid'] ?? ''));
 
                                                 if ($trxid === '') {
                                                     echo json_encode(['status' => "false", 'title' => 'Missing Transaction ID', 'message' => 'The Transaction ID field cannot be empty. Please provide a valid Transaction ID.']);
+                                                } elseif (function_exists('pp_validate_mfs_trxid') && ($trxFmtErr = pp_validate_mfs_trxid((string)($gateway_info['sender_key'] ?? ''), $trxid)) !== null) {
+                                                    echo json_encode(['status' => "false", 'title' => 'Invalid TrxID', 'message' => $trxFmtErr]);
                                                 } else {
                                                     
                                                     $params = [':trx_id' => $trxid];
@@ -9484,14 +9657,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         echo json_encode(['status' => "false", 'title' => 'Duplicate Transaction ID', 'message' => 'This Transaction ID already exists. Please provide a different one.']);
                                                     } else {
                                                         
+                                                        $txnBrandId = (string)($response_transaction['response'][0]['brand_id'] ?? '');
                                                         $params = [
-                                                            ':sender_key' => $gateway_info['sender_key'],
-                                                            ':type'       => $gateway_info['sender_type'],
-                                                            ':trx_id'     => $trxid,
-                                                            ':status'     => 'approved'
+                                                            ':sender_key'   => $gateway_info['sender_key'],
+                                                            ':type'         => $gateway_info['sender_type'],
+                                                            ':trx_id'       => $trxid,
+                                                            ':status'       => 'approved',
+                                                            ':sms_brand_id' => $txnBrandId,
                                                         ];
 
-                                                        $sms_validity = get_env('sms_data_validity', $response_transaction['response'][0]['brand_id'], '1');
+                                                        $sms_validity = get_env('sms_data_validity', $txnBrandId, '1');
                                                         $validity_condition = "";
                                                         if ($sms_validity > 0) {
                                                             $validity_time = date('Y-m-d H:i:s', strtotime("-{$sms_validity} hours"));
@@ -9499,7 +9674,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             $params[':validity_time'] = $validity_time;
                                                         }
 
-                                                        $response_sms = json_decode(getData($db_prefix.'sms_data', 'WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status'.$validity_condition, '* FROM', $params), true);
+                                                        $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status AND (brand_id = :sms_brand_id OR brand_id = '--' OR brand_id = '')".$validity_condition, '* FROM', $params), true);
 
                                                         $matched_sms = null;
                                                         if ($response_sms['status'] == true && !empty($response_sms['response'])) {
@@ -9529,7 +9704,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 if (function_exists('addNotification')) {
                                                                     $cleanAmount = floatval($convertedAmount);
                                                                     $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
-                                                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $trxid, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $trxid, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                                 }
                                                                 echo json_encode(['status' => "pending", 'title' => 'Payment Pending Review', 'message' => 'Your payment has been received and held for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $trxid, 'sender' => $sender_num]);
                                                                 exit;
@@ -9539,7 +9714,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 $cleanAmount = floatval($convertedAmount);
                                                                 $methodName = $response_gateway['response'][0]['name'] ?? 'Payment';
                                                                 $identifier = (isset($sender_num) && $sender_num !== '--') ? $sender_num : $trxid;
-                                                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                                addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                             }
 
                                                             
@@ -9609,7 +9784,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$txn_id.'"');
                                                                 if (function_exists('addNotification')) {
                                                                     $cleanAmount = floatval($convertedAmount);
-                                                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $trxid, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                                    addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $trxid, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                                 }
                                                                 echo json_encode(['status' => "pending", 'title' => 'Transaction Submitted', 'message' => 'Your Transaction ID has been submitted for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id]);
                                                             }                                                        }
@@ -9663,19 +9838,24 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     $sms_validity = (int)get_env('sms_data_validity', $brandId, '1');
                                                     $valCond = '';
                                                     if ($isBanglaQrAuto) {
-                                                        $bqrProvider = trim((string)($options['settlement_provider'] ?? 'any'));
+                                                        $bqrProvider = trim((string)($options['settlement_provider'] ?? ''));
                                                         if ($bqrProvider === 'ebl_bank') $bqrProvider = 'eastern_bank';
-                                                        $smsParams = [':status' => 'approved'];
-                                                        $providerCond = '';
-                                                        if ($bqrProvider !== '' && $bqrProvider !== 'any' && $bqrProvider !== '--') {
-                                                            $providerCond = ' AND sender_key = :sender_key';
-                                                            $smsParams[':sender_key'] = $bqrProvider;
+                                                        $bqrNeedLast4 = (($options['verify_sender_last4'] ?? 'disable') === 'enable');
+                                                        $bqrLast4 = preg_replace('/\D+/', '', (string)($_POST['sender_last4'] ?? ''));
+                                                        if ($bqrProvider === '' || $bqrProvider === 'any' || $bqrProvider === '--') {
+                                                            $response_sms = ['status' => false, 'response' => []];
+                                                        } elseif ($bqrNeedLast4 && strlen($bqrLast4) !== 4) {
+                                                            $response_sms = ['status' => false, 'response' => []];
+                                                        } else {
+                                                            $smsParams = [':status' => 'approved', ':sender_key' => $bqrProvider, ':sms_brand_id' => (string)$brandId];
+                                                            $txnCreatedTs = strtotime((string)($response_transaction['response'][0]['created_date'] ?? ''));
+                                                            $minSmsTs = $txnCreatedTs ? ($txnCreatedTs - 30) : ($sms_validity > 0 ? strtotime("-{$sms_validity} hours") : 0);
+                                                            if ($minSmsTs > 0) {
+                                                                $valCond = ' AND created_date >= :validity_time';
+                                                                $smsParams[':validity_time'] = date('Y-m-d H:i:s', $minSmsTs);
+                                                            }
+                                                            $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE status = :status AND sender_key = :sender_key AND (brand_id = :sms_brand_id OR brand_id = '--' OR brand_id = '')".$valCond.' ORDER BY id DESC', '* FROM', $smsParams), true);
                                                         }
-                                                        if ($sms_validity > 0) {
-                                                            $valCond = ' AND created_date >= :validity_time';
-                                                            $smsParams[':validity_time'] = date('Y-m-d H:i:s', strtotime("-{$sms_validity} hours"));
-                                                        }
-                                                        $response_sms = json_decode(getData($db_prefix.'sms_data', 'WHERE status = :status'.$providerCond.$valCond.' ORDER BY id DESC', '* FROM', $smsParams), true);
                                                     } else {
                                                         $response_sms = [];
                                                     }
@@ -9689,6 +9869,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         foreach ($response_sms['response'] as $smsRow) {
                                                             if (!verifyPaymentTolerance($convertedAmount, $smsRow['amount'], $tolerance)) continue;
                                                             if ($isBanglaQrAuto) {
+                                                                if (!empty($bqrNeedLast4)) { $smsDigits = preg_replace('/\D+/', '', (string)($smsRow['number'] ?? '')); if (strlen($smsDigits) < 4 || substr($smsDigits, -4) !== $bqrLast4) continue; }
                                                                 if ($trxid !== '' && strcasecmp((string)($smsRow['trx_id'] ?? ''), $trxid) === 0) {
                                                                     $matched_sms = $smsRow;
                                                                     break;
@@ -9709,18 +9890,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                                     
                                                     $hasConflict = false;
-                                                    if ($matched_sms) {
-                                                        $confParams = [':gid' => $gateway_id, ':bid' => $brandId, ':status' => 'pending'];
-                                                        $confValCond = '';
-                                                        if ($sms_validity > 0) {
-                                                            $confValCond = ' AND updated_date >= :vt';
-                                                            $confParams[':vt'] = date('Y-m-d H:i:s', strtotime("-{$sms_validity} hours"));
-                                                        }
-                                                        $confRes = json_decode(getData($db_prefix.'transaction', 'WHERE gateway_id = :gid AND brand_id = :bid AND status = :status'.$confValCond, '* FROM', $confParams), true);
+                                                    if ($matched_sms && !($isBanglaQrAuto && !empty($bqrNeedLast4))) {
+                                                        $confCutoff = date('Y-m-d H:i:s', time() - 1800);
+                                                        $confParams = [':gid' => $gateway_id, ':bid' => $brandId, ':vt' => $confCutoff];
+                                                        $confRes = json_decode(getData($db_prefix.'transaction', "WHERE gateway_id = :gid AND brand_id = :bid AND status IN ('pending','initiated') AND updated_date >= :vt", '* FROM', $confParams), true);
                                                         if (!empty($confRes['status']) && !empty($confRes['response'])) {
                                                             foreach ($confRes['response'] as $otherTxn) {
                                                                 if ((string)$otherTxn['id'] === (string)$txnDbId) continue;
-                                                                $otherAmt = (float)($otherTxn['local_net_amount'] ?? 0);
+                                                                $otherAmt = (float)($otherTxn['local_net_amount'] ?? $otherTxn['amount'] ?? 0);
                                                                 if (verifyPaymentTolerance($otherAmt, $convertedAmount, $tolerance)) {
                                                                     $hasConflict = true;
                                                                     break;
@@ -9731,7 +9908,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                                     if ($matched_sms && !$hasConflict) {
                                                         $finalTrxId = $trxid !== '' ? $trxid : ($matched_sms['trx_id'] ?? '--');
-                                                        $matchedAcct = $matched_sms['number'] ?? '--';
+                                                        $matchedAcct = function_exists('pp_extract_bank_sms_payer')
+                                                            ? pp_extract_bank_sms_payer((string)($matched_sms['message'] ?? ''), (string)($matched_sms['type'] ?? 'Bank'), (string)($matched_sms['number'] ?? '--'))
+                                                            : (($matched_sms['type'] ?? '') === 'Bank' ? '--' : ($matched_sms['number'] ?? '--'));
                                                         $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','sender','trx_id','updated_date'];
                                                         $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'completed', $matchedAcct, $finalTrxId, getCurrentDatetime('Y-m-d H:i:s')];
                                                         if (!ppCommitPayment($response_transaction['response'][0], $response_gateway['response'][0],
@@ -9798,7 +9977,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         if (function_exists('addNotification')) {
                                                             $cleanAmount = floatval($convertedAmount);
                                                             $methodName = $response_gateway['response'][0]['name'] ?? ($gateway_info['title'] ?? 'Bank');
-                                                            addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $matchedAcct, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                            $notifMeta = $matchedAcct !== '--' ? $matchedAcct : $finalTrxId;
+                                                            addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $notifMeta, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                         }
 
                                                         $bqrRedirectUrl = $site_url.$path_payment.'/'.$transaction_id;
@@ -9836,7 +10016,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             $methodName = $response_gateway['response'][0]['name'] ?? ($gateway_info['title'] ?? ($isBanglaQrAuto ? 'BanglaQR' : 'Bank'));
                                                             $cleanAmount = floatval($convertedAmount);
                                                             $noteSuffix = $hasConflict ? ' (Multiple identical pending orders)' : '';
-                                                            addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | $methodName | $pendingTrxId$noteSuffix", "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                            addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | $methodName | $pendingTrxId$noteSuffix", "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                         }
 
                                                         echo json_encode(['status' => "pending", 'title' => 'Payment Submitted', 'message' => $isBanglaQrAuto ? 'Your BanglaQR payment has been submitted and will be verified shortly.' : 'Your bank payment has been submitted and will be verified shortly.', 'trxid' => $pendingTrxId]);
@@ -9882,7 +10062,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             if (function_exists('addNotification')) {
                                                                 $methodName = $gateway_info['name'] ?? 'Manual';
                                                                 $cleanAmount = floatval($convertedAmount);
-                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | $methodName | $trxid", "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '']);
+                                                                addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | $methodName | $trxid", "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                             }
 
                                                             $params = [ ':ref' => $transaction_id, ':status' => 'pending' ];
@@ -9978,6 +10158,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 "date" => convertUTCtoUserTZ($response_transaction['response'][0]['created_date'], ($response_brand['response'][0]['timezone'] === '--' || $response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $response_brand['response'][0]['timezone'], "M d, Y h:i A")
                                                             ];
 
+                                                            if (function_exists('addNotification')) {
+                                                                $cleanAmount = money_round($convertedAmount);
+                                                                $methodName = !empty($gateway) ? $gateway : 'Bank Transfer';
+                                                                addNotification("Payment Pending Review", "$cleanAmount " . ($response_gateway['response'][0]['currency'] ?? 'BDT') . " | $methodName | Proof Slip", "warning", ['brand_id' => $response_brand['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
+                                                            }
+
                                                             echo json_encode([ 'status' => "pending", 'title' => 'Transaction Submitted', 'message' => 'Your Transaction ID has been successfully submitted' ]);
                                                         }
                                                     }
@@ -10047,6 +10233,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             elseif (preg_match('/\bEastern\s*Bank\b|\bEBL\b/i', $iosMsg)) $iosSender = 'EBL';
             elseif (preg_match('/\bUCB\b|\bUnited\s*Commercial\s*Bank\b/i', $iosMsg)) $iosSender = 'UCB';
             elseif (preg_match('/\bCellfin\b|\bIBBL\b|\bIslami\s*Bank\b/i', $iosMsg)) $iosSender = 'IBBL';
+        elseif (preg_match('/\bJBPLC\b|\bJanata\s*Bank\b|www\.jb\.com\.bd/i', $iosMsg)) $iosSender = 'JANATA BANK';
             elseif (preg_match('/\bTap\b/i', $iosMsg)) $iosSender = 'Tap';
         }
         $_POST['action-companion'] = 'sms-transmit-bulk';
@@ -10060,6 +10247,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
     }
 
     if(isset($_POST['action-companion'])){
+    if (function_exists('pp_emit_portal_handshake_headers')) {
+        pp_emit_portal_handshake_headers();
+    }
         $rawAction = $_POST['action-companion'] ?? '';
         $action = is_string($rawAction) ? $rawAction : '';
         $paymentPushActions = ['payment-push-settings', 'payment-push-enable', 'payment-push-disable',
@@ -10462,6 +10652,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                     require_once __DIR__ . '/pp-companion-sms.php';
                                     $now = getCurrentDatetime('Y-m-d H:i:s');
+                                    $smsCreatedDate = function_exists('pp_resolve_sms_created_date')
+                                        ? pp_resolve_sms_created_date(is_array($sms) ? $sms : [], is_array($result) ? $result : [], $now)
+                                        : $now;
                                     $reviewReason = $result['review_reason'] ?? null;
                                     try {
                                         $saved = ppStoreCompanionReceipt(connectDatabase(), $db_prefix, [
@@ -10479,7 +10672,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                             'status' => $reviewReason ? 'awaiting-review' : 'approved',
                                             'message' => $message,
                                             'reason' => $reviewReason ?? '--',
-                                            'created_date' => $now,
+                                            'created_date' => $smsCreatedDate,
                                             'updated_date' => $now
                                         ], $balance_verify !== 'false' && !$reviewReason);
                                     } catch (Throwable $error) {

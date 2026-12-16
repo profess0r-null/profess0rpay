@@ -558,9 +558,6 @@ echo str_replace(
 </style>
 <?php
     $device_connect_url = $site_url;
-    if (strpos($device_connect_url, 'localhost') !== false || strpos($device_connect_url, '127.0.0.1') !== false) {
-        $device_connect_url = 'http://192.168.0.188/Profess0rPay/';
-    }
     $pair_copy_svg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>';
 ?>
 <div class="modal modal-blur fade" id="modal-createItem" data-pair-mode="qr" data-pair-platform="android" tabindex="-1" role="dialog" aria-labelledby="pair-device-title" aria-hidden="true">

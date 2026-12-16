@@ -300,34 +300,74 @@
         }
         .pp-rc-amount-pill {
             display: inline-flex;
-            align-items: baseline;
+            align-items: center;
             justify-content: center;
-            gap: 6px;
-            padding: 8px 18px;
-            border-radius: 999px;
-            background: var(--pp-dark-soft, #f8fafc);
-            border: 1px solid var(--pp-dark-line, #e2e8f0);
+            gap: 8px;
+            padding: 6px 14px;
+            margin-top: 2px;
+            border-radius: 14px;
+            background: transparent;
+            border: none;
         }
         .pp-rc-amount-val {
-            font-size: 26px;
-            font-weight: 700;
+            display: inline-flex;
+            align-items: baseline;
+            font-size: 36px;
+            font-weight: 800;
             color: var(--pp-dark-ink, #0f172a);
-            letter-spacing: -0.02em;
-            line-height: 1.1;
+            letter-spacing: -0.035em;
+            line-height: 1;
             font-variant-numeric: tabular-nums;
         }
         .pp-rc-taka {
             font-family: 'Anek Bangla', sans-serif;
-            font-weight: 500;
-            font-size: 0.92em;
-            margin-right: 2px;
+            font-weight: 600;
+            font-size: 0.76em;
+            margin-right: 3px;
+            color: var(--pp-dark-muted, #475569);
             letter-spacing: 0;
         }
         .pp-rc-amount-cur {
-            font-size: 12px;
+            font-size: 11px;
             font-weight: 700;
-            color: var(--pp-dark-muted, #64748b);
+            letter-spacing: 0.05em;
+            padding: 3px 8px;
+            border-radius: 7px;
+            background: var(--pp-dark-soft, #f1f5f9);
+            border: 1px solid var(--pp-dark-line, #e2e8f0);
+            color: var(--pp-dark-muted, #475569);
             text-transform: uppercase;
+            align-self: center;
+        }
+        .pp-rc-amount-pill.is-completed .pp-rc-amount-cur {
+            background: #ecfdf5;
+            border-color: #bbf7d0;
+            color: #047857;
+        }
+        .pp-rc-amount-pill.is-pending .pp-rc-amount-cur {
+            background: #fffbeb;
+            border-color: #fde68a;
+            color: #b45309;
+        }
+        .pp-rc-amount-pill.is-canceled .pp-rc-amount-cur {
+            background: #fef2f2;
+            border-color: #fecaca;
+            color: #b91c1c;
+        }
+        [data-bs-theme="dark"] .pp-rc-amount-pill.is-completed .pp-rc-amount-cur {
+            background: rgba(16, 185, 129, 0.14);
+            border-color: rgba(16, 185, 129, 0.3);
+            color: #34d399;
+        }
+        [data-bs-theme="dark"] .pp-rc-amount-pill.is-pending .pp-rc-amount-cur {
+            background: rgba(245, 158, 11, 0.14);
+            border-color: rgba(245, 158, 11, 0.3);
+            color: #fbbf24;
+        }
+        [data-bs-theme="dark"] .pp-rc-amount-pill.is-canceled .pp-rc-amount-cur {
+            background: rgba(239, 68, 68, 0.14);
+            border-color: rgba(239, 68, 68, 0.3);
+            color: #f87171;
         }
 
         /* Ticket Perforated Divider */
@@ -580,9 +620,15 @@
                         <?= htmlspecialchars($status == 'completed' ? ($L['payment_completed_desc'] ?? 'Your payment has been verified and confirmed.') : (in_array($status, ['canceled', 'rejected']) ? ($L['payment_canceled_desc'] ?? 'Your payment request has been canceled or rejected.') : ($L['payment_pending_desc'] ?? 'Your payment details have been received. Waiting for verification.')), ENT_QUOTES, 'UTF-8') ?>
                     </p>
 
-                    <div class="pp-rc-amount-pill">
-                        <span class="pp-rc-amount-val"><?= $currency === 'BDT' ? '<span class="pp-rc-taka">৳</span>' . htmlspecialchars($amount) : htmlspecialchars($amount) ?></span>
-                        <span class="pp-rc-amount-cur"><?= htmlspecialchars($currency) ?></span>
+                    <?php
+                        $rcAmtClass = $status == 'completed' ? 'is-completed' : (in_array($status, ['canceled', 'rejected']) ? 'is-canceled' : 'is-pending');
+                        $rcDisplayAmt = is_numeric($amount)
+                            ? (floor((float)$amount) == (float)$amount ? number_format((float)$amount, 0) : number_format((float)$amount, 2))
+                            : $amount;
+                    ?>
+                    <div class="pp-rc-amount-pill <?= $rcAmtClass ?>">
+                        <span class="pp-rc-amount-val"><?= $currency === 'BDT' ? '<span class="pp-rc-taka">৳</span>' . htmlspecialchars($rcDisplayAmt, ENT_QUOTES, 'UTF-8') : htmlspecialchars($rcDisplayAmt, ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="pp-rc-amount-cur"><?= htmlspecialchars($currency, ENT_QUOTES, 'UTF-8') ?></span>
                     </div>
                 </div>
 
@@ -785,11 +831,12 @@
     <?php } else { 
 
     ?>
+        <?php $safeStatusLabel = htmlspecialchars(ucfirst((string)$status), ENT_QUOTES, 'UTF-8'); ?>
         <div style="background: var(--pp-dark-surface, #fff); padding: 40px; border-radius: 12px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.05);">
-            <h2 style="color: var(--pp-dark-text, #333); margin-bottom: 10px;"><?= ucfirst($status) ?></h2>
-            <p style="color: var(--pp-dark-muted, #666); margin-bottom: 20px;">The transaction status is <?= $status ?>.</p>
+            <h2 style="color: var(--pp-dark-text, #333); margin-bottom: 10px;"><?= $safeStatusLabel ?></h2>
+            <p style="color: var(--pp-dark-muted, #666); margin-bottom: 20px;">Current payment status: <?= $safeStatusLabel ?>.</p>
             <?php if($redirect_url) { ?>
-                <a href="<?= $redirect_url ?>" style="display: inline-block; background: #e2136e; color: #fff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 500;">Return to Merchant</a>
+                <a href="<?= htmlspecialchars((string)$redirect_url, ENT_QUOTES, 'UTF-8') ?>" style="display: inline-block; background: #2563eb; color: #fff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 500;">Return to Merchant</a>
             <?php } ?>
         </div>
 
@@ -951,7 +998,8 @@
                 const container = document.getElementById("pp-premium-receipt-container");
                 const el = document.getElementById("pp-premium-receipt");
                 if (!el) {
-                    alert("Receipt generation failed! Please ensure you uploaded \'pp-template/receipt-template.php\' correctly.");
+                    console.error("Receipt template container missing.");
+                    alert("Unable to generate your receipt right now. Please refresh and try again.");
                     return;
                 }
 

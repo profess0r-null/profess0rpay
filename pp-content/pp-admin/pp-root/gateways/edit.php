@@ -124,7 +124,7 @@
                             'label' => 'Underpaid Tolerance',
                             'type'  => 'currency_number',
                             'value' => '0',
-                            'required' => true,
+                            'required' => false,
                             'placeholder' => '0',
                             'hint' => 'How much less than the invoice you will still accept. Leave at 0 to refuse any shortfall.',
                             '_tab' => 'advanced'
@@ -134,7 +134,7 @@
                             'label' => 'Overpaid Tolerance',
                             'type'  => 'currency_number',
                             'value' => '0',
-                            'required' => true,
+                            'required' => false,
                             'placeholder' => '0',
                             'hint' => 'How much more than the invoice you will still accept. Leave at 0 for no limit — any overpayment is accepted.',
                             '_tab' => 'advanced'
@@ -302,7 +302,8 @@
         }
         $colClass = !empty($field['full_width']) ? 'col-12' : 'col-md-6';
         $reqMark  = !empty($field['required']) ? '<span class="gwe-req">*</span>' : '';
-        echo '<div class="'.$colClass.'">';
+        $safeLabelAttr = htmlspecialchars((string)($field['label'] ?? $field['name']), ENT_QUOTES, 'UTF-8');
+        echo '<div class="'.$colClass.'" data-gwe-field-wrap="'.htmlspecialchars($field['name'], ENT_QUOTES, 'UTF-8').'" data-gwe-label="'.$safeLabelAttr.'">';
         if (!empty($field['tooltip'])) {
             echo '<div class="gwe-label-row"><label class="form-label">'.htmlspecialchars($field['label'], ENT_QUOTES, 'UTF-8').$reqMark.'</label><span class="gwe-tip" title="'.htmlspecialchars($field['tooltip'], ENT_QUOTES, 'UTF-8').'">?</span></div>';
         } else {
@@ -582,6 +583,46 @@
 [data-bs-theme="dark"] #gw-edit-workspace .gwe-notice-title{color:#fbbf24}
 [data-bs-theme="dark"] #gw-edit-workspace .gwe-notice-link{background:rgba(245,158,11,.16);border-color:rgba(245,158,11,.35);color:#fbbf24}
 [data-bs-theme="dark"] #gw-edit-workspace .gwe-notice-link:hover{background:rgba(245,158,11,.26);border-color:#f59e0b;color:#fef3c7}
+
+/* Strict Validation + Readiness + Live Previews */
+#gw-edit-workspace .gwe-invalid{border-color:#dc2626 !important;box-shadow:0 0 0 3px rgba(220,38,38,.14) !important}
+#gw-edit-workspace .gwe-tab-btn{position:relative}
+#gw-edit-workspace .gwe-tab-btn.has-err::after{content:'';width:7px;height:7px;border-radius:999px;background:#dc2626;position:absolute;top:6px;right:6px}
+#gw-edit-workspace .gwe-ready-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:11px 15px;margin-bottom:16px;border-radius:12px;background:#ffffff;border:1px solid #e4e4e7;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+#gw-edit-workspace .gwe-ready-label{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-right:4px}
+#gw-edit-workspace .gwe-ready-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid transparent;transition:all .15s ease}
+#gw-edit-workspace .gwe-ready-chip.is-ok{background:#ecfdf5;border-color:#bbf7d0;color:#047857}
+#gw-edit-workspace .gwe-ready-chip.is-warn{background:#fffbeb;border-color:#fde68a;color:#b45309;cursor:pointer}
+#gw-edit-workspace .gwe-ready-chip.is-warn:hover{background:#fef3c7}
+#gw-edit-workspace .gwe-ready-chip.is-muted{background:#f1f5f9;border-color:#e2e8f0;color:#475569}
+#gw-edit-workspace .gwe-fee-preview{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:14px;padding:10px 14px;border-radius:10px;background:#f8fafc;border:1px dashed #cbd5e1;font-size:12.5px;color:#334155}
+#gw-edit-workspace .gwe-fee-preview strong{color:#0f172a;font-weight:700}
+#gw-edit-workspace .gwe-fee-pill{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}
+#gw-edit-workspace .gwe-fee-pill.is-disc{background:#ecfdf5;color:#047857;border-color:#bbf7d0}
+#gw-edit-workspace .gwe-fee-pill.is-err{background:#fef2f2;color:#dc2626;border-color:#fecaca}
+#gw-edit-workspace .gwe-preview-box{margin-top:16px;padding:14px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0}
+#gw-edit-workspace .gwe-preview-caption{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:10px}
+#gw-edit-workspace .gwe-preview-tile{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:11px;background:#ffffff;border:1.5px solid #e2e8f0;max-width:340px;box-shadow:0 2px 8px rgba(15,23,42,.04)}
+#gw-edit-workspace .gwe-preview-logo{width:44px;height:44px;border-radius:9px;object-fit:contain;background:#f8fafc;border:1px solid #e2e8f0;padding:4px;flex-shrink:0}
+#gw-edit-workspace .gwe-preview-name{font-size:14px;font-weight:600;color:#0f172a;line-height:1.25}
+#gw-edit-workspace .gwe-preview-meta{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:11.5px;color:#64748b}
+#gw-edit-workspace .gwe-dirty-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:#fffbeb;border:1px solid #fde68a;color:#b45309;font-size:12px;font-weight:600}
+#gw-edit-workspace .gwe-dirty-dot{width:7px;height:7px;border-radius:999px;background:#f59e0b}
+
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-ready-bar{background:#18181b;border-color:#27272a}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-ready-chip.is-ok{background:rgba(16,185,129,.14);border-color:rgba(16,185,129,.3);color:#34d399}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-ready-chip.is-warn{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.3);color:#fbbf24}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-ready-chip.is-muted{background:#27272a;border-color:#3f3f46;color:#a1a1aa}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-fee-preview{background:#111114;border-color:#27272a;color:#cbd5e1}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-fee-preview strong{color:#f8fafc}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-fee-pill{background:rgba(37,99,235,.18);border-color:rgba(96,165,250,.35);color:#60a5fa}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-fee-pill.is-disc{background:rgba(16,185,129,.16);border-color:rgba(52,211,153,.35);color:#34d399}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-fee-pill.is-err{background:rgba(239,68,68,.16);border-color:rgba(248,113,113,.35);color:#f87171}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-preview-box{background:#111114;border-color:#27272a}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-preview-tile{background:#18181b;border-color:#27272a}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-preview-logo{background:#111114;border-color:#27272a}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-preview-name{color:#f4f4f5}
+[data-bs-theme="dark"] #gw-edit-workspace .gwe-dirty-pill{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.35);color:#fbbf24}
 </style>
 
 <div class="page-header d-print-none" aria-label="Page header">
@@ -624,6 +665,29 @@
             <input type="hidden" name="btn_color" value="<?php echo htmlspecialchars($gwRow['btn_color'], ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="btn_text_color" value="<?php echo htmlspecialchars($gwRow['btn_text_color'], ENT_QUOTES, 'UTF-8'); ?>">
 
+            <?php
+                $gweActiveDevices = 0;
+                $gweNeedsCompanion = ($isMfs || $gwSlug === 'banglaqr' || ($gwRow['tab'] ?? '') === 'bank');
+                if ($gweNeedsCompanion) {
+                    $gweDevRes = json_decode(getData($db_prefix . 'device', 'WHERE status = "active"'), true);
+                    if (!empty($gweDevRes['status']) && !empty($gweDevRes['response'])) {
+                        $gweActiveDevices = count($gweDevRes['response']);
+                    }
+                }
+            ?>
+            <div class="gwe-ready-bar" id="gwe-ready-bar" data-needs-companion="<?php echo $gweNeedsCompanion ? '1' : '0'; ?>" data-active-devices="<?php echo (int)$gweActiveDevices; ?>" data-gw-slug="<?php echo htmlspecialchars($gwSlug, ENT_QUOTES, 'UTF-8'); ?>">
+                <span class="gwe-ready-label">Readiness</span>
+                <span class="gwe-ready-chip is-muted" id="gwe-chip-status">Status</span>
+                <span class="gwe-ready-chip is-ok" id="gwe-chip-req">Checking fields…</span>
+                <?php if ($gweNeedsCompanion): ?>
+                    <?php if ($gweActiveDevices > 0): ?>
+                        <span class="gwe-ready-chip is-ok" id="gwe-chip-device">✓ Companion Device (<?php echo (int)$gweActiveDevices; ?> active)</span>
+                    <?php else: ?>
+                        <span class="gwe-ready-chip is-warn" id="gwe-chip-device" onclick="load_content('Devices','<?php echo $site_url.$path_admin ?>/devices','nav-item-devices')" title="Connect Companion App for SMS auto-verify">⚠ No Active Companion Device</span>
+                    <?php endif; ?>
+                <?php endif; ?>
+            </div>
+
             <?php if ($gwSlug === 'banglaqr'): ?>
             <div class="gwe-notice" role="note">
                 <svg class="gwe-notice-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -648,17 +712,17 @@
                 </button>
                 <div class="gwe-section-body">
                     <div class="row g-3">
-                        <div class="col-md-4">
-                            <label class="form-label">Gateway Name<span class="gwe-req">*</span></label>
-                            <input type="text" class="form-control" name="gateway_name" value="<?php echo htmlspecialchars($gwRow['name'], ENT_QUOTES, 'UTF-8'); ?>" required readonly>
+                        <div class="col-md-4" data-gwe-label="Gateway Name">
+                            <label class="form-label">Gateway Name</label>
+                            <input type="text" class="form-control" name="gateway_name" value="<?php echo htmlspecialchars($gwRow['name'], ENT_QUOTES, 'UTF-8'); ?>" readonly>
                             <span class="gwe-hint">Internal label in the admin panel. Never shown to customers.</span>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-4" data-gwe-label="Display Name">
                             <label class="form-label">Display Name<span class="gwe-req">*</span></label>
                             <input type="text" class="form-control" name="display_name" value="<?php echo htmlspecialchars($gwRow['display'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="Enter display name" required>
                             <span class="gwe-hint">The name displayed to users during checkout.</span>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-4" data-gwe-label="Currency">
                             <label for="currency" class="form-label">Currency<span class="gwe-req">*</span></label>
                             <select class="js-select" id="currency" name="currency" data-search="true" data-remove="true" data-placeholder="Select currency" required onchange="FNcurrency()">
                                 <?php
@@ -677,7 +741,7 @@
                             <span class="gwe-hint">Currency used for this gateway.</span>
                         </div>
 
-                        <div class="col-md-4">
+                        <div class="col-md-4" data-gwe-label="Minimum Amount">
                             <label class="form-label">Minimum Amount<span class="gwe-req">*</span></label>
                             <div class="gwe-field-box">
                                 <span class="gwe-affix prefix gt-currency"><?php echo htmlspecialchars($gwCurrency, ENT_QUOTES, 'UTF-8'); ?></span>
@@ -685,7 +749,7 @@
                             </div>
                             <span class="gwe-hint">Minimum transaction amount allowed.</span>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-4" data-gwe-label="Maximum Amount">
                             <div class="gwe-label-row">
                                 <label class="form-label">Maximum Amount<span class="gwe-req">*</span></label>
                                 <span class="gwe-tip" title="Set 0 for no maximum limit.">?</span>
@@ -696,7 +760,7 @@
                             </div>
                             <span class="gwe-hint">Maximum transaction amount allowed.</span>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-4" data-gwe-label="Status">
                             <label for="status" class="form-label">Status<span class="gwe-req">*</span></label>
                             <select class="js-select" id="status" name="status" data-search="true" data-remove="true" data-placeholder="Select status" required onchange="FNcurrency()">
                                 <option value="active" <?php echo ($gwStatus == "active") ? 'selected' : ''; ?>>Active</option>
@@ -705,44 +769,48 @@
                             <span class="gwe-hint">Controls visibility on checkout.</span>
                         </div>
 
-                        <div class="col-md-4">
-                            <label class="form-label">Fixed Discount<span class="gwe-req">*</span></label>
+                        <div class="col-md-4" data-gwe-label="Fixed Discount">
+                            <label class="form-label">Fixed Discount</label>
                             <div class="gwe-field-box">
                                 <span class="gwe-affix prefix gt-currency"><?php echo htmlspecialchars($gwCurrency, ENT_QUOTES, 'UTF-8'); ?></span>
-                                <input type="text" name="fixed_discount" value="<?php echo money_round($gwRow['fixed_discount']); ?>" placeholder="0" required>
+                                <input type="text" name="fixed_discount" value="<?php echo money_round($gwRow['fixed_discount']); ?>" placeholder="0">
                             </div>
-                            <span class="gwe-hint">Fixed discount applied per transaction.</span>
+                            <span class="gwe-hint">Optional fixed discount applied per transaction.</span>
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label">Percentage Discount<span class="gwe-req">*</span></label>
+                        <div class="col-md-4" data-gwe-label="Percentage Discount">
+                            <label class="form-label">Percentage Discount</label>
                             <div class="gwe-field-box">
-                                <input type="text" name="percentage_discount" value="<?php echo money_round($gwRow['percentage_discount']); ?>" placeholder="0" required>
+                                <input type="text" name="percentage_discount" value="<?php echo money_round($gwRow['percentage_discount']); ?>" placeholder="0">
                                 <span class="gwe-affix suffix">%</span>
                             </div>
-                            <span class="gwe-hint">Percentage discount applied per transaction.</span>
+                            <span class="gwe-hint">Optional percentage discount applied per transaction.</span>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-4" data-gwe-label="Sort Order">
                             <label class="form-label">Sort Order</label>
                             <input type="number" class="form-control" name="sort_order" value="<?php echo htmlspecialchars((string)($gwRow['sort_order'] ?? 0), ENT_QUOTES, 'UTF-8'); ?>" placeholder="0">
                             <span class="gwe-hint">Lower numbers appear first on checkout.</span>
                         </div>
 
-                        <div class="col-md-6">
-                            <label class="form-label">Fixed Charge<span class="gwe-req">*</span></label>
+                        <div class="col-md-6" data-gwe-label="Fixed Charge">
+                            <label class="form-label">Fixed Charge</label>
                             <div class="gwe-field-box">
                                 <span class="gwe-affix prefix gt-currency"><?php echo htmlspecialchars($gwCurrency, ENT_QUOTES, 'UTF-8'); ?></span>
-                                <input type="text" name="fixed_charge" value="<?php echo money_round($gwRow['fixed_charge']); ?>" placeholder="0" required>
+                                <input type="text" name="fixed_charge" value="<?php echo money_round($gwRow['fixed_charge']); ?>" placeholder="0">
                             </div>
-                            <span class="gwe-hint">Fixed fee charged per transaction.</span>
+                            <span class="gwe-hint">Optional fixed fee charged per transaction.</span>
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Percentage Charge<span class="gwe-req">*</span></label>
+                        <div class="col-md-6" data-gwe-label="Percentage Charge">
+                            <label class="form-label">Percentage Charge</label>
                             <div class="gwe-field-box">
-                                <input type="text" name="percentage_charge" value="<?php echo money_round($gwRow['percentage_charge']); ?>" placeholder="0" required>
+                                <input type="text" name="percentage_charge" value="<?php echo money_round($gwRow['percentage_charge']); ?>" placeholder="0">
                                 <span class="gwe-affix suffix">%</span>
                             </div>
-                            <span class="gwe-hint">Percentage fee charged per transaction.</span>
+                            <span class="gwe-hint">Optional percentage fee charged per transaction.</span>
                         </div>
+                    </div>
+                    <div class="gwe-fee-preview" id="gwe-fee-preview">
+                        <span id="gwe-fee-preview-text">Calculating fee preview…</span>
+                        <span class="gwe-fee-pill" id="gwe-fee-preview-pill">Exact amount</span>
                     </div>
                 </div>
             </div>
@@ -836,7 +904,7 @@
                         <div class="gwe-tab-pane<?= $defaultTab === 'availability' ? ' is-active' : '' ?>" data-gwe-pane="availability">
                             <div class="row g-3">
                                 <div class="col-12">
-                                    <label class="form-label" for="gwe-pause-hours">Pause Payments During Set Hours<span class="gwe-req">*</span></label>
+                                    <label class="form-label" for="gwe-pause-hours">Pause Payments During Set Hours</label>
                                     <select class="form-select" id="gwe-pause-hours" name="pause_payments_hours">
                                         <option value="disable" <?= ($pauseHoursVal === 'disable' ? 'selected' : '') ?>>Disable</option>
                                         <option value="enable" <?= ($pauseHoursVal === 'enable' ? 'selected' : '') ?>>Enable</option>
@@ -904,6 +972,19 @@
                                     <?php else: ?>
                                         <p class="text-muted m-0" style="font-size:13px;">No supported languages available.</p>
                                     <?php endif; ?>
+                                    <div class="gwe-preview-box">
+                                        <div class="gwe-preview-caption">Live Checkout Tile Preview</div>
+                                        <div class="gwe-preview-tile">
+                                            <img id="gwe-live-logo" class="gwe-preview-logo" src="<?php echo htmlspecialchars($final_logo_url, ENT_QUOTES, 'UTF-8'); ?>" alt="">
+                                            <div style="min-width:0;flex:1;">
+                                                <div class="gwe-preview-name" id="gwe-live-name"><?php echo htmlspecialchars($gwRow['display'] ?: $gwRow['name'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                                <div class="gwe-preview-meta">
+                                                    <span id="gwe-live-currency"><?php echo htmlspecialchars($gwCurrency, ENT_QUOTES, 'UTF-8'); ?></span>
+                                                    <span id="gwe-live-badge" class="gwe-fee-pill d-none"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -914,6 +995,7 @@
             <div class="gwe-submit-bar">
                 <button class="gwe-btn primary btn-saveChanges" type="submit">Save changes</button>
                 <button type="button" class="gwe-btn" onclick="load_content('Gateways','<?php echo $site_url.$path_admin ?>/gateways','nav-item-gateways')">Back</button>
+                <span class="gwe-dirty-pill d-none" id="gwe-dirty-pill"><span class="gwe-dirty-dot"></span> Unsaved changes</span>
             </div>
         </form>
     </div>
@@ -1302,12 +1384,202 @@
         });
     })();
 
+    function gweFieldLabel($el) {
+        var wrap = $el.closest('[data-gwe-label]');
+        if (wrap.length && wrap.attr('data-gwe-label')) return wrap.attr('data-gwe-label');
+        var lbl = $el.closest('.col-12, .col-md-4, .col-md-6').find('label.form-label').first().text().replace(/\*/g, '').trim();
+        return lbl || $el.attr('name') || 'Required field';
+    }
+
+    function gweCollectMissing($form) {
+        var missing = [];
+        var gwSlug = ($('#gwe-ready-bar').attr('data-gw-slug') || '').toLowerCase();
+        var verMethod = $form.find('input[name="verification_method"]:checked').val() || '';
+
+        $form.find('[required]').each(function () {
+            var $el = $(this);
+            if ($el.prop('disabled') || $el.prop('readonly')) return;
+            var name = $el.attr('name') || '';
+            if (gwSlug === 'banglaqr' && name === 'settlement_provider' && verMethod === 'manual') return;
+            if ($el.closest('.gwe-pause-times.is-hidden').length) return;
+
+            var invalid = false;
+            if ($el.is('input[type="file"]')) {
+                var hasFiles = this.files && this.files.length > 0;
+                var $imgField = $el.closest('.gwe-img-field');
+                var removed = $imgField.find('input[name^="remove_"]').val() === '1';
+                var hasExisting = $imgField.hasClass('has-img') && !removed;
+                if (!hasFiles && !hasExisting) invalid = true;
+            } else if ($el.is('input[type="radio"]')) {
+                if (!$form.find('input[name="' + name + '"]:checked').length) invalid = true;
+            } else {
+                var val = $el.val();
+                if (Array.isArray(val)) {
+                    if (!val.length) invalid = true;
+                } else {
+                    var str = String(val == null ? '' : val).trim();
+                    if (str === '' || str === '--') invalid = true;
+                }
+            }
+            if (invalid) missing.push({ el: $el, label: gweFieldLabel($el) });
+        });
+
+        // Also check pause_start_time / pause_end_time when pause schedule is enabled
+        if ($form.find('#gwe-pause-hours').val() === 'enable') {
+            ['#gwe-pause-start', '#gwe-pause-end'].forEach(function (sel) {
+                var $t = $form.find(sel);
+                if ($t.length && !String($t.val() || '').trim()) {
+                    missing.push({ el: $t, label: gweFieldLabel($t) });
+                }
+            });
+        }
+        return missing;
+    }
+
+    function gweFocusField($el) {
+        var $sec = $el.closest('.gwe-section');
+        if ($sec.length && $sec.hasClass('is-collapsed')) {
+            $sec.removeClass('is-collapsed').find('.gwe-section-head').attr('aria-expanded', 'true');
+        }
+        var $pane = $el.closest('.gwe-tab-pane');
+        if ($pane.length && !$pane.hasClass('is-active')) {
+            var tabKey = $pane.attr('data-gwe-pane');
+            $('#gw-edit-workspace .gwe-tab-btn[data-gwe-tab="' + tabKey + '"]').trigger('click');
+        }
+        var $target = $el.closest('.gwe-field-box').length ? $el.closest('.gwe-field-box')
+            : ($el.closest('.gwe-dropzone').length ? $el.closest('.gwe-dropzone') : $el);
+        $target.addClass('gwe-invalid');
+        if ($target[0] && $target[0].scrollIntoView) {
+            $target[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        setTimeout(function () { try { $el.trigger('focus'); } catch (e) {} }, 180);
+    }
+
+    function gweUpdateLiveUI() {
+        var $form = $('#gw-edit-form');
+        var cur = ($form.find('#currency').val() || 'BDT').toUpperCase();
+        var disp = String($form.find('input[name="display_name"]').val() || '').trim() || String($form.find('input[name="gateway_name"]').val() || 'Gateway');
+        var st = String($form.find('#status').val() || 'active').toLowerCase();
+
+        // 1. Live Readiness Bar
+        var $stChip = $('#gwe-chip-status');
+        if (st === 'active') {
+            $stChip.attr('class', 'gwe-ready-chip is-ok').text('✓ Status: Active');
+        } else {
+            $stChip.attr('class', 'gwe-ready-chip is-muted').text('○ Status: Inactive');
+        }
+
+        var missing = gweCollectMissing($form);
+        $('#gw-edit-workspace .gwe-tab-btn').removeClass('has-err');
+        missing.forEach(function (m) {
+            var p = m.el.closest('.gwe-tab-pane').attr('data-gwe-pane');
+            if (p) $('#gw-edit-workspace .gwe-tab-btn[data-gwe-tab="' + p + '"]').addClass('has-err');
+        });
+        var $reqChip = $('#gwe-chip-req');
+        if (!missing.length) {
+            $reqChip.attr('class', 'gwe-ready-chip is-ok').text('✓ All required fields ready').off('click');
+        } else {
+            $reqChip.attr('class', 'gwe-ready-chip is-warn')
+                .text('⚠ ' + missing.length + ' required field' + (missing.length > 1 ? 's' : '') + ' missing')
+                .off('click').on('click', function () { gweFocusField(missing[0].el); });
+        }
+
+        // 2. Live Fee / Discount Preview
+        var fd = parseFloat($form.find('input[name="fixed_discount"]').val() || '0') || 0;
+        var pd = parseFloat($form.find('input[name="percentage_discount"]').val() || '0') || 0;
+        var fc = parseFloat($form.find('input[name="fixed_charge"]').val() || '0') || 0;
+        var pc = parseFloat($form.find('input[name="percentage_charge"]').val() || '0') || 0;
+        var sampleBase = 1000;
+        var $fpText = $('#gwe-fee-preview-text');
+        var $fpPill = $('#gwe-fee-preview-pill');
+        var $liveBadge = $('#gwe-live-badge');
+
+        if ((fd > 0 || pd > 0) && (fc > 0 || pc > 0)) {
+            $fpText.html('<strong>Conflict:</strong> Set either Discount or Charge, not both.');
+            $fpPill.attr('class', 'gwe-fee-pill is-err').text('Invalid');
+            $liveBadge.addClass('d-none');
+        } else if (fc > 0 || pc > 0) {
+            var rawFee = fc + (sampleBase * pc / 100);
+            var rawTotal = sampleBase + rawFee;
+            var finalTotal = cur === 'BDT' ? Math.ceil(rawTotal) : Math.round(rawTotal * 100) / 100;
+            var effFee = Math.round((finalTotal - sampleBase) * 100) / 100;
+            var roundNote = (cur === 'BDT' && finalTotal !== rawTotal) ? ' · rounded to whole Taka' : '';
+            $fpText.html('Example (' + sampleBase.toLocaleString() + ' ' + cur + ' order): Customer pays <strong>' + finalTotal.toLocaleString() + ' ' + cur + '</strong> (+' + effFee + ' ' + cur + ' fee' + roundNote + ')');
+            var pTxt = (pc > 0 ? '+' + pc + '%' : '') + (pc > 0 && fc > 0 ? ' + ' : '') + (fc > 0 ? fc + ' ' + cur : '') + ' fee';
+            $fpPill.attr('class', 'gwe-fee-pill').text(pTxt);
+            $liveBadge.attr('class', 'gwe-fee-pill').text(pTxt).removeClass('d-none');
+        } else if (fd > 0 || pd > 0) {
+            var rawDisc = fd + (sampleBase * pd / 100);
+            var rawTotalD = Math.max(0, sampleBase - rawDisc);
+            var finalTotalD = cur === 'BDT' ? Math.ceil(rawTotalD) : Math.round(rawTotalD * 100) / 100;
+            var effDisc = Math.round((sampleBase - finalTotalD) * 100) / 100;
+            $fpText.html('Example (' + sampleBase.toLocaleString() + ' ' + cur + ' order): Customer pays <strong>' + finalTotalD.toLocaleString() + ' ' + cur + '</strong> (-' + effDisc + ' ' + cur + ' discount)');
+            var dTxt = (pd > 0 ? pd + '%' : '') + (pd > 0 && fd > 0 ? ' + ' : '') + (fd > 0 ? fd + ' ' + cur : '') + ' OFF';
+            $fpPill.attr('class', 'gwe-fee-pill is-disc').text(dTxt);
+            $liveBadge.attr('class', 'gwe-fee-pill is-disc').text(dTxt).removeClass('d-none');
+        } else {
+            $fpText.html('Example (' + sampleBase.toLocaleString() + ' ' + cur + ' order): Customer pays exact <strong>' + sampleBase.toLocaleString() + ' ' + cur + '</strong> (no extra fee or discount).');
+            $fpPill.attr('class', 'gwe-fee-pill').text('0% fee');
+            $liveBadge.addClass('d-none');
+        }
+
+        // 3. Live Checkout Tile Preview
+        $('#gwe-live-name').text(disp);
+        $('#gwe-live-currency').text(cur);
+        var prevSrc = $('#preview2').attr('src');
+        if (prevSrc) $('#gwe-live-logo').attr('src', prevSrc);
+    }
+
+    var gweIsDirty = false;
+    $('#gw-edit-form').on('input change', 'input, select, textarea', function () {
+        $(this).removeClass('gwe-invalid');
+        $(this).closest('.gwe-field-box, .gwe-dropzone').removeClass('gwe-invalid');
+        if (!gweIsDirty) {
+            gweIsDirty = true;
+            $('#gwe-dirty-pill').removeClass('d-none');
+        }
+        gweUpdateLiveUI();
+    });
+    $('#preview2').on('load', function () {
+        var s = $(this).attr('src');
+        if (s) $('#gwe-live-logo').attr('src', s);
+    });
+    gweUpdateLiveUI();
+
     $('#gw-edit-form').on('submit', function (e) {
         e.preventDefault();
+        var $form = $(this);
+        $form.find('.gwe-invalid').removeClass('gwe-invalid');
+
+        // 1. Strict Tab-Aware Required Field Validation
+        var missing = gweCollectMissing($form);
+        if (missing.length) {
+            gweFocusField(missing[0].el);
+            notice('error', 'Required field missing!', missing[0].label + ' is required before saving.');
+            return;
+        }
+
+        // 2. Smart Numeric & Range Validation
+        var _min = parseFloat($('input[name="min_amount"]', this).val() || '0') || 0;
+        var _max = parseFloat($('input[name="max_amount"]', this).val() || '0') || 0;
         var _fd = parseFloat($('input[name="fixed_discount"]', this).val() || '0') || 0;
         var _pd = parseFloat($('input[name="percentage_discount"]', this).val() || '0') || 0;
         var _fc = parseFloat($('input[name="fixed_charge"]', this).val() || '0') || 0;
         var _pc = parseFloat($('input[name="percentage_charge"]', this).val() || '0') || 0;
+
+        if (_min < 0 || _max < 0 || _fd < 0 || _pd < 0 || _fc < 0 || _pc < 0) {
+            notice('error', 'Invalid amount!', 'Amounts, charges, and discounts cannot be negative.');
+            return;
+        }
+        if (_max > 0 && _min > _max) {
+            gweFocusField($('input[name="min_amount"]', this));
+            notice('error', 'Invalid limits!', 'Minimum Amount cannot be greater than Maximum Amount.');
+            return;
+        }
+        if (_pd > 100 || _pc > 100) {
+            notice('error', 'Invalid percentage!', 'Percentage charge or discount cannot exceed 100%.');
+            return;
+        }
         if ((_fd > 0 || _pd > 0) && (_fc > 0 || _pc > 0)) {
             notice('error', 'Action required!', 'You can set either Discount or Charge for a gateway, not both at the same time.');
             return;

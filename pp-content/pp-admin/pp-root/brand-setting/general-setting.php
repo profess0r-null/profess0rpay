@@ -239,6 +239,7 @@ if (!defined('Profess0rPay_INIT')) {
                                     <span class="input-group-text payment_tolerance_currency"><?php echo htmlspecialchars($selectedCurrency, ENT_QUOTES, 'UTF-8'); ?></span>
                                     <input type="number" class="form-control" id="payment_tolerance" name="payment_tolerance" value="<?php echo htmlspecialchars($paymentTolerance, ENT_QUOTES, 'UTF-8'); ?>" placeholder="0" required>
                                 </div>
+                                <small class="gs-hint">Allow a small amount difference (e.g. <code>1</code> or <code>2</code>) to still auto-verify. Keep <code>0</code> for exact match.</small>
                             </div>
 
                             <div class="col-lg-6">
@@ -290,7 +291,7 @@ if (!defined('Profess0rPay_INIT')) {
                         <div class="gs-toggle-row">
                             <div class="gs-toggle-info">
                                 <p class="gs-toggle-title">Customer Email Receipts</p>
-                                <p class="gs-toggle-desc">Automatically send an email receipt to the customer upon successful payment (requires working PHP mail function).</p>
+                                <p class="gs-toggle-desc">Automatically send an email receipt to the customer when a payment completes (configure SMTP Settings for reliable inbox delivery).</p>
                             </div>
                             <div class="form-check form-switch m-0">
                                 <input class="form-check-input" type="checkbox" id="emailReceipt" value="enabled" <?= ($emailReceipt === 'enabled') ? 'checked' : '' ?>>
@@ -299,8 +300,8 @@ if (!defined('Profess0rPay_INIT')) {
 
                         <div class="gs-toggle-row">
                             <div class="gs-toggle-info">
-                                <p class="gs-toggle-title">Dynamic Numeric Routing</p>
-                                <p class="gs-toggle-desc">Visiting purely numeric routes like <code>/30</code> redirects to the default payment link with the amount locked to 30.</p>
+                                <p class="gs-toggle-title">Quick Amount Links</p>
+                                <p class="gs-toggle-desc">Share short links like <code>yoursite.com/500</code> to open your default payment link with the amount pre-filled to 500.</p>
                             </div>
                             <div class="form-check form-switch m-0">
                                 <input class="form-check-input" type="checkbox" id="dynamicNumericRoute" value="enabled" <?= ($dynamicNumeric === 'enabled') ? 'checked' : '' ?>>

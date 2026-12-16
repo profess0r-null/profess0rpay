@@ -133,7 +133,7 @@ $permListUrl      = $site_url . $path_admin . '/staff-management/permissions-lis
             </div>
             <button type="button" class="smep-btn" onclick="load_content('Permission List','<?= htmlspecialchars($permListUrl, ENT_QUOTES, 'UTF-8') ?>','nav-item-staff-management')">
                 <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
-                Back to Permissions
+                Back
             </button>
         </div>
     </div>

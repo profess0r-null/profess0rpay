@@ -51,6 +51,18 @@ if (!defined('Profess0rPay_INIT')) {
             $html = preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', $html);
             $html = preg_replace('/\*([^\*]+?)\*/s', '<em>$1</em>', $html);
             $html = preg_replace('/`([^`]+)`/', '<code class="su-code">$1</code>', $html);
+            // Convert Markdown links [label](https://...) first
+            $html = preg_replace(
+                '/\[([^\]]+)\]\((https?:\/\/[^\s\)]+)\)/',
+                '<a href="$2" target="_blank" rel="noopener noreferrer" class="su-md-link">$1</a>',
+                $html
+            );
+            // Auto-link bare https:// URLs that are not already inside an anchor tag
+            $html = preg_replace(
+                '/(?<!href="|">)(https?:\/\/[^\s<]+)/',
+                '<a href="$1" target="_blank" rel="noopener noreferrer" class="su-md-link">$1</a>',
+                $html
+            );
             $html = preg_replace('/^[-\*] (.+)$/m', '<li class="su-md-li">$1</li>', $html);
             $html = preg_replace('/((?:<li class="su-md-li"[^>]*>.*<\/li>\s*)+)/s', '<ul class="su-md-ul">$1</ul>', $html);
             $html = nl2br($html);
@@ -157,6 +169,10 @@ if (!defined('Profess0rPay_INIT')) {
 #su-workspace .su-md-h4{font-size:14px;font-weight:700;color:var(--pp-dark-blue, #2563eb);margin:12px 0 6px}
 #su-workspace .su-md-ul{margin:0 0 8px;padding-left:18px}
 #su-workspace .su-md-li{margin-bottom:4px;color:var(--pp-dark-muted, #52525b);line-height:1.55}
+#su-workspace .su-md-link{color:var(--pp-dark-blue, #2563eb);font-weight:600;text-decoration:underline;text-underline-offset:2px;word-break:break-all}
+#su-workspace .su-md-link:hover{color:#1d4ed8}
+[data-bs-theme="dark"] #su-workspace .su-md-link{color:#60a5fa}
+[data-bs-theme="dark"] #su-workspace .su-md-link:hover{color:#93c5fd}
 
 #su-workspace .su-progress-wrap{background:var(--pp-dark-soft, #fafafa);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;padding:16px 18px}
 #su-workspace .su-progress-track{height:10px;border-radius:9999px;background:var(--pp-dark-raised, #e4e4e7);overflow:hidden;margin:10px 0 8px}
@@ -165,7 +181,7 @@ if (!defined('Profess0rPay_INIT')) {
 #su-workspace .su-progress-bar.is-err{background:#dc2626}
 
 #su-workspace .su-tabs{display:inline-flex;align-items:center;gap:4px;padding:4px;background:var(--pp-dark-soft, #f4f4f5);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px}
-#su-workspace .su-tab{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border:0;border-radius:7px;background:transparent;color:var(--pp-dark-muted, #52525b);font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+#su-workspace .su-tab{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border:0;border-radius:7px;background:transparent;color:var(--pp-dark-muted, #52525b);font-size:13.5px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}
 #su-workspace .su-tab:hover{color:var(--pp-dark-ink, #09090b)}
 #su-workspace .su-tab.active{background:var(--pp-dark-surface, #fff);color:var(--pp-dark-blue, #2563eb);box-shadow:0 1px 2px rgba(0,0,0,.06)}
 #su-workspace .su-tab svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -208,25 +224,44 @@ if (!defined('Profess0rPay_INIT')) {
 [data-bs-theme="dark"] #su-workspace .su-rel-body,[data-bs-theme="dark"] #su-workspace .su-table thead th,[data-bs-theme="dark"] #su-workspace .su-release-box{background:#111114;border-color:#27272a}
 [data-bs-theme="dark"] #su-workspace .su-tab.active{background:#27272a;color:#60a5fa}
 
+/* Button Hierarchy: soft-primary (secondary utility) & subtle (force reinstall) */
+.su-btn.soft-primary{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+.su-btn.soft-primary:hover{background:#dbeafe;border-color:#93c5fd;color:#1e40af}
+.su-btn.subtle{background:var(--pp-dark-soft, #f8fafc);border-color:var(--pp-dark-line, #e2e8f0);color:var(--pp-dark-muted, #475569)}
+.su-btn.subtle:hover{background:var(--pp-dark-raised, #f1f5f9);border-color:var(--pp-dark-line-strong, #cbd5e1);color:var(--pp-dark-ink, #0f172a)}
+.su-btn-back{padding:0 12px;color:var(--pp-dark-muted, #64748b)}
+[data-bs-theme="dark"] .su-btn.soft-primary{background:rgba(37,99,235,.16);border-color:rgba(96,165,250,.32);color:#60a5fa}
+[data-bs-theme="dark"] .su-btn.soft-primary:hover{background:rgba(37,99,235,.26);border-color:rgba(96,165,250,.48);color:#93c5fd}
+[data-bs-theme="dark"] .su-btn.subtle{background:#18181b;border-color:#27272a;color:#a1a1aa}
+[data-bs-theme="dark"] .su-btn.subtle:hover{background:#27272a;color:#f4f4f5}
+
 @media (max-width: 640px){
     .su-head{padding:0 4px}
-    .su-title{font-size:21px}
-    .su-head-actions{width:100%;display:flex;gap:8px}
-    .su-head-actions .su-btn{flex:1;justify-content:center}
+    .su-title{font-size:20px}
+    .su-head-actions{width:100%;display:flex;align-items:center;gap:8px}
+    .su-head-actions .su-btn-back{flex:0 0 38px;width:38px;height:38px;padding:0;justify-content:center}
+    .su-head-actions .su-btn-back .su-back-txt{display:none}
+    .su-head-actions .su-btn-check{flex:1;height:38px;justify-content:center}
     #su-workspace{padding:0 4px 28px}
-    #su-workspace .su-hero-card{padding:16px}
-    #su-workspace .su-hero-top{gap:8px;flex-wrap:wrap}
-    #su-workspace .su-hero-kicker{min-width:0;gap:8px}
-    #su-workspace .su-hero-label{font-size:13px;line-height:1.25}
-    #su-workspace .su-ver-num{font-size:26px}
-    #su-workspace .su-pill{font-size:11px;padding:2px 8px}
-    #su-workspace .su-card-head{padding:13px 16px;gap:8px}
-    #su-workspace .su-card-title{font-size:14.5px}
-    #su-workspace .su-card-body{padding:14px 16px}
-    #su-workspace .su-release-box{padding:13px 14px;font-size:13px}
+    #su-workspace .su-ver-row{--bs-gutter-x:10px;--bs-gutter-y:10px}
+    #su-workspace .su-hero-card{padding:13px 12px;gap:10px;height:100%}
+    #su-workspace .su-hero-top{gap:6px;flex-direction:column;align-items:flex-start}
+    #su-workspace .su-hero-kicker{min-width:0;gap:7px}
+    #su-workspace .su-icon-tile{width:28px;height:28px;border-radius:8px}
+    #su-workspace .su-icon-tile svg{width:14px;height:14px}
+    #su-workspace .su-hero-label{font-size:12px;line-height:1.25}
+    #su-workspace .su-hero-top > .su-pill{display:none}
+    #su-workspace .su-ver-num{font-size:22px;margin-bottom:6px}
+    #su-workspace .su-pill{font-size:10.5px;padding:2px 7px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+    #su-workspace .su-card-head{padding:12px 14px;gap:8px}
+    #su-workspace .su-card-title{font-size:14px}
+    #su-workspace .su-card-body{padding:13px 14px}
+    #su-workspace .su-release-box{padding:12px 13px;font-size:12.5px;max-height:220px}
     #su-workspace #btnRunUpdate{width:100%;justify-content:center}
     #su-workspace .su-tabs{display:flex;width:100%}
-    #su-workspace .su-tab{flex:1;justify-content:center;padding:0 8px;font-size:12.5px}
+    #su-workspace .su-tab{flex:1;justify-content:center;padding:0 6px;gap:5px;font-size:11.5px;white-space:nowrap;min-width:0}
+    #su-workspace .su-tab svg{width:13px;height:13px;flex-shrink:0}
+    #su-workspace .su-tab-count{min-width:18px;height:18px;padding:0 5px;font-size:10.5px;flex-shrink:0}
     #su-workspace .su-rel-btn{padding:12px 13px;gap:8px}
     #su-workspace .su-rel-ver{font-size:14px}
     #su-workspace .su-rel-right{gap:6px;font-size:12px}
@@ -248,8 +283,11 @@ if (!defined('Profess0rPay_INIT')) {
             </div>
             <div class="col-auto ms-auto d-print-none">
                 <div class="su-head-actions">
-                    <button type="button" class="su-btn" onclick="load_content('System Settings','<?php echo $site_url.$path_admin ?>/system-settings','nav-item-system-settings')">Back</button>
-                    <button type="button" class="su-btn primary" onclick="load_content('System Update','<?php echo $site_url.$path_admin ?>/system-settings/update','nav-item-system-settings')">
+                    <button type="button" class="su-btn su-btn-back" onclick="load_content('System Settings','<?php echo $site_url.$path_admin ?>/system-settings','nav-item-system-settings')" title="Back to System Settings" aria-label="Back to System Settings">
+                        <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+                        <span class="su-back-txt">Back</span>
+                    </button>
+                    <button type="button" class="su-btn primary su-btn-check" onclick="load_content('System Update','<?php echo $site_url.$path_admin ?>/system-settings/update','nav-item-system-settings')">
                         <svg viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg>
                         Check for Updates
                     </button>
@@ -262,15 +300,15 @@ if (!defined('Profess0rPay_INIT')) {
 <div class="page-body" id="su-workspace">
     <div class="container-xl">
 
-        <div class="row g-3 mb-4">
-            <div class="col-md-6">
+        <div class="row g-3 mb-4 su-ver-row">
+            <div class="col-6 col-md-6">
                 <div class="su-hero-card">
                     <div class="su-hero-top">
                         <div class="su-hero-kicker">
                             <span class="su-icon-tile cobalt" aria-hidden="true">
                                 <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M9 16v4M15 16v4"/></svg>
                             </span>
-                            <span class="su-hero-label">Current Installed Version</span>
+                            <span class="su-hero-label">Current Version</span>
                         </div>
                         <span class="su-pill cobalt dot">Active System</span>
                     </div>
@@ -283,14 +321,14 @@ if (!defined('Profess0rPay_INIT')) {
                 </div>
             </div>
 
-            <div class="col-md-6">
+            <div class="col-6 col-md-6">
                 <div class="su-hero-card">
                     <div class="su-hero-top">
                         <div class="su-hero-kicker">
                             <span class="su-icon-tile <?= $hasRelease ? (version_compare($currentVersion, $latestVer, '<') ? 'amber' : 'green') : 'rose' ?>" aria-hidden="true">
                                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                             </span>
-                            <span class="su-hero-label">Latest Available Version</span>
+                            <span class="su-hero-label">Latest Version</span>
                         </div>
                         <span class="su-pill green">GitHub Release</span>
                     </div>
@@ -299,11 +337,11 @@ if (!defined('Profess0rPay_INIT')) {
                             <p class="su-ver-num <?= version_compare($currentVersion, $latestVer, '<') ? 'green' : 'cobalt' ?>" id="latest-ver-tag">v<?= htmlspecialchars($latestVer) ?></p>
                             <div class="su-hero-foot">
                                 <?php if (version_compare($currentVersion, $latestVer, '<')): ?>
-                                    <span class="su-pill amber dot">New Update Available</span>
+                                    <span class="su-pill amber dot">Update Available</span>
                                 <?php elseif (version_compare($currentVersion, $latestVer, '==')): ?>
-                                    <span class="su-pill cobalt dot">Up to Date · Re-install Available</span>
+                                    <span class="su-pill green dot">Up to Date</span>
                                 <?php else: ?>
-                                    <span class="su-pill green dot">You are on the latest version</span>
+                                    <span class="su-pill green dot">Latest</span>
                                 <?php endif; ?>
                             </div>
                         <?php else: ?>
@@ -343,9 +381,10 @@ if (!defined('Profess0rPay_INIT')) {
                     </div>
 
                     <div id="update-action-container">
+                        <?php $isForceReinstall = version_compare($currentVersion, $latestVer, '=='); ?>
                         <button type="button" class="su-btn primary" style="height:40px;padding:0 18px;" id="btnRunUpdate" data-bs-toggle="modal" data-bs-target="#modal-confirm-update">
                             <svg viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/></svg>
-                            <?= version_compare($currentVersion, $latestVer, '==') ? 'Re-install Update (Force)' : 'Download & Install Update' ?>
+                            <?= $isForceReinstall ? 'Re-install v' . htmlspecialchars($latestVer) . ' (Force)' : 'Download & Install v' . htmlspecialchars($latestVer) ?>
                         </button>
                     </div>
 
@@ -641,9 +680,22 @@ if (!defined('Profess0rPay_INIT')) {
                 stopPolling();
                 releaseGuard();
                 if (!result || result.status !== 'success') { showError((result && result.message) ? result.message : 'Update failed.'); return; }
-                setProgress(100, 'Update installed!', 'System updated to v' + result.version + '. Reloading...', 'done');
-                showToast(true, 'Update installed', 'System updated to v' + result.version);
-                setTimeout(function () { load_content('System Update', UPDATE_URL, 'nav-item-system-settings'); }, 1500);
+                setProgress(100, 'Update installed!', 'System updated to v' + result.version + '. Refreshing page...', 'done');
+                showToast(true, 'Update installed', 'System updated to v' + result.version + ' — refreshing...');
+                setTimeout(function () {
+                    try {
+                        if ('caches' in window && caches.keys) {
+                            caches.keys().then(function (keys) {
+                                keys.forEach(function (k) { caches.delete(k); });
+                            }).catch(function () {});
+                        }
+                    } catch (e) {}
+                    var cleanUrl = window.location.href.split('#')[0]
+                        .replace(/([?&])_pp_updated=\d+(&?)/g, function (_, p1, p2) { return p2 ? p1 : ''; })
+                        .replace(/[?&]$/, '');
+                    var sep = cleanUrl.indexOf('?') === -1 ? '?' : '&';
+                    window.location.replace(cleanUrl + sep + '_pp_updated=' + Date.now());
+                }, 1400);
             },
             error: function () {
                 stopPolling();

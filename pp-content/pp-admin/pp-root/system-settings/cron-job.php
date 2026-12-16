@@ -115,7 +115,7 @@ $crontabLine = '* * * * * ' . $cronCmd;
             </div>
             <button type="button" class="cr-btn" onclick="load_content('System Settings','<?php echo $site_url.$path_admin ?>/system-settings','nav-item-system-settings')">
                 <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
-                Back to Settings
+                Back
             </button>
         </div>
     </div>
@@ -128,10 +128,13 @@ $crontabLine = '* * * * * ' . $cronCmd;
                 <div>
                     <h3 class="cr-card-title">Command-Line Cron</h3>
                     <p class="cr-card-sub">Configure a server cron job to run automated payment checks, webhooks, and cleanup tasks.</p>
-                    <span class="cr-status-pill<?php echo $cronHasRun ? ' is-ok' : ''; ?>">
-                        <span class="cr-status-dot"></span>
+                    <span class="cr-status-pill<?php echo $cronHasRun ? ' is-ok' : ''; ?>"<?php if (!$cronHasRun) echo ' style="background:rgba(217,119,6,.12);border-color:rgba(245,158,11,.35);color:#b45309;"'; ?>>
+                        <span class="cr-status-dot"<?php if (!$cronHasRun) echo ' style="background:#f59e0b;"'; ?>></span>
                         Last run: <?php echo htmlspecialchars($cronLastLabel, ENT_QUOTES, 'UTF-8'); ?>
                     </span>
+                    <?php if (!$cronHasRun): ?>
+                        <p class="mb-0 mt-2" style="font-size:12px;color:#b45309;">Automated webhook retries, expired checkout cleanup, and scheduled tasks stay inactive until this cron job runs.</p>
+                    <?php endif; ?>
                 </div>
                 <button type="button" class="cr-btn" id="cr-regen-open">
                     <svg viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0-15.5-2m-.5-4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg>

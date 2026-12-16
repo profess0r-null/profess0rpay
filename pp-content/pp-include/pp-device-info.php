@@ -94,19 +94,8 @@ function ppResolveGatewayBalanceMethods(string $brandId): array {
             $tab = strtolower(trim((string)($row['tab'] ?? '')));
             $currency = trim((string)($row['currency'] ?? '')) ?: 'BDT';
 
-            if ($tab === 'bank' && $name !== '') {
-                $key = strtolower(substr(preg_replace('/[^a-z0-9]/i', '', $name), 0, 32));
-                if ($key === '') continue;
-                $combo = $key . '|Bank';
-                if (!isset($methods[$combo])) {
-                    $methods[$combo] = [
-                        'sender_key' => $key,
-                        'type' => 'Bank',
-                        'name' => $name,
-                        'badge' => strtoupper($key),
-                        'currency' => $currency,
-                    ];
-                }
+            // Bank gateways are verified by account & amount and do not use balance verification yet
+            if ($tab === 'bank') {
                 continue;
             }
 

@@ -62,7 +62,21 @@
     }
 
     $gateways_map = [];
+    $active_gateways_count = 0;
     $gateways_query = json_decode(getData($db_prefix.'gateways', ' WHERE brand_id = "'.$brandId.'"'), true);
+    if (($gateways_query['status'] ?? false) == true && !empty($gateways_query['response'])) {
+        foreach ($gateways_query['response'] as $gwRow) {
+            if (strtolower((string)($gwRow['status'] ?? '')) === 'active') {
+                $active_gateways_count++;
+            }
+        }
+    }
+    $connected_devices_count = 0;
+    $res_devs = json_decode(getData($db_prefix.'device', ' WHERE brand_id = "'.$brandId.'" AND status = "used"'), true);
+    if (($res_devs['status'] ?? false) == true && !empty($res_devs['response'])) {
+        $connected_devices_count = count($res_devs['response']);
+    }
+    $show_onboarding = ($total_payments === 0 && ($active_gateways_count === 0 || $connected_devices_count === 0));
     if (($gateways_query['status'] ?? false) == true && !empty($gateways_query['response'])) {
         foreach ($gateways_query['response'] as $gw) {
             $gwLabel = (!empty($gw['display']) && $gw['display'] !== '--') ? $gw['display'] : $gw['name'];
@@ -902,6 +916,48 @@
 
 <div class="page-body" id="dash-workspace">
     <div class="container-xl">
+
+        <?php if ($show_onboarding): ?>
+        <div id="pp-dash-onboarding" class="dash-card mb-3 mb-md-4" style="padding:16px 20px;border-color:rgba(37,99,235,.28);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+                <div>
+                    <div style="font-size:14.5px;font-weight:700;color:var(--pp-dark-ink,#0f172a);">Getting Started with Profess0rPay</div>
+                    <div style="font-size:12.5px;color:var(--pp-dark-muted,#64748b);">Complete these quick steps to start accepting automated MFS &amp; Bank payments.</div>
+                </div>
+                <button type="button" onclick="try{localStorage.setItem('pp_hide_onboarding_<?= htmlspecialchars($brandId, ENT_QUOTES, 'UTF-8') ?>','1');}catch(e){} var el=document.getElementById('pp-dash-onboarding'); if(el) el.style.display='none';" style="background:transparent;border:1px solid var(--pp-dark-line,#e4e4e7);border-radius:7px;padding:4px 10px;font-size:12px;font-weight:600;color:var(--pp-dark-muted,#64748b);cursor:pointer;">Dismiss</button>
+            </div>
+            <div class="row g-2">
+                <div class="col-md-4">
+                    <button type="button" onclick="load_content('Gateways','<?= htmlspecialchars($site_url.$path_admin, ENT_QUOTES, 'UTF-8') ?>/gateways','nav-item-gateways')" style="width:100%;text-align:left;padding:11px 13px;border-radius:10px;border:1px solid var(--pp-dark-line,#e4e4e7);background:var(--pp-dark-soft,#f8fafc);cursor:pointer;display:flex;align-items:center;gap:10px;">
+                        <span style="width:24px;height:24px;border-radius:99px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:<?= $active_gateways_count > 0 ? '#059669' : '#2563eb' ?>;color:#fff;"><?= $active_gateways_count > 0 ? '✓' : '1' ?></span>
+                        <span>
+                            <span style="display:block;font-size:13px;font-weight:600;color:var(--pp-dark-ink,#0f172a);">Enable a Payment Gateway</span>
+                            <span style="display:block;font-size:11.5px;color:var(--pp-dark-muted,#64748b);"><?= $active_gateways_count > 0 ? ($active_gateways_count . ' active') : 'Add bKash, Nagad, Rocket or Bank' ?></span>
+                        </span>
+                    </button>
+                </div>
+                <div class="col-md-4">
+                    <button type="button" onclick="load_content('Devices','<?= htmlspecialchars($site_url.$path_admin, ENT_QUOTES, 'UTF-8') ?>/devices','nav-item-devices')" style="width:100%;text-align:left;padding:11px 13px;border-radius:10px;border:1px solid var(--pp-dark-line,#e4e4e7);background:var(--pp-dark-soft,#f8fafc);cursor:pointer;display:flex;align-items:center;gap:10px;">
+                        <span style="width:24px;height:24px;border-radius:99px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:<?= $connected_devices_count > 0 ? '#059669' : '#2563eb' ?>;color:#fff;"><?= $connected_devices_count > 0 ? '✓' : '2' ?></span>
+                        <span>
+                            <span style="display:block;font-size:13px;font-weight:600;color:var(--pp-dark-ink,#0f172a);">Connect Companion App</span>
+                            <span style="display:block;font-size:11.5px;color:var(--pp-dark-muted,#64748b);"><?= $connected_devices_count > 0 ? ($connected_devices_count . ' device paired') : 'Pair your phone for SMS auto-verify' ?></span>
+                        </span>
+                    </button>
+                </div>
+                <div class="col-md-4">
+                    <button type="button" onclick="load_content('Payment Link','<?= htmlspecialchars($site_url.$path_admin, ENT_QUOTES, 'UTF-8') ?>/payment-link','nav-item-payment-link')" style="width:100%;text-align:left;padding:11px 13px;border-radius:10px;border:1px solid var(--pp-dark-line,#e4e4e7);background:var(--pp-dark-soft,#f8fafc);cursor:pointer;display:flex;align-items:center;gap:10px;">
+                        <span style="width:24px;height:24px;border-radius:99px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:#2563eb;color:#fff;">3</span>
+                        <span>
+                            <span style="display:block;font-size:13px;font-weight:600;color:var(--pp-dark-ink,#0f172a);">Share Link or Connect API</span>
+                            <span style="display:block;font-size:11.5px;color:var(--pp-dark-muted,#64748b);">Test checkout with your Payment Link</span>
+                        </span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <script data-cfasync="false">(function(){try{if(localStorage.getItem('pp_hide_onboarding_<?= htmlspecialchars($brandId, ENT_QUOTES, 'UTF-8') ?>')==='1'){var el=document.getElementById('pp-dash-onboarding');if(el)el.style.display='none';}}catch(e){}})();</script>
+        <?php endif; ?>
 
         <div class="row g-2 g-md-3 mb-3 mb-md-4">
             <div class="col-6 col-xl-3">

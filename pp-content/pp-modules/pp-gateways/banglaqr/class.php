@@ -56,6 +56,7 @@
                         'dhaka_bank'   => 'Dhaka Bank',
                         'eastern_bank' => 'EBL Bank',
                         'ipay'         => 'iPay',
+                        'janata_bank'  => 'Janata Bank',
                         'nagad'        => 'Nagad',
                         'okwallet'     => 'OK Wallet',
                         'pathaopay'    => 'Pathao Pay',
@@ -66,6 +67,19 @@
                         'upay'         => 'Upay',
                     ],
                     'hint'     => "The MFS or bank account that receives this QR's payments. Deposits are matched against that provider's SMS, so it must match the account the QR belongs to.",
+                    '_tab'     => 'verification',
+                ],
+                [
+                    'name'     => 'require_sender_last4',
+                    'label'    => 'Verify Sender Last 4 Digits',
+                    'type'     => 'select',
+                    'value'    => 'disable',
+                    'required' => false,
+                    'options'  => [
+                        'disable' => 'Disable (Default — Amount only)',
+                        'enable'  => 'Enable (Ask customer last 4 digits before QR)',
+                    ],
+                    'hint'     => 'When enabled in Auto Verify mode, customers enter the last 4 digits of the wallet or bank account they will pay from before viewing the QR code. Incoming settlement SMS must match both amount and those 4 digits.',
                     '_tab'     => 'verification',
                 ],
                 [
@@ -255,6 +269,22 @@
             $isDynamic   = ($dynamicEmv !== '');
 
             $isAutoMode  = (($data['options']['verification_mode'] ?? 'auto') === 'auto');
+            $requireLast4 = ($isAutoMode && (($data['options']['require_sender_last4'] ?? 'disable') === 'enable'));
+
+            $bqrBrandId = $data['transaction']['brand_id'] ?? ($data['brand']['id'] ?? '');
+            $bqrExpiryMin = function_exists('get_env') ? intval(get_env('checkout_expiry_time', $bqrBrandId, '15')) : 15;
+            if ($bqrExpiryMin <= 0) $bqrExpiryMin = 15;
+            $bqrRemainingSec = $bqrExpiryMin * 60;
+            if (!empty($data['transaction']['created_date'])) {
+                try {
+                    $dtCreated = new DateTime($data['transaction']['created_date'], new DateTimeZone('UTC'));
+                    $bqrRemainingSec = max(0, ($dtCreated->getTimestamp() + ($bqrExpiryMin * 60)) - time());
+                } catch (Exception $e) {
+                    $bqrRemainingSec = $bqrExpiryMin * 60;
+                }
+            }
+            $bqrInitMin = str_pad((string)floor($bqrRemainingSec / 60), 2, '0', STR_PAD_LEFT);
+            $bqrInitSec = str_pad((string)($bqrRemainingSec % 60), 2, '0', STR_PAD_LEFT);
             $gatewayId   = htmlspecialchars((string)($data['gateway']['gateway_id'] ?? ''), ENT_QUOTES, 'UTF-8');
             $txnRef      = htmlspecialchars((string)($data['transaction']['ref'] ?? ''), ENT_QUOTES, 'UTF-8');
             $csrfToken   = htmlspecialchars((string)($_SESSION['csrf_token'] ?? ''), ENT_QUOTES, 'UTF-8');
@@ -304,9 +334,9 @@
     left: 0;
     bottom: 0;
     height: 3px;
-    width: 0%;
+    width: 100%;
     background: linear-gradient(90deg, #10b981, #059669);
-    animation: bqrPillProgress 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    animation: bqrPillProgress var(--bqr-redir-ms, 3500ms) linear forwards;
 }
 .bqr-wait-pill.is-received::after {
     content: "";
@@ -395,7 +425,8 @@
     to { stroke-dashoffset: 0; }
 }
 @keyframes bqrPillProgress {
-    to { width: 100%; }
+    from { width: 100%; }
+    to { width: 0%; }
 }
 @keyframes bqrPillSheen {
     to { left: 125%; }
@@ -803,19 +834,167 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 8px;
 }
 .bqr-app-badge {
     display: inline-flex;
     align-items: center;
-    height: 24px;
-    padding: 0 8px;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    overflow: hidden;
     border-radius: 6px;
-    font-size: 10.5px;
-    font-weight: 700;
-    border: 1px solid var(--pp-dark-line, #e2e8f0);
-    background: var(--pp-dark-surface, #ffffff);
+    transition: transform 0.14s ease;
 }
+.bqr-app-badge:hover {
+    transform: translateY(-1px) scale(1.08);
+}
+.bqr-app-badge img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    transform: scale(1.12);
+    display: block;
+}
+.bqr-app-more {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--pp-dark-muted, #64748b);
+    padding-left: 3px;
+}
+.bqr-last4-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    animation: bqrModalFade 0.2s ease-out;
+}
+.bqr-last4-backdrop.is-hidden {
+    display: none;
+}
+.bqr-last4-modal {
+    width: 100%;
+    max-width: 370px;
+    padding: 24px 22px 20px;
+    border-radius: 18px;
+    background: var(--pp-dark-surface, #ffffff);
+    border: 1px solid var(--pp-dark-line, #e2e8f0);
+    box-shadow: 0 24px 56px -12px rgba(15, 23, 42, 0.28);
+    text-align: center;
+    animation: bqrModalPop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes bqrModalFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes bqrModalPop {
+    from { opacity: 0; transform: scale(0.94) translateY(8px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.bqr-qr-flow-wrap.is-locked .bqr-qr-stage {
+    filter: blur(8px);
+    pointer-events: none;
+    user-select: none;
+}
+.bqr-last4-ico {
+    width: 46px;
+    height: 46px;
+    margin: 0 auto 12px;
+    border-radius: 14px;
+    background: rgba(37, 99, 235, 0.1);
+    color: #2563eb;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.bqr-last4-title {
+    margin: 0 0 6px;
+    font-size: 16.5px;
+    font-weight: 700;
+    color: var(--pp-dark-ink, #0f172a);
+}
+.bqr-last4-desc {
+    margin: 0 auto 16px;
+    max-width: 300px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--pp-dark-muted, #64748b);
+}
+.bqr-last4-input {
+    width: 100%;
+    max-width: 230px;
+    height: 50px;
+    margin: 0 auto 14px;
+    display: block;
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: 0.38em;
+    padding: 0 12px 0 20px;
+    border-radius: 12px;
+    border: 1.5px solid var(--pp-dark-line, #cbd5e1);
+    background: var(--pp-dark-soft, #f8fafc);
+    color: var(--pp-dark-ink, #0f172a);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.bqr-last4-input:focus {
+    background: var(--pp-dark-surface, #ffffff);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.bqr-last4-back {
+    display: inline-block;
+    margin-top: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pp-dark-muted, #64748b);
+    text-decoration: none;
+}
+.bqr-last4-back:hover {
+    color: var(--pp-dark-ink, #0f172a);
+    text-decoration: underline;
+}
+.bqr-last4-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    margin: 0 auto 10px;
+    border-radius: 999px;
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.22);
+    font-size: 12px;
+    font-weight: 600;
+    color: #1d4ed8;
+}
+[data-bs-theme="dark"] .bqr-last4-chip {
+    background: rgba(59, 130, 246, 0.15);
+    border-color: rgba(96, 165, 250, 0.3);
+    color: #93c5fd;
+}
+.bqr-last4-change {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    text-decoration: underline;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    opacity: 0.85;
+}
+.bqr-last4-change:hover { opacity: 1; }
 </style>
 
 <div class="bqr-shell">
@@ -852,7 +1031,31 @@
         </span>
     </div>
 
+    <?php if ($requireLast4): ?>
+    <div id="bqr-last4-gate" class="bqr-last4-backdrop" role="dialog" aria-modal="true" aria-labelledby="bqr-last4-title-el">
+        <div class="bqr-last4-modal">
+            <div class="bqr-last4-ico" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <h3 class="bqr-last4-title" id="bqr-last4-title-el">Enter Last 4 Digits</h3>
+            <p class="bqr-last4-desc">Enter the last 4 digits of the wallet or bank account you will pay from to unlock the QR code and verify automatically.</p>
+            <input type="text" id="bqr-last4-input" class="bqr-last4-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="off" aria-label="Last 4 digits of paying account" autofocus>
+            <button type="button" id="bqr-last4-continue" class="bqr-submit-btn" disabled>Unlock QR Code &rarr;</button>
+            <a href="<?php echo htmlspecialchars(strtok((string)pp_checkout_address(), '?'), ENT_QUOTES, 'UTF-8'); ?>" onclick="event.preventDefault(); window.location.replace(this.href);" class="bqr-last4-back">&larr; Choose another payment method</a>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <div id="bqr-qr-flow-wrap" class="bqr-qr-flow-wrap<?php echo $requireLast4 ? ' is-locked' : ''; ?>">
     <div class="bqr-center">
+        <?php if ($requireLast4): ?>
+        <div id="bqr-last4-chip-wrap" style="text-align:center; display:none;">
+            <span class="bqr-last4-chip">
+                <span>Paying from &bull;&bull;&bull;&bull; <strong id="bqr-last4-display"></strong></span>
+                <button type="button" class="bqr-last4-change" id="bqr-last4-change-btn">Change</button>
+            </span>
+        </div>
+        <?php endif; ?>
         <h3 class="bqr-title">Pay easily from any bank or MFS app</h3>
         <div class="bqr-steps">
             <span>Open App</span>
@@ -895,7 +1098,7 @@
                 <span class="bqr-pulse-dot"></span>
                 Waiting for your payment...
             </span>
-            <span style="font-weight:700; font-family:'Inter', monospace; color:var(--pp-dark-muted, #64748b);" id="bqr-auto-countdown">10m 00s left</span>
+            <span style="font-weight:700; font-family:'Inter', monospace; color:var(--pp-dark-muted, #64748b);" id="bqr-auto-countdown"><?php echo $bqrRemainingSec > 0 ? ($bqrInitMin . 'm ' . $bqrInitSec . 's left') : 'Expired'; ?></span>
         </div>
         <p class="bqr-wait-note">
             Please wait. Your payment will be verified automatically.<br>
@@ -906,7 +1109,25 @@
         <div class="bqr-apps-footer" id="bqr-apps-footer">
             <div class="bqr-apps-title">Supported Apps:</div>
             <div class="bqr-apps-row">
-                <img src="<?php echo htmlspecialchars($siteUrl . '/assets/images/supported-apps.png', ENT_QUOTES, 'UTF-8'); ?>" alt="Supported Apps" style="max-width:100%; max-height:24px; width:auto; height:auto; object-fit:contain; display:inline-block;">
+                <?php
+                    $bqrSupportedApps = [
+                        'bkash'     => 'bKash',
+                        'nagad'     => 'Nagad',
+                        'rocket'    => 'Rocket',
+                        'pathaopay' => 'Pathao Pay',
+                        'cellfin'   => 'CellFin',
+                        'ebl'       => 'EBL',
+                        'city_bank' => 'City Bank',
+                        'brac_bank' => 'BRAC Bank',
+                        'dbbl'      => 'DBBL / NexusPay',
+                    ];
+                    foreach ($bqrSupportedApps as $appKey => $appLabel):
+                ?>
+                <span class="bqr-app-badge" title="<?php echo htmlspecialchars($appLabel, ENT_QUOTES, 'UTF-8'); ?>">
+                    <img src="<?php echo htmlspecialchars($siteUrl . '/assets/images/bqr-apps/' . $appKey . '.png', ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars($appLabel, ENT_QUOTES, 'UTF-8'); ?>" loading="lazy">
+                </span>
+                <?php endforeach; ?>
+                <span class="bqr-app-more">&amp; more</span>
             </div>
         </div>
     </div>
@@ -917,6 +1138,7 @@
             <input type="hidden" name="action-v2" value="transaction-verify">
             <input type="hidden" name="gateway-id" value="<?php echo $gatewayId; ?>">
             <input type="hidden" name="transaction-id" value="<?php echo $txnRef; ?>">
+            <input type="hidden" name="sender_last4" id="bqr-sender-last4-val" value="">
 
             <label class="bqr-field-label">Attachments <span style="color:#ef4444;">*</span></label>
             <label class="bqr-dropzone" id="bqr-dropzone">
@@ -939,6 +1161,7 @@
             Want to wait for automatic verification? <button type="button" class="bqr-proof-link" onclick="bqrToggleProof(false)">Go back</button>
         </div>
         <?php endif; ?>
+    </div>
     </div>
 </div>
 
@@ -1114,7 +1337,8 @@
     var cdEl = document.getElementById("bqr-auto-countdown");
     var cdTimer = null, pollTimer = null, bqrRedirecting = false;
 
-    window.bqrPreviewReceived = function() {
+    window.bqrPreviewReceived = function(delayMs) {
+        var ms = (typeof delayMs === "number" && delayMs > 0) ? delayMs : 3500;
         var autoSec = document.getElementById("bqr-auto-section");
         var proofBox = document.getElementById("bqr-proof-box");
         if (autoSec) autoSec.classList.remove("is-hidden");
@@ -1123,6 +1347,7 @@
         if (qrBox) qrBox.classList.add("is-received");
         var pill = document.getElementById("bqr-auto-wait");
         if (pill) {
+            pill.style.setProperty("--bqr-redir-ms", ms + "ms");
             pill.classList.remove("is-received");
             void pill.offsetWidth;
             pill.classList.add("is-received");
@@ -1137,20 +1362,21 @@
         bqrRedirecting = true;
         if (cdTimer) clearInterval(cdTimer);
         if (pollTimer) clearInterval(pollTimer);
-        window.bqrPreviewReceived();
+        var redirectDelay = 3500;
+        window.bqrPreviewReceived(redirectDelay);
         setTimeout(function() {
             window.location.href = targetUrl;
-        }, 3500);
+        }, redirectDelay);
     }
 
-    if (waitBar && formEl) {
-        var timerKey = "pp_timer_bqr_" + <?php echo json_encode((string)($data['transaction']['ref'] ?? '')); ?>;
-        var expiresAt = 0;
-        try { expiresAt = parseInt(localStorage.getItem(timerKey) || "0", 10); } catch (e) {}
-        if (!expiresAt || isNaN(expiresAt)) {
-            expiresAt = Date.now() + (10 * 60 * 1000);
-            try { localStorage.setItem(timerKey, String(expiresAt)); } catch (e) {}
-        }
+    var requireLast4 = <?php echo $requireLast4 ? 'true' : 'false'; ?>;
+    var last4StoreKey = "pp_bqr_last4_" + <?php echo json_encode((string)($data['transaction']['ref'] ?? '')); ?>;
+    var bqrPollingStarted = false;
+
+    function startBqrPolling() {
+        if (bqrPollingStarted || !waitBar || !formEl) return;
+        bqrPollingStarted = true;
+        var expiresAt = Date.now() + (<?php echo (int)$bqrRemainingSec; ?> * 1000);
         function tickBqr() {
             var secs = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
             var m = String(Math.floor(secs / 60)).padStart(2, "0");
@@ -1168,12 +1394,67 @@
                 .then(function(r) { return r.json(); })
                 .then(function(d) {
                     if (d && d.status === "true") {
-                        try { localStorage.removeItem(timerKey); } catch (e) {}
+                        try { sessionStorage.removeItem(last4StoreKey); } catch (e) {}
                         bqrShowSuccessAndRedirect(d.redirect || "<?php echo $checkoutUrl; ?>");
                     }
                 })
                 .catch(function() {});
         }, 5000);
+    }
+
+    if (requireLast4) {
+        var gateEl = document.getElementById("bqr-last4-gate");
+        var flowEl = document.getElementById("bqr-qr-flow-wrap");
+        var inp4 = document.getElementById("bqr-last4-input");
+        var contBtn = document.getElementById("bqr-last4-continue");
+        var hidden4 = document.getElementById("bqr-sender-last4-val");
+        var disp4 = document.getElementById("bqr-last4-display");
+        var changeBtn = document.getElementById("bqr-last4-change-btn");
+
+        function unlockBqrWithLast4(digits) {
+            if (!/^\d{4}$/.test(digits)) return;
+            if (hidden4) hidden4.value = digits;
+            if (disp4) disp4.textContent = digits;
+            var chipWrap = document.getElementById("bqr-last4-chip-wrap");
+            if (chipWrap) chipWrap.style.display = "block";
+            try { sessionStorage.setItem(last4StoreKey, digits); } catch (e) {}
+            if (gateEl) gateEl.classList.add("is-hidden");
+            if (flowEl) flowEl.classList.remove("is-locked");
+            startBqrPolling();
+        }
+
+        if (inp4 && contBtn) {
+            inp4.addEventListener("input", function() {
+                var clean = this.value.replace(/\D+/g, "").slice(0, 4);
+                if (this.value !== clean) this.value = clean;
+                contBtn.disabled = (clean.length !== 4);
+            });
+            inp4.addEventListener("keydown", function(ev) {
+                if (ev.key === "Enter" && !contBtn.disabled) {
+                    ev.preventDefault();
+                    unlockBqrWithLast4(inp4.value);
+                }
+            });
+            contBtn.addEventListener("click", function() {
+                unlockBqrWithLast4(inp4.value);
+            });
+        }
+        if (changeBtn) {
+            changeBtn.addEventListener("click", function() {
+                if (flowEl) flowEl.classList.add("is-locked");
+                if (gateEl) gateEl.classList.remove("is-hidden");
+                if (inp4) { setTimeout(function(){ inp4.focus(); inp4.select(); }, 30); }
+            });
+        }
+        try {
+            var saved4 = sessionStorage.getItem(last4StoreKey) || "";
+            if (/^\d{4}$/.test(saved4)) {
+                if (inp4) { inp4.value = saved4; if (contBtn) contBtn.disabled = false; }
+                unlockBqrWithLast4(saved4);
+            }
+        } catch (e) {}
+    } else if (waitBar && formEl) {
+        startBqrPolling();
     }
 
     if (formEl) {

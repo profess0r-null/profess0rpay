@@ -55,7 +55,8 @@ function ppStoreCompanionReceipt(PDO $db, string $prefix, array $receipt, bool $
                 $balanceQuery->execute([$receipt['device_id'], $receipt['sender_key'], $receipt['type']]);
                 $rule = $balanceQuery->fetch(PDO::FETCH_ASSOC);
                 if ($rule && $rule['status'] === 'active') {
-                    $sim = in_array(strtolower((string) $receipt['simslot']), ['1', 'sim1'], true) ? 'Sim1' : 'Sim2';
+                    $simNorm = preg_replace('/\s+/', '', strtolower((string) $receipt['simslot']));
+                    $sim = in_array($simNorm, ['1', 'sim1'], true) ? 'Sim1' : 'Sim2';
                     $expected = money_add($rule['current_balance'], $receipt['amount']);
                     $reconcile = bccomp($expected, $receipt['balance'], 8) !== 0;
                     $reasons = [];

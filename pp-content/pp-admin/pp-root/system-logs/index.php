@@ -59,7 +59,8 @@ echo str_replace(
 #system-logs-workspace .sms-panel{width:100%;flex:1 1 auto}
 #system-logs-workspace .sms-toolbar{justify-content:space-between;gap:12px;padding:12px 20px}
 #system-logs-workspace .sl-toolbar-right{display:flex;align-items:center;gap:10px;margin-left:auto}
-#system-logs-workspace table{width:100%;margin:0;min-width:0}
+#system-logs-workspace table{width:100%;margin:0;min-width:860px;table-layout:auto;border-collapse:collapse}
+#system-logs-workspace .sms-table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 #system-logs-workspace table th{text-transform:none;letter-spacing:normal;line-height:20px;font-size:14px;font-weight:600;color:#09090b;background:#fafafa;padding:12px 14px}
 #system-logs-workspace table td{font-size:14.5px;font-weight:400;box-shadow:none;vertical-align:middle;padding:13px 14px;overflow-wrap:anywhere}
 #system-logs-workspace table tbody tr{height:auto}
@@ -76,8 +77,8 @@ echo str_replace(
 #system-logs-error{margin-bottom:14px;padding:12px 16px;border-radius:10px;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;font-size:14px;font-weight:500}
 #system-logs-workspace .sl-id{font-weight:600;color:var(--tblr-body-color,#09090b);font-variant-numeric:tabular-nums;white-space:nowrap}
 #system-logs-workspace .sl-sub{display:block;color:#71717a;font-size:12.5px;margin-top:2px;font-variant-numeric:tabular-nums}
-#system-logs-workspace .sl-msg{font-weight:600;color:var(--tblr-body-color,#09090b);font-size:14px;max-width:440px}
-#system-logs-workspace .sl-file-code{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:#fafafa;border:1px solid #e4e4e7;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12.5px;color:#3f3f46;word-break:break-all;max-width:340px}
+#system-logs-workspace .sl-msg{font-weight:600;color:var(--tblr-body-color,#09090b);font-size:14px;max-width:360px;white-space:normal;word-break:break-word;line-height:1.4}
+#system-logs-workspace .sl-file-code{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:#fafafa;border:1px solid #e4e4e7;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12.5px;color:#3f3f46;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #system-logs-workspace .sl-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid #e4e4e7;border-radius:9999px;background:#f4f4f5;color:#52525b;font-size:12.5px;font-weight:600;white-space:nowrap}
 #system-logs-workspace .sl-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 #system-logs-workspace .sl-badge[data-tone="warning"]{background:#fffbeb;color:#92400e;border-color:#fde68a}

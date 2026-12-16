@@ -510,8 +510,9 @@
             height: 72px;
             object-fit: cover;
             border-radius: 50% !important;
-            border: 2px solid var(--pp-dark-line, #fff);
-            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+            border: 2px solid var(--pp-dark-line, #cbd5e1);
+            background: var(--pp-dark-surface-2, #ffffff);
+            box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.16), 0 6px 14px -3px rgba(15, 23, 42, 0.14);
             flex-shrink: 0;
         }
 
@@ -1131,6 +1132,21 @@
             <?php } ?>
         </div>
 
+        <?php
+            $hasAnyActiveGateway = (
+                ($pp_gateways_mfs['status'] === true && !empty($pp_gateways_mfs['gateway'])) ||
+                ($pp_gateways_bank['status'] === true && !empty($pp_gateways_bank['gateway'])) ||
+                ($pp_gateways_global['status'] === true && !empty($pp_gateways_global['gateway']))
+            );
+        ?>
+
+        <?php if (!$hasAnyActiveGateway) { ?>
+        <div style="text-align:center;padding:34px 20px 26px;border:1px dashed var(--pp-dark-line,#d4d4d8);border-radius:12px;margin:14px 0 6px;background:var(--pp-dark-soft,#f8fafc);">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:10px;"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            <div style="font-size:15px;font-weight:700;color:var(--pp-dark-ink,#0f172a);margin-bottom:4px;">No payment methods available</div>
+            <div style="font-size:13px;color:var(--pp-dark-muted,#64748b);line-height:1.5;">No active payment gateways are configured for this checkout right now. Please contact the merchant for assistance.</div>
+        </div>
+        <?php } else { ?>
         <div class="tabs-container">
             <?php if ($pp_gateways_mfs['status'] === true && !empty($pp_gateways_mfs['gateway'])) { ?>
                 <div class="btn-tab active" data-tab="mfs"><?php echo str_replace(' ', "\n", $data['lang']['mobile_banking']); ?></div>
@@ -1180,6 +1196,7 @@
                 ?>
             </button>
         </div>
+        <?php } ?>
 
     </div>
 

@@ -21,7 +21,7 @@ $display_logo = (!empty($global_response_brand['response'][0]['logo']) && $globa
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <script src="<?= htmlspecialchars($site_url, ENT_QUOTES, 'UTF-8') ?>assets/js/pp-theme.js?v=1"></script>
+    <script src="<?= htmlspecialchars($site_url, ENT_QUOTES, 'UTF-8') ?>assets/js/pp-theme.js?v=2" data-default-light></script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <title>Forgot Password - Profess0rPay</title>

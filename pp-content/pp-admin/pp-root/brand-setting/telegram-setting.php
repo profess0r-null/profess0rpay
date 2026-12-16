@@ -20,6 +20,9 @@
     $tgChatId    = (string)get_env('telegram_chat_id', $activeBrandId, '');
     $tgCompleted = get_env('telegram_alert_completed', $activeBrandId, '1') !== '0';
     $tgPending   = get_env('telegram_alert_pending', $activeBrandId, '1') !== '0';
+    $tgTwoWay    = get_env('telegram_two_way_enabled', $activeBrandId, '0') === '1';
+    $tgConfirm   = get_env('telegram_confirm_actions', $activeBrandId, '1') !== '0';
+    $tgWebhookActive = get_env('telegram_webhook_active', $activeBrandId, '0') === '1';
     if ($tgToken === '--') $tgToken = '';
     if ($tgChatId === '--') $tgChatId = '';
 ?>
@@ -55,8 +58,12 @@
 #tg-workspace .tg-check-card{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:10px;border:1px solid #e4e4e7;background:#fafafa;cursor:pointer;margin:0;transition:border-color .15s,background .15s}
 #tg-workspace .tg-check-card:hover{border-color:#cbd5e1}
 #tg-workspace .tg-check-card input{margin-top:3px;width:16px;height:16px;accent-color:#2563eb;flex:none}
-#tg-workspace .tg-check-title{display:block;font-size:13.5px;font-weight:600;color:#0f172a}
+#tg-workspace .tg-check-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;font-weight:600;color:#0f172a}
 #tg-workspace .tg-check-desc{display:block;font-size:12px;color:#71717a;margin-top:2px;line-height:1.4}
+#tg-workspace .tg-check-card-full{grid-column:1 / -1}
+#tg-workspace .tg-wh-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0}
+#tg-workspace .tg-wh-pill.off{background:#f4f4f5;color:#71717a;border-color:#e4e4e7}
+#tg-workspace .tg-wh-dot{width:6px;height:6px;border-radius:50%;background:currentColor}
 
 #tg-workspace .tg-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:6px}
 #tg-workspace .tg-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 16px;border-radius:9px;font-size:13.5px;font-weight:600;cursor:pointer;transition:all .15s}
@@ -91,6 +98,8 @@
 [data-bs-theme="dark"] #tg-workspace .tg-btn-ghost{background:#18181b;border-color:#27272a;color:#e4e4e7}
 [data-bs-theme="dark"] #tg-workspace .tg-btn-ghost:hover:not(:disabled){background:#27272a;color:#fff}
 [data-bs-theme="dark"] #tg-workspace .tg-pw-toggle:hover{background:#27272a;color:#f4f4f5}
+[data-bs-theme="dark"] #tg-workspace .tg-wh-pill{background:rgba(22,163,74,.16);color:#4ade80;border-color:rgba(74,222,128,.3)}
+[data-bs-theme="dark"] #tg-workspace .tg-wh-pill.off{background:#27272a;color:#a1a1aa;border-color:#3f3f46}
 </style>
 
 <div class="page-header d-print-none" aria-label="Page header">
@@ -143,9 +152,9 @@
                         </div>
 
                         <div class="col-md-4">
-                            <label class="tg-label" for="tg_chat_id">Chat ID<span class="req">*</span></label>
-                            <input type="text" class="form-control" id="tg_chat_id" name="telegram_chat_id" placeholder="e.g. 5907731303 or -100..." value="<?= htmlspecialchars($tgChatId, ENT_QUOTES, 'UTF-8') ?>" autocomplete="off">
-                            <small class="tg-hint">Your numeric Telegram ID, group ID, or public <code>@channel</code>.</small>
+                            <label class="tg-label" for="tg_chat_id">Authorized Chat ID(s)<span class="req">*</span></label>
+                            <input type="text" class="form-control" id="tg_chat_id" name="telegram_chat_id" placeholder="e.g. 5907731303, -100..." value="<?= htmlspecialchars($tgChatId, ENT_QUOTES, 'UTF-8') ?>" autocomplete="off">
+                            <small class="tg-hint">Numeric ID, group ID (<code>-100...</code>), or <code>@channel</code>. Separate multiple admins with commas.</small>
                         </div>
 
                         <div class="col-12">
@@ -163,6 +172,26 @@
                                     <span>
                                         <span class="tg-check-title">Pending Review Payments</span>
                                         <span class="tg-check-desc">Notify immediately when a payment is held for manual approval.</span>
+                                    </span>
+                                </label>
+                                <label class="tg-check-card">
+                                    <input type="checkbox" id="tg_two_way_enabled" name="telegram_two_way_enabled" value="1" <?= $tgTwoWay ? 'checked' : '' ?>>
+                                    <span>
+                                        <span class="tg-check-title">
+                                            2-Way Interactive Bot
+                                            <span class="tg-wh-pill<?= ($tgTwoWay && $tgWebhookActive) ? '' : ' off' ?>" id="tg-wh-pill">
+                                                <span class="tg-wh-dot"></span>
+                                                <span id="tg-wh-pill-text"><?= ($tgTwoWay && $tgWebhookActive) ? 'Webhook Active' : 'Inactive' ?></span>
+                                            </span>
+                                        </span>
+                                        <span class="tg-check-desc">Approve/Reject payments, view Payment &amp; Customer details, Proof Slips, and use <code>/menu</code>, <code>/pending</code>, <code>/recent</code>, <code>/stats</code>, <code>/find</code> right inside Telegram.</span>
+                                    </span>
+                                </label>
+                                <label class="tg-check-card">
+                                    <input type="checkbox" id="tg_confirm_actions" name="telegram_confirm_actions" value="1" <?= $tgConfirm ? 'checked' : '' ?>>
+                                    <span>
+                                        <span class="tg-check-title">2-Step Confirmation on Approve / Reject</span>
+                                        <span class="tg-check-desc">Ask <em>"Yes, Approve / Cancel"</em> before finalizing a payment from Telegram to prevent accidental taps on mobile.</span>
                                     </span>
                                 </label>
                             </div>
@@ -199,12 +228,12 @@
                     <div class="tg-step">
                         <span class="tg-step-n">2</span>
                         <h4>Start Your Bot</h4>
-                        <p>Open your new bot in Telegram and tap <strong>Start</strong> (or add it to your alerts group).</p>
+                        <p>Open your new bot in Telegram and tap <strong>Start</strong> (or add it to your admin group).</p>
                     </div>
                     <div class="tg-step">
                         <span class="tg-step-n">3</span>
-                        <h4>Get Your Chat ID</h4>
-                        <p>Send <code>/id</code> to <strong>@userinfobot</strong>, paste the ID above, and click <strong>Send Test Alert</strong>.</p>
+                        <h4>Connect &amp; Use Commands</h4>
+                        <p>Paste your Chat ID from <strong>@userinfobot</strong>, enable <strong>2-Way Interactive Bot</strong>, save, and type <code>/menu</code>, <code>/pending</code>, <code>/recent</code>, <code>/stats</code>, or <code>/find</code>.</p>
                     </div>
                 </div>
             </div>
@@ -276,12 +305,17 @@
                 telegram_bot_token: ($('#tg_bot_token').val() || '').trim(),
                 telegram_chat_id: ($('#tg_chat_id').val() || '').trim(),
                 telegram_alert_completed: $('#tg_alert_completed').is(':checked') ? '1' : '0',
-                telegram_alert_pending: $('#tg_alert_pending').is(':checked') ? '1' : '0'
+                telegram_alert_pending: $('#tg_alert_pending').is(':checked') ? '1' : '0',
+                telegram_two_way_enabled: $('#tg_two_way_enabled').is(':checked') ? '1' : '0',
+                telegram_confirm_actions: $('#tg_confirm_actions').is(':checked') ? '1' : '0'
             },
             success: function (res) {
                 $btn.prop('disabled', false).text(orig);
                 syncCsrf(res && res.csrf_token);
                 if (res && res.status === 'true') {
+                    var whActive = !!res.webhook_active;
+                    $('#tg-wh-pill').toggleClass('off', !whActive);
+                    $('#tg-wh-pill-text').text(whActive ? 'Webhook Active' : 'Inactive');
                     notice('success', res.title || 'Saved', res.message || 'Telegram alert settings saved.');
                 } else {
                     notice('error', (res && res.title) || 'Save Failed', (res && res.message) || 'Could not save settings.');

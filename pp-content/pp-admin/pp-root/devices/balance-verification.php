@@ -157,6 +157,13 @@ echo str_replace(
         <span class="global-loaderSpinner"></span>
     </header>
 
+    <div class="alert alert-info d-flex align-items-start gap-2 mb-3" role="note" style="border-radius:12px;font-size:13.5px;">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:2px;"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+        <div>
+            <strong>MFS Wallets Only:</strong> Balance verification currently applies to <strong>MFS wallets</strong> (bKash, Nagad, Rocket, Upay, etc.) and auto-updates on incoming payments. <strong>Bank gateways</strong> are verified directly by account &amp; amount and do not require balance verification yet.
+        </div>
+    </div>
+
     <section class="sms-panel" aria-label="Balance Verifications">
         <div class="bv-panel-head">
             <h3 class="bv-panel-title">Balance Verifications</h3>
@@ -293,7 +300,7 @@ echo str_replace(
                                     <option value="Personal">Personal</option>
                                     <option value="Agent">Agent</option>
                                     <option value="Merchant">Merchant</option>
-                                    <option value="Bank">Bank</option>
+                                    <option value="Bank" disabled>Bank (Not supported yet)</option>
                                 </select>
                                 <p class="bv-helper">Only unique device-method-type combinations are allowed</p>
                             </div>
@@ -370,7 +377,7 @@ echo str_replace(
                                     <option value="Personal">Personal</option>
                                     <option value="Agent">Agent</option>
                                     <option value="Merchant">Merchant</option>
-                                    <option value="Bank">Bank</option>
+                                    <option value="Bank" disabled>Bank (Not supported yet)</option>
                                 </select>
                                 <p class="bv-helper">Only unique device-method-type combinations are allowed</p>
                             </div>

@@ -212,21 +212,276 @@
         #sidebarMenu .pp-brand-switcher{
             background: var(--pp-dark-surface, #ffffff);
             border: 1px solid var(--pp-dark-line, #e4e4e7);
-            border-radius: 10px !important;
+            border-radius: 12px !important;
             padding: 8px 10px !important;
             height: auto !important;
-            box-shadow: 0 1px 2px rgba(0,0,0,.04);
-            transition: border-color .15s, background .15s;
+            box-shadow: 0 1px 2px rgba(15,23,42,.04);
+            transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+            gap: 10px;
         }
         #sidebarMenu .pp-brand-switcher:hover{
             border-color: var(--pp-dark-line-strong, #d4d4d8);
             background: var(--pp-dark-soft, #fafafa) !important;
         }
-        #sidebarMenu .pp-brand-switcher .pp-brand-chev{
-            width: 16px;
-            height: 16px;
+        #sidebarMenu .pp-brand-switcher[aria-expanded="true"]{
+            border-color: #3b82f6 !important;
+            box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+        }
+        #sidebarMenu .pp-brand-avatar{
+            width: 34px;
+            height: 34px;
+            min-width: 34px;
+            border-radius: 50%;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            border: none;
+            overflow: hidden;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 700;
+            color: #ffffff;
+            background-color: #2563eb;
+            flex-shrink: 0;
+        }
+        #sidebarMenu .pp-brand-meta{
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+        #sidebarMenu .pp-brand-name{
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #0f172a;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            line-height: 1.25;
+        }
+        #sidebarMenu .pp-brand-sub{
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            margin-top: 2px;
+            font-size: 11.5px;
+            color: #64748b;
+            line-height: 1.2;
+        }
+        #sidebarMenu .pp-brand-dot{
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background: #10b981;
+            flex-shrink: 0;
+        }
+        #sidebarMenu .pp-brand-chev{
+            width: 15px;
+            height: 15px;
             color: var(--pp-dark-muted, #71717a);
             flex-shrink: 0;
+            transition: transform .15s ease, color .15s ease;
+        }
+        #sidebarMenu .pp-brand-switcher[aria-expanded="true"] .pp-brand-chev{
+            color: #2563eb;
+        }
+        #sidebarMenu .pp-brand-menu{
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            left: 0 !important;
+            right: 0 !important;
+            box-sizing: border-box;
+            padding: 6px !important;
+            margin-top: 6px !important;
+            border: 1px solid #e2e8f0 !important;
+            border-radius: 14px !important;
+            background: #ffffff !important;
+            box-shadow: 0 14px 34px rgba(15,23,42,.12), 0 2px 8px rgba(15,23,42,.05) !important;
+            overflow: hidden;
+        }
+        #sidebarMenu .pp-brand-menu-head{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 4px 8px 6px;
+        }
+        #sidebarMenu .pp-brand-menu-label{
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+            color: #94a3b8;
+        }
+        #sidebarMenu .pp-brand-count{
+            font-size: 10.5px;
+            font-weight: 600;
+            color: #64748b;
+            background: #f1f5f9;
+            padding: 1px 7px;
+            border-radius: 999px;
+        }
+        #sidebarMenu .pp-brand-search-wrap{
+            position: relative;
+            padding: 2px 4px 6px;
+        }
+        #sidebarMenu .pp-brand-search-icon{
+            position: absolute;
+            left: 13px;
+            top: 50%;
+            transform: translateY(-60%);
+            width: 13px;
+            height: 13px;
+            color: #94a3b8;
+            pointer-events: none;
+        }
+        #sidebarMenu .pp-brand-search{
+            width: 100%;
+            height: 32px;
+            padding: 0 10px 0 30px;
+            font-size: 12.5px;
+            color: #0f172a;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            outline: none;
+            transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+        }
+        #sidebarMenu .pp-brand-search:focus{
+            background: #ffffff;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 2.5px rgba(37,99,235,.12);
+        }
+        #sidebarMenu .pp-brand-list{
+            max-height: 228px;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            padding: 2px 0;
+            scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 transparent;
+        }
+        #sidebarMenu .pp-brand-list::-webkit-scrollbar{ width: 4px; }
+        #sidebarMenu .pp-brand-list::-webkit-scrollbar-thumb{ background: #cbd5e1; border-radius: 999px; }
+        #sidebarMenu .pp-brand-item{
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            padding: 7px 8px !important;
+            border-radius: 9px !important;
+            color: #1e293b;
+            font-size: 13px;
+            font-weight: 500;
+            text-decoration: none;
+            transition: background .12s ease, color .12s ease;
+            cursor: pointer;
+        }
+        #sidebarMenu .pp-brand-item:hover{
+            background: #f1f5f9 !important;
+            color: #0f172a !important;
+        }
+        #sidebarMenu .pp-brand-item.is-active{
+            background: rgba(37,99,235,.08) !important;
+            color: #1d4ed8 !important;
+            font-weight: 600;
+            cursor: default;
+        }
+        #sidebarMenu .pp-brand-item-icon{
+            width: 26px;
+            height: 26px;
+            min-width: 26px;
+            border-radius: 7px;
+            background-size: cover;
+            background-position: center;
+            border: 1px solid rgba(15,23,42,.08);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: #ffffff;
+            background-color: #475569;
+            flex-shrink: 0;
+        }
+        #sidebarMenu .pp-brand-item.is-active .pp-brand-item-icon{
+            border-color: rgba(37,99,235,.25);
+        }
+        #sidebarMenu .pp-brand-item-info{
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+        #sidebarMenu .pp-brand-item-title{
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            line-height: 1.25;
+        }
+        #sidebarMenu .pp-brand-item-sub{
+            font-size: 11px;
+            font-weight: 400;
+            color: #64748b;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            line-height: 1.2;
+            margin-top: 1px;
+        }
+        #sidebarMenu .pp-brand-check{
+            width: 15px;
+            height: 15px;
+            color: #2563eb;
+            flex-shrink: 0;
+        }
+        #sidebarMenu .pp-brand-empty{
+            padding: 16px 8px;
+            text-align: center;
+            font-size: 12px;
+            color: #94a3b8;
+        }
+        #sidebarMenu .pp-brand-footer{
+            margin-top: 5px;
+            padding-top: 5px;
+            border-top: 1px solid #f1f5f9;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        #sidebarMenu .pp-brand-action{
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            padding: 7px 8px !important;
+            border-radius: 9px !important;
+            font-size: 12.5px;
+            font-weight: 500;
+            color: #475569;
+            text-decoration: none;
+            transition: background .12s ease, color .12s ease;
+        }
+        #sidebarMenu .pp-brand-action:hover{
+            background: #f1f5f9 !important;
+            color: #0f172a !important;
+        }
+        #sidebarMenu .pp-brand-action-ico{
+            width: 24px;
+            height: 24px;
+            min-width: 24px;
+            border-radius: 7px;
+            background: #f1f5f9;
+            color: #475569;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        #sidebarMenu .pp-brand-action.is-create .pp-brand-action-ico{
+            background: rgba(37,99,235,.10);
+            color: #2563eb;
+        }
+        #sidebarMenu .pp-brand-action.is-create:hover{
+            color: #1d4ed8 !important;
         }
         #sidebarMenu .pp-tx-badge{
             background: var(--pp-dark-red-bg, #fff1f2) !important;
@@ -259,6 +514,24 @@
         [data-bs-theme="dark"] #sidebarMenu li.nav-item.active > a.nav-link .nav-link-icon { color: #60a5fa !important; }
         [data-bs-theme="dark"] #sidebarMenu .pp-brand-switcher { background: #18181b; border-color: #27272a; }
         [data-bs-theme="dark"] #sidebarMenu .pp-brand-switcher:hover { background: #202024 !important; border-color: #3f3f46; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-name { color: #f4f4f5; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-sub { color: #a1a1aa; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-menu { background: #18181b !important; border-color: #27272a !important; box-shadow: 0 16px 36px rgba(0,0,0,.45) !important; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-count { background: #27272a; color: #a1a1aa; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-search { background: #111113; border-color: #27272a; color: #f4f4f5; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-search:focus { background: #18181b; border-color: #3b82f6; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-list { scrollbar-color: #3f3f46 transparent; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-list::-webkit-scrollbar-thumb { background: #3f3f46; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-item { color: #d4d4d8; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-item:hover { background: #27272a !important; color: #ffffff !important; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-item.is-active { background: rgba(59,130,246,.16) !important; color: #60a5fa !important; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-item-sub { color: #71717a; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-check { color: #60a5fa; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-footer { border-top-color: #27272a; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-action { color: #a1a1aa; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-action:hover { background: #27272a !important; color: #f4f4f5 !important; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-action-ico { background: #27272a; color: #a1a1aa; }
+        [data-bs-theme="dark"] #sidebarMenu .pp-brand-action.is-create .pp-brand-action-ico { background: rgba(59,130,246,.18); color: #60a5fa; }
         .page-wrapper{
             margin: 15px;
             min-height: calc(100vh - 88px);
@@ -693,8 +966,9 @@
             border-bottom-color: #27272a;
         }
         #sidebarMenu .offcanvas-header img {
-            height: 24px !important;
-            max-width: 150px;
+            height: 40px !important;
+            max-width: 195px;
+            width: auto;
             object-fit: contain;
             display: block;
         }
@@ -1503,7 +1777,7 @@
             cursor: pointer;
           }
           .pp-cmd-list {
-            max-height: 320px;
+            max-height: 380px;
             overflow-y: auto;
             padding: 6px;
           }
@@ -1512,10 +1786,10 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 10px;
+            gap: 12px;
             padding: 9px 12px;
             border: 0;
-            border-radius: 8px;
+            border-radius: 9px;
             background: transparent;
             color: var(--pp-dark-ink, #18181b);
             font-size: 13.5px;
@@ -1524,25 +1798,88 @@
             cursor: pointer;
             transition: background .1s ease, color .1s ease;
           }
+          .pp-cmd-item-main {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            flex: 1;
+          }
+          .pp-cmd-item-title {
+            font-size: 13.5px;
+            font-weight: 600;
+            line-height: 1.3;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .pp-cmd-item-sub {
+            font-size: 11.5px;
+            font-weight: 400;
+            color: var(--pp-dark-muted, #71717a);
+            line-height: 1.35;
+            margin-top: 1px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .pp-cmd-item mark {
+            background: rgba(37, 99, 235, 0.16);
+            color: inherit;
+            border-radius: 3px;
+            padding: 0 2px;
+          }
           .pp-cmd-item:hover,
           .pp-cmd-item.is-active {
             background: var(--pp-dark-blue-bg, #eff6ff);
             color: var(--pp-dark-blue, #2563eb);
           }
           .pp-cmd-item small {
-            font-size: 11.5px;
+            font-size: 11px;
             color: var(--pp-dark-muted, #71717a);
-            font-weight: 500;
+            font-weight: 600;
+            background: var(--pp-dark-soft, #f4f4f5);
+            padding: 2px 7px;
+            border-radius: 6px;
+            flex-shrink: 0;
           }
           .pp-cmd-item:hover small,
           .pp-cmd-item.is-active small {
-            color: var(--pp-dark-blue, #3b82f6);
+            background: rgba(37, 99, 235, 0.12);
+            color: var(--pp-dark-blue, #2563eb);
+          }
+          .pp-cmd-foot {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 14px;
+            border-top: 1px solid var(--pp-dark-line, #e4e4e7);
+            font-size: 11px;
+            color: var(--pp-dark-muted, #71717a);
+            background: var(--pp-dark-soft, #fafafa);
           }
           .pp-cmd-empty {
             padding: 28px 16px;
             text-align: center;
             font-size: 13.5px;
             color: var(--pp-dark-muted, #71717a);
+          }
+          [data-bs-theme="dark"] .pp-cmd-item mark {
+            background: rgba(96, 165, 250, 0.25);
+            color: #eff6ff;
+          }
+          [data-bs-theme="dark"] .pp-cmd-item small {
+            background: #27272a;
+            color: #a1a1aa;
+          }
+          [data-bs-theme="dark"] .pp-cmd-item:hover small,
+          [data-bs-theme="dark"] .pp-cmd-item.is-active small {
+            background: rgba(59, 130, 246, 0.2);
+            color: #93c5fd;
+          }
+          [data-bs-theme="dark"] .pp-cmd-foot {
+            background: #141417;
+            border-color: #27272a;
+            color: #a1a1aa;
           }
 
           
@@ -1773,8 +2110,8 @@
               padding: 12px 12px;
             }
             #sidebarMenu .offcanvas-header img {
-              height: 30px !important;
-              max-width: 160px;
+              height: 40px !important;
+              max-width: 195px;
               width: auto;
             }
             #sidebarMenu .offcanvas-body > ul.nav {
@@ -2029,51 +2366,136 @@
         <dialog id="pp-cmd-dialog" aria-label="Quick navigation search">
           <div class="pp-cmd-head">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input type="text" id="pp-cmd-input" placeholder="Jump to page... (e.g. Customers, Invoice, API)" autocomplete="off">
+            <input type="text" id="pp-cmd-input" placeholder="Search pages, settings, SMTP, Telegram, Cron, Gateways..." autocomplete="off">
             <button type="button" class="pp-cmd-esc" id="pp-cmd-close">ESC</button>
           </div>
           <div class="pp-cmd-list" id="pp-cmd-list"></div>
+          <div class="pp-cmd-foot">
+            <span>↑↓ Navigate · ↵ Open · ESC Close</span>
+            <span id="pp-cmd-count"></span>
+          </div>
         </dialog>
         <script data-cfasync="false">
         (function () {
           var base = <?= json_encode($site_url . $path_admin, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
           var items = [
-            { label: 'Dashboard',      group: 'Overview',       url: base + '/dashboard',                nav: 'nav-menu-dashboard' },
-            { label: 'Reports',        group: 'Overview',       url: base + '/reports',                  nav: 'nav-item-reports' },
-            { label: 'Gateways',       group: 'Payments',       url: base + '/gateways',                 nav: 'nav-item-gateways' },
-            { label: 'Customers',      group: 'Payments',       url: base + '/customers',                nav: 'nav-item-customers' },
-            { label: 'Transactions',   group: 'Payments',       url: base + '/transaction',              nav: 'nav-item-transaction' },
-            { label: 'Invoices',       group: 'Payments',       url: base + '/invoice',                  nav: 'nav-item-invoice' },
-            { label: 'Payment Links',  group: 'Payments',       url: base + '/payment-link',             nav: 'nav-item-payment-link' },
-            { label: 'Brand Settings', group: 'Appearance',     url: base + '/brand-setting',            nav: 'nav-item-brand-setting' },
-            { label: 'API Settings',   group: 'Brand Settings', url: base + '/brand-setting/api-setting',nav: 'nav-item-brand-setting' },
-            { label: 'Telegram Alerts', group: 'Brand Settings', url: base + '/brand-setting/telegram-setting', nav: 'nav-item-brand-setting' },
-            { label: 'Plugins',        group: 'Developers',     url: base + '/plugins',                  nav: 'nav-item-plugins' },
-            { label: 'API Documentation', group: 'Developers',  url: base + '/brand-setting/api-docs',   nav: 'nav-item-api-docs' },
-            { label: 'SMS Data',       group: 'MFS Automation', url: base + '/sms-data',                 nav: 'nav-item-sms-data' },
-            { label: 'Devices',        group: 'MFS Automation', url: base + '/devices',                  nav: 'nav-item-devices' },
-            { label: 'All Brands',     group: 'Administration', url: base + '/brands',                   nav: 'nav-item-brands' },
-            { label: 'System Logs',    group: 'Administration', url: base + '/system-logs',              nav: 'nav-item-system-logs' },
-            { label: 'My Account',     group: 'Profile',        url: base + '/my-account',               nav: 'nav-menu-my-account' },
-            { label: 'Activities',     group: 'Administration', url: base + '/activities',               nav: 'nav-item-system-logs' },
-            { label: 'Support',        group: 'Help',           url: base + '/support',                  nav: 'nav-item-support' },
-            { label: 'Donate Us',      group: 'Help',           url: base + '/donate',                   nav: 'nav-item-donate-us' }
+            { label: 'Dashboard', group: 'Overview', desc: 'Today revenue, pending requests & summary', url: base + '/dashboard', nav: 'nav-menu-dashboard', kw: 'home overview stats revenue today pending summary quick' },
+            { label: 'Reports', group: 'Overview', desc: 'Revenue analytics, charts & date filters', url: base + '/reports', nav: 'nav-item-reports', kw: 'analytics income sales chart graph export monthly daily' },
+
+            { label: 'Gateways', group: 'Payments', desc: 'bKash, Nagad, Rocket, Upay, BanglaQR & Bank methods', url: base + '/gateways', nav: 'nav-item-gateways', kw: 'payment methods mfs bkash nagad rocket upay pathao cellfin banglaqr qr bank merchant personal agent fee discount rounding wallet' },
+            { label: 'Add Bank Gateway', group: 'Payments', desc: 'Create a new bank transfer or proof-slip gateway', url: base + '/gateways/create-bank', nav: 'nav-item-gateways', kw: 'create bank manual transfer slip account routing branch city brac dbbl ibbl islami janata jbplc' },
+            { label: 'Transactions', group: 'Payments', desc: 'View, approve, reject & search all payments', url: base + '/transaction', nav: 'nav-item-transaction', kw: 'payments orders trxid approve reject pending completed failed refund manual verify history' },
+            { label: 'Invoices', group: 'Payments', desc: 'Manage customer invoices & billing status', url: base + '/invoice', nav: 'nav-item-invoice', kw: 'bills billing unpaid paid customer invoice list' },
+            { label: 'Create Invoice', group: 'Payments', desc: 'Generate and send a new customer invoice', url: base + '/invoice/create', nav: 'nav-item-invoice', kw: 'new invoice generate bill send bill' },
+            { label: 'Payment Links', group: 'Payments', desc: 'Default payment link, custom links & pause toggle', url: base + '/payment-link', nav: 'nav-item-payment-link', kw: 'checkout link default payment link share pay qr pause disable link' },
+            { label: 'Create Payment Link', group: 'Payments', desc: 'Create a reusable or fixed-amount payment link', url: base + '/payment-link/create', nav: 'nav-item-payment-link', kw: 'new payment link custom link fixed amount' },
+            { label: 'Customers', group: 'Payments', desc: 'Registered customer profiles, emails & phones', url: base + '/customers', nav: 'nav-item-customers', kw: 'users buyers clients contacts email mobile phone' },
+
+            { label: 'Brand Settings', group: 'Brand Settings', desc: 'All brand configuration tiles in one hub', url: base + '/brand-setting', nav: 'nav-item-brand-setting', kw: 'brand configuration workspace setup settings hub' },
+            { label: 'General Brand Settings', group: 'Brand Settings', desc: 'Brand name, logo, favicon, timezone, BanglaQR & receipts', url: base + '/brand-setting/general-setting', nav: 'nav-item-brand-setting', kw: 'general brand logo favicon timezone receipt support email phone address redirect timer banglaqr last 4 verification watermark checkout' },
+            { label: 'API Settings', group: 'Brand Settings', desc: 'API key, webhook secret & integration credentials', url: base + '/brand-setting/api-setting', nav: 'nav-item-brand-setting', kw: 'api key secret webhook ipn header integration credentials token mh-profess0rpay-api-key' },
+            { label: 'SMTP / Email Settings', group: 'Brand Settings', desc: 'Outgoing mail server, Gmail App Password & Test Email', url: base + '/brand-setting/smtp-setting', nav: 'nav-item-brand-setting', kw: 'smtp email mail gmail app password test email host port tls ssl mailer receipt' },
+            { label: 'Telegram Alerts & Bot', group: 'Brand Settings', desc: 'Bot token, Chat IDs, webhook & approve/reject alerts', url: base + '/brand-setting/telegram-setting', nav: 'nav-item-brand-setting', kw: 'telegram tg bot token chat id webhook approve reject confirmation notification alert group' },
+            { label: 'Checkout Themes', group: 'Brand Settings', desc: 'Switch between Classic Card & Split Pay checkout UI', url: base + '/brand-setting/themes', nav: 'nav-item-brand-setting', kw: 'themes appearance checkout design classic card split pay layout color style' },
+            { label: 'FAQ Settings', group: 'Brand Settings', desc: 'Manage checkout frequently asked questions', url: base + '/brand-setting/faq-setting', nav: 'nav-item-brand-setting', kw: 'faq questions help checkout answers' },
+            { label: 'Currency Settings', group: 'Brand Settings', desc: 'Currencies, BDT/USD exchange rates & symbols', url: base + '/brand-setting/currency-setting', nav: 'nav-item-brand-setting', kw: 'currency bdt usd taka exchange rate conversion symbol default' },
+
+            { label: 'Plugins', group: 'Developers', desc: 'WooCommerce, WordPress, WHMCS & store integrations', url: base + '/plugins', nav: 'nav-item-plugins', kw: 'woocommerce wordpress whmcs shopify sdk download module integration' },
+            { label: 'API Documentation', group: 'Developers', desc: 'REST endpoints, create charge, verify & webhook docs', url: base + '/brand-setting/api-docs', nav: 'nav-item-api-docs', kw: 'api docs documentation rest charge verify refund webhook curl php javascript firebase' },
+
+            { label: 'SMS Data', group: 'MFS Automation', desc: 'Incoming synced MFS & bank SMS messages', url: base + '/sms-data', nav: 'nav-item-sms-data', kw: 'sms messages synced trxid bkash nagad rocket bank stored used error log' },
+            { label: 'Devices & Companion App', group: 'MFS Automation', desc: 'Connect Android Companion App, QR pairing & status', url: base + '/devices', nav: 'nav-item-devices', kw: 'device companion app android apk pair qr otp online offline sync ios shortcut heartbeat' },
+
+            { label: 'All Brands', group: 'Administration', desc: 'Manage multiple brands & workspaces', url: base + '/brands', nav: 'nav-item-brands', kw: 'brands workspaces multi brand switch store list' },
+            { label: 'Create New Brand', group: 'Administration', desc: 'Add a new brand workspace', url: base + '/brands/create', nav: 'nav-item-brands', kw: 'add brand new workspace create store' },
+            { label: 'Staff Management', group: 'Administration', desc: 'Team members, roles & page permissions', url: base + '/staff-management', nav: 'nav-item-staff-management', kw: 'staff team users roles permissions access moderators admin' },
+            { label: 'Create Staff Member', group: 'Administration', desc: 'Invite a new staff member & assign permissions', url: base + '/staff-management/create', nav: 'nav-item-staff-management', kw: 'add staff create user invite team member role' },
+            { label: 'Addons', group: 'Administration', desc: 'Install and manage Profess0rPay addons', url: base + '/addons', nav: 'nav-item-addons', kw: 'addons extensions modules extra' },
+            { label: 'Domains', group: 'Administration', desc: 'Manage allowed custom domains & hostnames', url: base + '/domains', nav: 'nav-item-domains', kw: 'domains custom domain hostname whitelist cors' },
+
+            { label: 'System Settings', group: 'System', desc: 'Core system configuration, cron, updates & import', url: base + '/system-settings', nav: 'nav-item-system-settings', kw: 'system settings core server global configuration hub' },
+            { label: 'System General Settings', group: 'System', desc: 'Admin path, site title, maintenance & security options', url: base + '/system-settings/geneal', nav: 'nav-item-system-settings', kw: 'system general admin path maintenance mode demo security recaptcha site title' },
+            { label: 'Cron Job', group: 'System', desc: 'Scheduled tasks & cPanel cron setup command', url: base + '/system-settings/cron-job', nav: 'nav-item-system-settings', kw: 'cron job schedule automation expire pending cleanup cpanel' },
+            { label: 'System Update', group: 'System', desc: 'Check for latest Profess0rPay version & install updates', url: base + '/system-settings/update', nav: 'nav-item-system-settings', kw: 'update upgrade version latest release changelog check update patch' },
+            { label: 'Update History', group: 'System', desc: 'View previous system updates & version logs', url: base + '/system-update/history', nav: 'nav-item-system-settings', kw: 'update history past versions backup changelog' },
+            { label: 'Import / Export', group: 'System', desc: 'Import system packages, themes & backups', url: base + '/system-settings/import', nav: 'nav-item-system-settings', kw: 'import export backup restore zip package migration' },
+            { label: 'System Logs', group: 'System', desc: 'Server logs, audit events & diagnostic records', url: base + '/system-logs', nav: 'nav-item-system-logs', kw: 'system logs errors debug audit webhook php log' },
+            { label: 'Activities & Audit Log', group: 'System', desc: 'Admin actions, payment approvals & audit trail', url: base + '/activities', nav: 'nav-item-system-logs', kw: 'activities activity audit log history who approved actions trail' },
+            { label: 'Login & Active Sessions', group: 'System', desc: 'Active sign-in sessions, IP addresses & devices', url: base + '/activities?view=sessions', nav: 'nav-item-activities', kw: 'sessions login history active devices ip revoke sign in security' },
+
+            { label: 'My Account', group: 'Profile', desc: 'Update profile, password & account security', url: base + '/my-account', nav: 'nav-menu-my-account', kw: 'profile account password 2fa two factor avatar email security' },
+            { label: 'Toggle Dark / Light Mode', group: 'Quick Action', desc: 'Switch admin panel between Light and Dark theme', action: 'toggle-theme', kw: 'dark mode light mode theme switch night appearance' },
+            { label: 'Support', group: 'Help', desc: 'Get help, community links & troubleshooting', url: base + '/support', nav: 'nav-item-support', kw: 'support help contact ticket github community' },
+            { label: 'Donate Us', group: 'Help', desc: 'Support Profess0rPay open-source development', url: base + '/donate', nav: 'nav-item-donate-us', kw: 'donate sponsor coffee contribute support' }
           ];
+
           var dlg = document.getElementById('pp-cmd-dialog');
           var inp = document.getElementById('pp-cmd-input');
           var list = document.getElementById('pp-cmd-list');
+          var countEl = document.getElementById('pp-cmd-count');
           var activeIdx = 0, filtered = items.slice();
 
+          function escHtml(s) {
+            return String(s || '').replace(/[&<>"']/g, function (c) {
+              return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+            });
+          }
+          function highlight(text, tokens) {
+            var safe = escHtml(text);
+            if (!tokens.length) return safe;
+            var pat = tokens.map(function (t) { return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|');
+            return safe.replace(new RegExp('(' + pat + ')', 'gi'), '<mark>$1</mark>');
+          }
+          function scoreItem(it, q, tokens) {
+            var lbl = it.label.toLowerCase();
+            var grp = it.group.toLowerCase();
+            var desc = (it.desc || '').toLowerCase();
+            var kw = (it.kw || '').toLowerCase();
+            var hay = lbl + ' ' + desc + ' ' + grp + ' ' + kw;
+            for (var i = 0; i < tokens.length; i++) {
+              if (hay.indexOf(tokens[i]) === -1) return 0;
+            }
+            var score = 10;
+            if (lbl === q) score += 120;
+            else if (lbl.indexOf(q) === 0) score += 90;
+            else if (lbl.indexOf(q) !== -1) score += 65;
+            if (kw.indexOf(q) !== -1) score += 35;
+            if (desc.indexOf(q) !== -1) score += 20;
+            if (grp.indexOf(q) !== -1) score += 15;
+            tokens.forEach(function (t) {
+              if (lbl.indexOf(t) === 0) score += 25;
+              else if (lbl.indexOf(t) !== -1) score += 15;
+              else if (kw.indexOf(t) !== -1) score += 10;
+            });
+            return score;
+          }
+
           function render() {
-            var q = (inp.value || '').trim().toLowerCase();
-            filtered = q ? items.filter(function (it) { return (it.label + ' ' + it.group).toLowerCase().indexOf(q) !== -1; }) : items.slice();
+            var raw = (inp.value || '').trim().toLowerCase();
+            var tokens = raw ? raw.split(/\s+/).filter(Boolean) : [];
+            if (!tokens.length) {
+              filtered = items.slice();
+            } else {
+              filtered = items.map(function (it) {
+                return { it: it, s: scoreItem(it, raw, tokens) };
+              }).filter(function (x) { return x.s > 0; })
+                .sort(function (a, b) { return b.s - a.s; })
+                .map(function (x) { return x.it; });
+            }
             activeIdx = 0;
+            if (countEl) countEl.textContent = filtered.length + (filtered.length === 1 ? ' result' : ' results');
             if (!filtered.length) {
-              list.innerHTML = '<div class="pp-cmd-empty">No matching pages found.</div>';
+              list.innerHTML = '<div class="pp-cmd-empty">No matching pages or settings found for &ldquo;' + escHtml(inp.value.trim()) + '&rdquo;.</div>';
               return;
             }
             list.innerHTML = filtered.map(function (it, i) {
-              return '<button type="button" class="pp-cmd-item' + (i === 0 ? ' is-active' : '') + '" data-idx="' + i + '"><span>' + it.label + '</span><small>' + it.group + '</small></button>';
+              return '<button type="button" class="pp-cmd-item' + (i === 0 ? ' is-active' : '') + '" data-idx="' + i + '">'
+                + '<span class="pp-cmd-item-main">'
+                + '<span class="pp-cmd-item-title">' + highlight(it.label, tokens) + '</span>'
+                + (it.desc ? '<span class="pp-cmd-item-sub">' + highlight(it.desc, tokens) + '</span>' : '')
+                + '</span>'
+                + '<small>' + escHtml(it.group) + '</small>'
+                + '</button>';
             }).join('');
           }
           function openCmd() {
@@ -2087,6 +2509,11 @@
             var it = filtered[idx];
             if (!it) return;
             if (dlg && dlg.open) dlg.close();
+            if (it.action === 'toggle-theme') {
+              var tBtn = document.getElementById('theme-toggle');
+              if (tBtn) tBtn.click();
+              return;
+            }
             if (typeof load_content === 'function') load_content(it.label, it.url, it.nav);
           }
 
@@ -2103,7 +2530,9 @@
               else if (e.key === 'ArrowUp') { e.preventDefault(); activeIdx = (activeIdx - 1 + filtered.length) % filtered.length; }
               else if (e.key === 'Enter') { e.preventDefault(); pick(activeIdx); return; }
               else return;
-              list.querySelectorAll('.pp-cmd-item').forEach(function (el, i) { el.classList.toggle('is-active', i === activeIdx); });
+              var btns = list.querySelectorAll('.pp-cmd-item');
+              btns.forEach(function (el, i) { el.classList.toggle('is-active', i === activeIdx); });
+              if (btns[activeIdx]) btns[activeIdx].scrollIntoView({ block: 'nearest' });
             });
           }
           if (list) list.addEventListener('click', function (e) {
@@ -2129,59 +2558,154 @@
           <div class="offcanvas-body p-0">
             <ul class="nav w-100 flex-column gap-2">
 
-              <div class="nav-item dropdown mb-5 mt-2">
+              <div class="nav-item dropdown mb-5 mt-2" id="ppBrandDropdownWrap">
                 <?php 
-                    $sidebar_brand_avatar = '';
-                    if (!empty($global_response_brand['response'][0]['favicon']) && $global_response_brand['response'][0]['favicon'] !== '--') {
-                        $sidebar_brand_avatar = $global_response_brand['response'][0]['favicon'];
-                    } else {
-                        $sidebar_brand_avatar = 'https://ui-avatars.com/api/?name=' . urlencode(getNameChars($global_response_brand['response'][0]['identify_name'] ?? 'Brand', 1)) . '&color=FFFFFF&background=343a40';
+                    $active_brand_row = $global_response_brand['response'][0] ?? [];
+                    $active_brand_id = (string)($active_brand_row['brand_id'] ?? '');
+                    $active_brand_name = (string)($active_brand_row['identify_name'] ?? 'Brand');
+                    $active_brand_display = (string)($active_brand_row['name'] ?? '');
+                    $sidebar_brand_avatar = (!empty($active_brand_row['favicon']) && $active_brand_row['favicon'] !== '--')
+                        ? $active_brand_row['favicon']
+                        : '';
+                    $active_brand_initial = strtoupper(substr(trim($active_brand_name), 0, 1) ?: 'B');
+
+                    $pp_brand_palette = ['#2563eb','#0891b2','#7c3aed','#059669','#d97706','#e11d48','#4f46e5'];
+                    $pp_all_brands = [[
+                        'brand_id' => $active_brand_id,
+                        'identify_name' => $active_brand_name,
+                        'name' => $active_brand_display,
+                        'favicon' => $sidebar_brand_avatar,
+                        'is_active' => true,
+                    ]];
+
+                    $response_permission = json_decode(getData($db_prefix.'permission','WHERE a_id = "'.$global_user_response['response'][0]['a_id'].'" AND status = "active" AND brand_id != "'.$global_response_permission['response'][0]['brand_id'].'"'),true);
+                    if(!empty($response_permission['status']) && !empty($response_permission['response'])){
+                        foreach($response_permission['response'] as $row){
+                            $response_brand = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$row['brand_id'].'"'),true);
+                            if (empty($response_brand['status']) || empty($response_brand['response'][0])) continue;
+                            $bRow = $response_brand['response'][0];
+                            $pp_all_brands[] = [
+                                'brand_id' => (string)$row['brand_id'],
+                                'identify_name' => (string)($bRow['identify_name'] ?? 'Brand'),
+                                'name' => (string)($bRow['name'] ?? ''),
+                                'favicon' => (!empty($bRow['favicon']) && $bRow['favicon'] !== '--') ? $bRow['favicon'] : '',
+                                'is_active' => false,
+                            ];
+                        }
                     }
+                    $pp_total_brands = count($pp_all_brands);
+                    $can_create_brand = hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', 'create', $global_user_response['response'][0]['role']);
+                    $can_manage_brands = canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', $global_user_response['response'][0]['role']);
                 ?>
-                <a href="#" class="nav-link pp-brand-switcher d-flex align-items-center lh-1" data-bs-toggle="dropdown" aria-label="Open brand menu" aria-expanded="false">
-                  <span class="avatar avatar-sm rounded-2" style="min-width: 32px; background-image: url('<?php echo htmlspecialchars($sidebar_brand_avatar); ?>'); background-size: cover; background-position: center; border: 1px solid var(--pp-dark-line, rgba(0,0,0,0.08));"> </span>
-                  <div class="ps-2 w-100" style="min-width:0;">
-                    <div class="text-body fw-semibold" style="font-size:14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;"><?php echo $global_response_brand['response'][0]['identify_name'];?></div>
-                    <div class="mt-1 small text-secondary" style="font-size:12px;">Active brand</div>
+                <a href="#" class="nav-link pp-brand-switcher d-flex align-items-center lh-1" id="ppBrandSwitcherBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-label="Open brand menu" aria-expanded="false">
+                  <?php if (!empty($sidebar_brand_avatar)): ?>
+                    <span class="pp-brand-avatar" style="background-image: url('<?php echo htmlspecialchars($sidebar_brand_avatar); ?>'); background-color: transparent;"></span>
+                  <?php else: ?>
+                    <span class="pp-brand-avatar"><?php echo htmlspecialchars($active_brand_initial); ?></span>
+                  <?php endif; ?>
+                  <div class="pp-brand-meta">
+                    <div class="pp-brand-name" title="<?php echo htmlspecialchars($active_brand_name); ?>"><?php echo htmlspecialchars($active_brand_name); ?></div>
+                    <div class="pp-brand-sub">
+                      <span class="pp-brand-dot"></span>
+                      <span><?php echo $pp_total_brands > 1 ? ($pp_total_brands . ' brands') : 'Active brand'; ?></span>
+                    </div>
                   </div>
-                  <svg class="pp-brand-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  <svg class="pp-brand-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
                 </a>
-                <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow w-100">
-                  <?php
-                      $response_permission = json_decode(getData($db_prefix.'permission','WHERE a_id = "'.$global_user_response['response'][0]['a_id'].'" AND status = "active" AND brand_id != "'.$global_response_permission['response'][0]['brand_id'].'"'),true);
-                      if($response_permission['status'] == true){
-                          foreach($response_permission['response'] as $row){
-                              $response_brand = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$row['brand_id'].'"'),true);
-                              $other_brand_fav = (!empty($response_brand['response'][0]['favicon']) && $response_brand['response'][0]['favicon'] !== '--') 
-                                  ? $response_brand['response'][0]['favicon'] 
-                                  : '';
-                  ?>
-                              <a href="javascript:void(0)" class="dropdown-item d-flex align-items-center gap-2" onclick="set_brand('<?php echo $row['brand_id']?>')">
-                                  <?php if(!empty($other_brand_fav)): ?>
-                                      <span class="avatar avatar-xs rounded" style="background-image: url('<?php echo htmlspecialchars($other_brand_fav); ?>'); background-size: cover; background-position: center; min-width: 20px; height: 20px; border: 1px solid var(--pp-dark-line, rgba(0,0,0,0.08));"></span>
-                                  <?php else: ?>
-                                      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-building-store"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l18 0" /><path d="M3 7v1a3 3 0 0 0 6 0v-1m0 1a3 3 0 0 0 6 0v-1m0 1a3 3 0 0 0 6 0v-1h-18l2 -4h14l2 4" /><path d="M5 21l0 -10.15" /><path d="M19 21l0 -10.15" /><path d="M9 21v-4a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v4" /></svg>
-                                  <?php endif; ?>
-                                  <?php echo $response_brand['response'][0]['identify_name']?>
-                              </a>
-                  <?php
-                          }
-                  ?>
-                          <div class="dropdown-divider"></div>
-                  <?php
-                      }
-                  ?>
-                  
-                  <a href="javascript:void(0)" class="dropdown-item <?= hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', 'create', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>" onclick="load_content('Create New Brand','<?php echo $site_url.$path_admin ?>/brands/create','nav-item-brands')">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-plus"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-                      Create New
-                  </a>
-                  <a href="javascript:void(0)" class="dropdown-item <?= canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'brands', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>" onclick="load_content('Brands','<?php echo $site_url.$path_admin ?>/brands','nav-item-brands')">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="icon"><path d="M4 10v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9M3 7l2-4h14l2 4v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V7Z"/></svg>
-                      Manage All Brands
-                  </a>
+                <div class="dropdown-menu pp-brand-menu">
+                  <div class="pp-brand-menu-head">
+                    <span class="pp-brand-menu-label">Workspaces</span>
+                    <span class="pp-brand-count"><?php echo $pp_total_brands; ?></span>
+                  </div>
+                  <?php if ($pp_total_brands >= 4): ?>
+                    <div class="pp-brand-search-wrap">
+                      <svg class="pp-brand-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                      <input type="text" class="pp-brand-search" id="ppBrandSearchInput" placeholder="Search brands..." autocomplete="off">
+                    </div>
+                  <?php endif; ?>
+                  <div class="pp-brand-list" id="ppBrandList">
+                    <?php foreach ($pp_all_brands as $bIdx => $bItem):
+                        $bName = $bItem['identify_name'];
+                        $bSub = ($bItem['name'] !== '' && $bItem['name'] !== '--' && strcasecmp($bItem['name'], $bName) !== 0) ? $bItem['name'] : ($bItem['is_active'] ? 'Active workspace' : '');
+                        $bInitial = strtoupper(substr(trim($bName), 0, 1) ?: 'B');
+                        $bColor = $pp_brand_palette[$bIdx % count($pp_brand_palette)];
+                    ?>
+                      <a href="javascript:void(0)"
+                         class="dropdown-item pp-brand-item <?php echo $bItem['is_active'] ? 'is-active' : ''; ?>"
+                         data-brand-search="<?php echo htmlspecialchars(strtolower($bName . ' ' . $bItem['name'])); ?>"
+                         <?php if (!$bItem['is_active']): ?>onclick="set_brand('<?php echo htmlspecialchars($bItem['brand_id'], ENT_QUOTES); ?>')"<?php endif; ?>>
+                        <?php if (!empty($bItem['favicon'])): ?>
+                          <span class="pp-brand-item-icon" style="background-image: url('<?php echo htmlspecialchars($bItem['favicon']); ?>'); background-color: transparent;"></span>
+                        <?php else: ?>
+                          <span class="pp-brand-item-icon" style="background-color: <?php echo $bColor; ?>;"><?php echo htmlspecialchars($bInitial); ?></span>
+                        <?php endif; ?>
+                        <div class="pp-brand-item-info">
+                          <div class="pp-brand-item-title"><?php echo htmlspecialchars($bName); ?></div>
+                          <?php if ($bSub !== ''): ?>
+                            <div class="pp-brand-item-sub"><?php echo htmlspecialchars($bSub); ?></div>
+                          <?php endif; ?>
+                        </div>
+                        <?php if ($bItem['is_active']): ?>
+                          <svg class="pp-brand-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                        <?php endif; ?>
+                      </a>
+                    <?php endforeach; ?>
+                    <div class="pp-brand-empty d-none" id="ppBrandEmpty">No matching brand</div>
+                  </div>
+                  <?php if ($can_create_brand || $can_manage_brands): ?>
+                    <div class="pp-brand-footer">
+                      <a href="javascript:void(0)" class="dropdown-item pp-brand-action is-create <?= $can_create_brand ? '' : 'd-none' ?>" onclick="ppCloseBrandMenu(); load_content('Create New Brand','<?php echo $site_url.$path_admin ?>/brands/create','nav-item-brands')">
+                        <span class="pp-brand-action-ico">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                        </span>
+                        <span>Create New Brand</span>
+                      </a>
+                      <a href="javascript:void(0)" class="dropdown-item pp-brand-action <?= $can_manage_brands ? '' : 'd-none' ?>" onclick="ppCloseBrandMenu(); load_content('Brands','<?php echo $site_url.$path_admin ?>/brands','nav-item-brands')">
+                        <span class="pp-brand-action-ico">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9M3 7l2-4h14l2 4v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V7Z"/></svg>
+                        </span>
+                        <span>Manage All Brands</span>
+                      </a>
+                    </div>
+                  <?php endif; ?>
                 </div>
               </div>
+              <script>
+              function ppCloseBrandMenu() {
+                var btn = document.getElementById('ppBrandSwitcherBtn');
+                if (btn && window.bootstrap && bootstrap.Dropdown) {
+                  var inst = bootstrap.Dropdown.getInstance(btn);
+                  if (inst) inst.hide();
+                }
+              }
+              (function () {
+                var search = document.getElementById('ppBrandSearchInput');
+                var list = document.getElementById('ppBrandList');
+                var empty = document.getElementById('ppBrandEmpty');
+                var btn = document.getElementById('ppBrandSwitcherBtn');
+                if (search && list) {
+                  search.addEventListener('input', function () {
+                    var q = search.value.trim().toLowerCase();
+                    var items = list.querySelectorAll('.pp-brand-item');
+                    var shown = 0;
+                    items.forEach(function (el) {
+                      var hay = el.getAttribute('data-brand-search') || '';
+                      var ok = !q || hay.indexOf(q) !== -1;
+                      el.classList.toggle('d-none', !ok);
+                      if (ok) shown++;
+                    });
+                    if (empty) empty.classList.toggle('d-none', shown > 0);
+                  });
+                  if (btn) {
+                    btn.addEventListener('shown.bs.dropdown', function () {
+                      search.value = '';
+                      search.dispatchEvent(new Event('input'));
+                      setTimeout(function () { search.focus(); }, 20);
+                    });
+                  }
+                }
+              })();
+              </script>
 
               
               <li class="nav-item nav-item-dashboard <?= canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'dashboard', $global_user_response['response'][0]['role']) ? '' : 'd-none' ?>" 
@@ -2375,8 +2899,450 @@
         </div>
 
         <div class="page-wrapper">
+            <style>
+                .pp-top-notice {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 12px;
+                    padding: 10px 14px;
+                    margin-bottom: 14px;
+                    border-radius: 12px;
+                    border: 1px solid #bfdbfe;
+                    background: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
+                    color: #1e3a8a;
+                    font-size: 13px;
+                    line-height: 1.45;
+                    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+                    transition: opacity .18s ease, transform .18s ease;
+                }
+                .pp-top-notice.pp-notice-warning {
+                    border-color: #fde68a;
+                    background: linear-gradient(90deg, #fffbeb 0%, #fefce8 100%);
+                    color: #92400e;
+                }
+                .pp-top-notice.pp-notice-danger {
+                    border-color: #fecaca;
+                    background: linear-gradient(90deg, #fef2f2 0%, #fff1f2 100%);
+                    color: #991b1b;
+                }
+                .pp-top-notice.pp-notice-success {
+                    border-color: #bbf7d0;
+                    background: linear-gradient(90deg, #ecfdf5 0%, #f0fdf4 100%);
+                    color: #065f46;
+                }
+                .pp-top-notice-left {
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    min-width: 0;
+                    flex: 1 1 auto;
+                }
+                .pp-top-notice-ico {
+                    width: 28px;
+                    height: 28px;
+                    min-width: 28px;
+                    border-radius: 8px;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    background: rgba(37, 99, 235, 0.12);
+                    color: #2563eb;
+                    flex-shrink: 0;
+                }
+                .pp-notice-warning .pp-top-notice-ico { background: rgba(217, 119, 6, 0.14); color: #d97706; }
+                .pp-notice-danger .pp-top-notice-ico { background: rgba(220, 38, 38, 0.12); color: #dc2626; }
+                .pp-notice-success .pp-top-notice-ico { background: rgba(5, 150, 105, 0.12); color: #059669; }
+                .pp-top-notice-body {
+                    display: flex;
+                    align-items: center;
+                    flex-wrap: wrap;
+                    gap: 6px;
+                    min-width: 0;
+                }
+                .pp-top-notice-badge {
+                    font-size: 10px;
+                    font-weight: 700;
+                    letter-spacing: 0.05em;
+                    text-transform: uppercase;
+                    padding: 2px 7px;
+                    border-radius: 999px;
+                    background: #2563eb;
+                    color: #ffffff;
+                    flex-shrink: 0;
+                }
+                .pp-notice-warning .pp-top-notice-badge { background: #d97706; }
+                .pp-notice-danger .pp-top-notice-badge { background: #dc2626; }
+                .pp-notice-success .pp-top-notice-badge { background: #059669; }
+                .pp-top-notice-title {
+                    font-weight: 600;
+                    color: inherit;
+                }
+                .pp-top-notice-msg {
+                    opacity: 0.88;
+                }
+                .pp-top-notice-right {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    flex-shrink: 0;
+                }
+                .pp-top-notice-cta {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    padding: 5px 12px;
+                    border-radius: 8px;
+                    font-size: 12px;
+                    font-weight: 600;
+                    text-decoration: none;
+                    background: #2563eb;
+                    color: #ffffff !important;
+                    border: none;
+                    cursor: pointer;
+                    white-space: nowrap;
+                    transition: filter .14s ease, transform .14s ease;
+                }
+                .pp-top-notice-cta:hover { filter: brightness(1.08); text-decoration: none; }
+                .pp-notice-warning .pp-top-notice-cta { background: #d97706; }
+                .pp-notice-danger .pp-top-notice-cta { background: #dc2626; }
+                .pp-notice-success .pp-top-notice-cta { background: #059669; }
+                .pp-top-notice-close {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 7px;
+                    border: none;
+                    background: transparent;
+                    color: inherit;
+                    opacity: 0.55;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    cursor: pointer;
+                    padding: 0;
+                    transition: opacity .14s ease, background .14s ease;
+                }
+                .pp-top-notice-close:hover { opacity: 1; background: rgba(15, 23, 42, 0.07); }
+
+                [data-bs-theme="dark"] .pp-top-notice {
+                    border-color: rgba(59, 130, 246, 0.35);
+                    background: linear-gradient(90deg, rgba(37, 99, 235, 0.16) 0%, rgba(24, 24, 27, 0.9) 100%);
+                    color: #dbeafe;
+                }
+                [data-bs-theme="dark"] .pp-top-notice.pp-notice-warning {
+                    border-color: rgba(245, 158, 11, 0.35);
+                    background: linear-gradient(90deg, rgba(217, 119, 6, 0.16) 0%, rgba(24, 24, 27, 0.9) 100%);
+                    color: #fef3c7;
+                }
+                [data-bs-theme="dark"] .pp-top-notice.pp-notice-danger {
+                    border-color: rgba(239, 68, 68, 0.35);
+                    background: linear-gradient(90deg, rgba(220, 38, 38, 0.16) 0%, rgba(24, 24, 27, 0.9) 100%);
+                    color: #fee2e2;
+                }
+                [data-bs-theme="dark"] .pp-top-notice.pp-notice-success {
+                    border-color: rgba(16, 185, 129, 0.35);
+                    background: linear-gradient(90deg, rgba(5, 150, 105, 0.16) 0%, rgba(24, 24, 27, 0.9) 100%);
+                    color: #d1fae5;
+                }
+                [data-bs-theme="dark"] .pp-top-notice-close:hover { background: rgba(255, 255, 255, 0.08); }
+                @media (max-width: 640px) {
+                    .pp-top-notice {
+                        position: relative;
+                        flex-direction: column;
+                        align-items: stretch;
+                        gap: 8px;
+                        padding: 12px 14px;
+                        margin-bottom: 12px;
+                        border-radius: 12px;
+                        border-left-width: 3.5px;
+                        border-left-color: #2563eb;
+                        font-size: 12.5px;
+                    }
+                    .pp-top-notice.pp-notice-warning { border-left-color: #d97706; }
+                    .pp-top-notice.pp-notice-danger  { border-left-color: #dc2626; }
+                    .pp-top-notice.pp-notice-success { border-left-color: #059669; }
+                    .pp-top-notice-left {
+                        align-items: flex-start;
+                        gap: 0;
+                        padding-right: 26px;
+                    }
+                    .pp-top-notice-ico {
+                        display: none;
+                    }
+                    .pp-top-notice-body {
+                        gap: 4px 7px;
+                    }
+                    .pp-top-notice-title {
+                        font-size: 13px;
+                        line-height: 1.35;
+                    }
+                    .pp-top-notice-msg {
+                        flex-basis: 100%;
+                        font-size: 12px;
+                        line-height: 1.45;
+                        margin-top: 1px;
+                    }
+                    .pp-top-notice-right {
+                        padding-left: 0;
+                        margin-top: 2px;
+                    }
+                    .pp-top-notice-cta {
+                        padding: 6px 13px;
+                        font-size: 12px;
+                        border-radius: 8px;
+                    }
+                    .pp-top-notice-right:not(:has(.pp-top-notice-cta)) {
+                        display: contents;
+                    }
+                    .pp-top-notice-close {
+                        position: absolute;
+                        top: 9px;
+                        right: 9px;
+                    }
+                }
+            </style>
+            <div id="ppTopNoticeBar" class="pp-top-notice d-none d-print-none" role="status" aria-live="polite"></div>
+            <script>
+            (function () {
+                var bar = document.getElementById('ppTopNoticeBar');
+                if (!bar) return;
+                var currentVer = <?php echo json_encode((string)($professorpay_current_version['version_name'] ?? '2.0.2')); ?>;
+                var siteUrl = <?php echo json_encode((string)$site_url); ?>;
+                var adminBase = <?php echo json_encode((string)($site_url . $path_admin)); ?>;
+                var isLocal = /^(localhost|127\.0\.0\.1|::1)$/i.test(window.location.hostname);
+                var activeNotice = null;
+                var noticeDismissed = false;
+
+                function isDashboardRoute(cleanPath, navId) {
+                    if (navId === 'nav-item-dashboard' || navId === 'nav-menu-dashboard') return true;
+                    if (typeof cleanPath === 'string') {
+                        var cp = cleanPath.replace(/^\/+|\/+$/g, '').toLowerCase();
+                        return cp === '' || cp === 'dashboard';
+                    }
+                    var p = (window.location.pathname || '').replace(/\/+$/, '').toLowerCase();
+                    return p === '' || /\/dashboard$/.test(p) || /\/(pp-admin|console|admin)$/.test(p);
+                }
+                function syncNoticeScope(cleanPath, navId) {
+                    if (!activeNotice || noticeDismissed) {
+                        bar.classList.add('d-none');
+                        return;
+                    }
+                    var scope = String(activeNotice.scope || (activeNotice.type === 'danger' ? 'all' : 'dashboard')).toLowerCase();
+                    var visible = (scope === 'all') || isDashboardRoute(cleanPath, navId);
+                    bar.classList.toggle('d-none', !visible);
+                }
+                window.__ppNoticeSyncScope = syncNoticeScope;
+
+                function esc(s) {
+                    return String(s || '').replace(/[&<>"']/g, function (c) {
+                        return ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c];
+                    });
+                }
+                function cmpVer(a, b) {
+                    var pa = String(a || '').replace(/^v/i, '').split('.').map(Number);
+                    var pb = String(b || '').replace(/^v/i, '').split('.').map(Number);
+                    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+                        var da = pa[i] || 0, db = pb[i] || 0;
+                        if (da !== db) return da > db ? 1 : -1;
+                    }
+                    return 0;
+                }
+                function iconFor(type) {
+                    if (type === 'warning') return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+                    if (type === 'danger') return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>';
+                    if (type === 'success') return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>';
+                    return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>';
+                }
+                function renderNotice(n) {
+                    if (!n || !n.active) return false;
+                    var nid = String(n.id || 'default');
+                    try {
+                        var dismissedAt = Number(localStorage.getItem('pp_notice_dismiss_' + nid) || 0);
+                        if (dismissedAt && (Date.now() - dismissedAt) < 24 * 3600 * 1000) return false;
+                    } catch (e) {}
+
+                    var type = ['info', 'warning', 'danger', 'success'].indexOf(n.type) !== -1 ? n.type : 'info';
+                    activeNotice = n;
+                    noticeDismissed = false;
+                    bar.className = 'pp-top-notice pp-notice-' + type + ' d-none d-print-none';
+
+                    var ctaHtml = '';
+                    if (n.cta_text) {
+                        if (n.cta_action === 'system-update') {
+                            ctaHtml = '<button type="button" class="pp-top-notice-cta" id="ppNoticeCtaBtn">' + esc(n.cta_text) + ' <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>';
+                        } else if (n.cta_url && /^https?:\/\//i.test(n.cta_url)) {
+                            ctaHtml = '<a href="' + esc(n.cta_url) + '" target="_blank" rel="noopener" class="pp-top-notice-cta">' + esc(n.cta_text) + ' <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>';
+                        }
+                    }
+                    var closeHtml = (n.dismissible === false) ? '' : '<button type="button" class="pp-top-notice-close" id="ppNoticeCloseBtn" aria-label="Dismiss notice" title="Dismiss"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>';
+
+                    bar.innerHTML =
+                        '<div class="pp-top-notice-left">' +
+                            '<span class="pp-top-notice-ico">' + iconFor(type) + '</span>' +
+                            '<div class="pp-top-notice-body">' +
+                                (n.badge ? '<span class="pp-top-notice-badge">' + esc(n.badge) + '</span>' : '') +
+                                (n.title ? '<span class="pp-top-notice-title">' + esc(n.title) + '</span>' : '') +
+                                (n.message ? '<span class="pp-top-notice-msg">' + esc(n.message) + '</span>' : '') +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="pp-top-notice-right">' + ctaHtml + closeHtml + '</div>';
+
+                    var ctaBtn = document.getElementById('ppNoticeCtaBtn');
+                    if (ctaBtn) {
+                        ctaBtn.addEventListener('click', function () {
+                            if (typeof load_content === 'function') {
+                                load_content('System Update', adminBase + '/system-settings/update', 'nav-item-system-settings');
+                            }
+                        });
+                    }
+                    var closeBtn = document.getElementById('ppNoticeCloseBtn');
+                    if (closeBtn) {
+                        closeBtn.addEventListener('click', function () {
+                            noticeDismissed = true;
+                            bar.classList.add('d-none');
+                            try { localStorage.setItem('pp_notice_dismiss_' + nid, String(Date.now())); } catch (e) {}
+                        });
+                    }
+                    syncNoticeScope();
+                    return true;
+                }
+
+                function checkAutoUpdate() {
+                    var cacheKey = 'pp_latest_rel_cache_v1';
+                    try {
+                        var cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+                        if (cached && cached.ts && (Date.now() - cached.ts) < 6 * 3600 * 1000) {
+                            if (cached.tag && cmpVer(cached.tag, currentVer) > 0) {
+                                renderNotice({
+                                    active: true,
+                                    id: 'update-' + cached.tag,
+                                    type: 'info',
+                                    badge: 'NEW VERSION',
+                                    title: 'Profess0rPay ' + cached.tag + ' is available',
+                                    message: 'A newer version is ready with security and performance improvements.',
+                                    cta_text: 'Update Now',
+                                    cta_action: 'system-update',
+                                    dismissible: true
+                                });
+                            }
+                            return;
+                        }
+                    } catch (e) {}
+
+                    fetch('https://api.github.com/repos/profess0r-null/profess0rpay/releases/latest', { cache: 'no-store' })
+                        .then(function (r) { return r.ok ? r.json() : null; })
+                        .then(function (rel) {
+                            if (!rel || !rel.tag_name) return;
+                            try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), tag: rel.tag_name })); } catch (e) {}
+                            if (cmpVer(rel.tag_name, currentVer) > 0) {
+                                renderNotice({
+                                    active: true,
+                                    id: 'update-' + rel.tag_name,
+                                    type: 'info',
+                                    badge: 'NEW VERSION',
+                                    title: 'Profess0rPay ' + rel.tag_name + ' is available',
+                                    message: 'A newer version is ready with security and performance improvements.',
+                                    cta_text: 'Update Now',
+                                    cta_action: 'system-update',
+                                    dismissible: true
+                                });
+                            }
+                        }).catch(function () {});
+                }
+
+                var noticeUrl = isLocal
+                    ? (siteUrl.replace(/\/$/, '') + '/notice.json?t=' + Date.now())
+                    : 'https://raw.githubusercontent.com/profess0r-null/profess0rpay/main/notice.json';
+
+                fetch(noticeUrl, { cache: 'no-store' })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (data) {
+                        if (!renderNotice(data)) checkAutoUpdate();
+                    })
+                    .catch(function () { checkAutoUpdate(); });
+            })();
+            </script>
             <div class="root-print" style="max-width: 1200px; width: 100%; margin: auto; margin-top: 0px;">
-                <center><div class="spinner-border text-primary" style="margin-top: 150px;">  <span class="visually-hidden">Loading...</span></div></center>
+                <style>
+                    @keyframes ppSkelShimmer {
+                        0% { background-position: 200% 0; }
+                        100% { background-position: -200% 0; }
+                    }
+                    .pp-skel-wrap { padding: 4px 2px 16px; }
+                    .pp-skel-bar {
+                        border-radius: 8px;
+                        background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+                        background-size: 200% 100%;
+                        animation: ppSkelShimmer 1.35s ease-in-out infinite;
+                    }
+                    .pp-skel-head {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 12px;
+                        margin-bottom: 18px;
+                    }
+                    .pp-skel-grid {
+                        display: grid;
+                        grid-template-columns: repeat(4, minmax(0, 1fr));
+                        gap: 14px;
+                        margin-bottom: 16px;
+                    }
+                    .pp-skel-card {
+                        background: #ffffff;
+                        border: 1px solid #e4e4e7;
+                        border-radius: 12px;
+                        padding: 16px;
+                    }
+                    .pp-skel-table-row {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 12px;
+                        padding: 12px 0;
+                        border-top: 1px solid #f1f5f9;
+                    }
+                    [data-bs-theme="dark"] .pp-skel-bar {
+                        background: linear-gradient(90deg, #27272a 25%, #323238 50%, #27272a 75%);
+                        background-size: 200% 100%;
+                    }
+                    [data-bs-theme="dark"] .pp-skel-card {
+                        background: #18181b;
+                        border-color: #27272a;
+                    }
+                    [data-bs-theme="dark"] .pp-skel-table-row {
+                        border-top-color: #27272a;
+                    }
+                    @media (max-width: 767.98px) {
+                        .pp-skel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+                        .pp-skel-card { padding: 13px; }
+                        .pp-skel-head-actions { display: none; }
+                    }
+                </style>
+                <div class="pp-skel-wrap" aria-busy="true" aria-label="Loading page">
+                    <div class="pp-skel-head">
+                        <div style="display:flex;flex-direction:column;gap:8px;">
+                            <div class="pp-skel-bar" style="width:110px;height:12px;"></div>
+                            <div class="pp-skel-bar" style="width:170px;height:24px;"></div>
+                        </div>
+                        <div class="pp-skel-head-actions" style="display:flex;gap:8px;">
+                            <div class="pp-skel-bar" style="width:112px;height:36px;border-radius:9px;"></div>
+                            <div class="pp-skel-bar" style="width:94px;height:36px;border-radius:9px;"></div>
+                        </div>
+                    </div>
+                    <div class="pp-skel-grid">
+                        <div class="pp-skel-card"><div class="pp-skel-bar" style="width:60%;height:12px;margin-bottom:12px;"></div><div class="pp-skel-bar" style="width:45%;height:24px;margin-bottom:10px;"></div><div class="pp-skel-bar" style="width:72%;height:10px;"></div></div>
+                        <div class="pp-skel-card"><div class="pp-skel-bar" style="width:65%;height:12px;margin-bottom:12px;"></div><div class="pp-skel-bar" style="width:38%;height:24px;margin-bottom:10px;"></div><div class="pp-skel-bar" style="width:55%;height:10px;"></div></div>
+                        <div class="pp-skel-card"><div class="pp-skel-bar" style="width:58%;height:12px;margin-bottom:12px;"></div><div class="pp-skel-bar" style="width:42%;height:24px;margin-bottom:10px;"></div><div class="pp-skel-bar" style="width:68%;height:10px;"></div></div>
+                        <div class="pp-skel-card"><div class="pp-skel-bar" style="width:62%;height:12px;margin-bottom:12px;"></div><div class="pp-skel-bar" style="width:35%;height:24px;margin-bottom:10px;"></div><div class="pp-skel-bar" style="width:60%;height:10px;"></div></div>
+                    </div>
+                    <div class="pp-skel-card">
+                        <div class="pp-skel-bar" style="width:150px;height:16px;margin-bottom:14px;"></div>
+                        <div class="pp-skel-table-row"><div class="pp-skel-bar" style="width:28%;height:13px;"></div><div class="pp-skel-bar" style="width:22%;height:13px;"></div><div class="pp-skel-bar" style="width:18%;height:13px;"></div></div>
+                        <div class="pp-skel-table-row"><div class="pp-skel-bar" style="width:34%;height:13px;"></div><div class="pp-skel-bar" style="width:18%;height:13px;"></div><div class="pp-skel-bar" style="width:20%;height:13px;"></div></div>
+                        <div class="pp-skel-table-row"><div class="pp-skel-bar" style="width:25%;height:13px;"></div><div class="pp-skel-bar" style="width:24%;height:13px;"></div><div class="pp-skel-bar" style="width:16%;height:13px;"></div></div>
+                    </div>
+                </div>
             </div>
 
             <style>
@@ -3316,6 +4282,9 @@
         function load_content(page, url, nav_id, fromPopState = false) {
             const cleanPath = getAdminPath(url);
             const queryParams = getQueryParams(url);
+            if (typeof window.__ppNoticeSyncScope === 'function') {
+                window.__ppNoticeSyncScope(cleanPath, nav_id);
+            }
 
             showProgress();
             

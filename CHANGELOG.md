@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-17
+
+### Added
+- **Full 2-Way Interactive Telegram Admin Bot:** Approve/Reject pending payments with optional 2-step confirmation, view structured Payment Details, Customer Info, and Proof Slip directly in Telegram, paginated `/pending` & `/recent` queues, `/stats`, `/find`, multi-Chat ID support, and auto-registered HTTPS webhooks.
+- **Janata Bank PLC Gateway & Auto-Verify:** Built-in Janata Bank gateway module, official logo, SMS credit parser (`JANATA BANK` / `JBPLC`), BanglaQR settlement support, and iOS Shortcut auto-detection.
+- **1-Click Send Test Email:** Live SMTP delivery test card inside Brand Settings → SMTP Settings with automatic Gmail App Password space stripping and exact PHPMailer error reporting.
+- **BanglaQR Optional Sender Last-4 Verification:** Optional popup verification matching Amount + Last 4 Digits, smooth draining green redirect progress bar, and fail-closed settlement provider security.
+- **Auto Whole-Taka Rounding for BDT:** Automatically rounds fractional BDT checkout totals up to whole Taka while keeping 2-decimal precision for non-BDT currencies.
+- **Smart Top Notice & Update Bar + Multi-Brand Workspace Switcher:** Redesigned scrollable brand switcher with instant search and remote/auto-update announcement bar.
+- **Upgraded Default Payment Link Modal:** 1-tap Active/Paused toggle, branded QR with centered logo, and clean WhatsApp/Copy share bar.
+- **Deep `Ctrl+K` Command Palette:** 41+ indexed admin pages, deep settings, and quick actions with multi-word smart keyword ranking.
+- **Official Portal Handshake:** Integrity headers (`X-PP-Engine`, `X-PP-Portal-Sig`) for Companion App `v2.0.3+` verification.
+- **Auto Cleanup & Hard-Refresh Updater:** System updates automatically remove obsolete Profess0rPay files from prior versions (while preserving `pp-config.php`, `pp-media/`, and user files), reset OPcache, and perform a clean full-tab hard refresh at 100%.
+
+### Security & Fixes
+- Enforced strict MFS TrxID format validation (`bKash`/`Upay`/`Pathao`: 10-char mixed uppercase, `Nagad`: 8-char mixed uppercase, `Rocket`: 10 digits) and live length-aware Verify button states.
+- Fixed overpayment upper-bound check in `verifyGatewayPaymentTolerance()` when `overpaid_tolerance = 0`, added universal 2-layer SMS timestamp anti-replay, strict post-checkout auto-poll windows, wildcard/short-number `LIKE` blocking, multi-brand `brand_id` SMS isolation, and concurrent same-amount conflict protection.
+- Fixed Bank & BanglaQR auto-verify so merchant masked bank account numbers are no longer displayed as the customer's `Sender` / `From` (shows real `from` payer when present in Bank SMS, otherwise cleanly hides/omits Sender).
+- Clarified **Balance Verification** as MFS-wallets-only (hiding legacy bank rows cleanly), fixed `pp_device` table query typo on Dashboard, fixed mobile horizontal scrolling in **System Logs** to prevent column overlap, and improved checkout brand logo border contrast in `twenty-six`.
+- Added shimmer skeleton page loader, unified `‹ Back` buttons, clickable GitHub release links, first-time Dashboard setup checklist, empty checkout guard, and removed hardcoded local LAN IP from Connect Device.
+
 ## [2.0.1] - 2026-12-09
 ### Added
 - **Real-Time System Updater Progress & Refresh Guard (`class-updater.php`, `update.php`):** Replaced the fake timer-based progress bar (which stalled at 93%) with live server-side progress streaming (`MB` downloaded, files extracted, files installed), a 4-stage live progress pill tracker (`Download → Extract → Install → Finalize`), an amber **"do not refresh/close"** warning banner, `beforeunload` tab-close protection, and `session_write_close()` + `ignore_user_abort(true)` for non-blocking, resilient updates.
