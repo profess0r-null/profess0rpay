@@ -288,6 +288,7 @@ The official Android Companion App (`v2.0.3+`) lives in its dedicated repository
 | **Contributing Guide** | [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) |
 | **Official Telegram Channel** | [@profess0rpay on Telegram](https://t.me/profess0rpay) |
 | **Direct 1-on-1 Support** | [@profess0rpay_bot on Telegram](https://t.me/profess0rpay_bot) |
+| **Developer Portfolio** | [profess0r-null.xyz](https://profess0r-null.xyz) |
 
 ### Release History & Roadmap
 - **v2.0.3 (Current):** **Prime Bank Gateway &amp; Auto-Verify**, **DGePay (Bangla &amp; English)** &amp; **TallyPay** SMS parsers, **Bangla QR Unique Micro-Amount** (`+0.15` to `+0.99` anti-conflict), **Universal SMS Date/Time Anti-Spoofing**, **Smart Auto-Update Toggle**, smooth **SortableJS Gateways Reordering**, redesigned Companion App Payment Details, and full audit security hardening.
@@ -309,5 +310,5 @@ Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [L
 <div align="center">
   <br />
   <h3>⭐ If Profess0rPay saves you fees and time, consider giving this repo a Star!</h3>
-  <p><strong>Built with care by <a href="https://github.com/profess0r-null">profess0r-null</a></strong></p>
+  <p><strong>Built with care by <a href="https://github.com/profess0r-null">profess0r-null</a> &bull; <a href="https://profess0r-null.xyz">profess0r-null.xyz</a></strong></p>
 </div>
