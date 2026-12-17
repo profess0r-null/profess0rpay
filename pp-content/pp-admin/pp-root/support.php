@@ -101,10 +101,14 @@ if (!defined('Profess0rPay_INIT')) {
                     <p class="sp-desc">Need help with setup, MFS gateways, webhooks, or the companion app? Send your question or screenshot directly on Telegram.</p>
                 </div>
             </div>
-            <div class="sp-actions is-single">
+            <div class="sp-actions">
                 <a href="https://t.me/profess0rpay_bot" target="_blank" rel="noopener noreferrer" class="sp-btn sp-btn-tg">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.94 4.66a1.5 1.5 0 0 0-1.63-.24L2.95 11.4a1.45 1.45 0 0 0 .1 2.71l4.15 1.38 1.6 5.05a1.2 1.2 0 0 0 2.02.45l2.3-2.34 4.24 3.12a1.5 1.5 0 0 0 2.35-.91l2.74-14.6a1.5 1.5 0 0 0-.51-1.6ZM9.9 15.65l-.76 3.17-.95-3.01 8.95-6.27-7.24 6.11Z"/></svg>
                     <span>Chat on Telegram</span>
+                </a>
+                <a href="https://t.me/profess0rpay" target="_blank" rel="noopener noreferrer" class="sp-btn sp-btn-ghost">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.94 4.66a1.5 1.5 0 0 0-1.63-.24L2.95 11.4a1.45 1.45 0 0 0 .1 2.71l4.15 1.38 1.6 5.05a1.2 1.2 0 0 0 2.02.45l2.3-2.34 4.24 3.12a1.5 1.5 0 0 0 2.35-.91l2.74-14.6a1.5 1.5 0 0 0-.51-1.6ZM9.9 15.65l-.76 3.17-.95-3.01 8.95-6.27-7.24 6.11Z"/></svg>
+                    <span>Join Channel</span>
                 </a>
             </div>
         </div>

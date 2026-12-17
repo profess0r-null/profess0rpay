@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3] - 2026-12-18
+
+### Added
+- **Prime Bank Gateway & Auto-Verify:** Built-in Prime Bank gateway module with official logo, credit SMS parser (`PRIME BANK` / `PRIMEBANK`, safely rejecting debit & interest alerts), BanglaQR settlement support, and Companion App icon/sender support.
+- **DGePay & TallyPay SMS Support:** Added DGePay (`DGePay`, `09678-000005`, Bangla & English SMS formats) and TallyPay (`TallyPay`) SMS parsers, BanglaQR settlement options, iOS Shortcuts auto-detection, and Companion App support.
+- **BanglaQR Unique Micro-Amount (Anti-Conflict):** Smart on-demand paisa suffixes (`+0.15` to `+0.99`) on concurrent Dynamic BanglaQR checkouts so simultaneous same-amount orders verify instantly without conflict while preserving original merchant order amounts.
+- **Smart Auto-Update Toggle:** Idle-traffic-aware automatic update toggle in System Settings → Update with live CSRF sync.
+- **Smooth Gateways Reordering (SortableJS):** Paymently/Filament-style minimalist reorder mode (`⇅` → `✓`, `=` handle, silent background save) and backend `gateways-reorder` persistence.
+- **Admin & Checkout UI Polish:** Unified `30px` (`24px` mobile) dark page headings, raised Filament-style input borders, centered responsive checkout layout, and redesigned fintech Payment Details screen in the Companion App.
+
+### Security & Fixes
+- **Universal SMS Date/Time Anti-Spoofing:** Enforced strict past/future date and timestamp validation across all MFS, Bank, and BanglaQR gateways (handling both letter-month and numeric date formats), holding tampered/mismatched dates in `Awaiting review`.
+- **Audit Hardening:** Fixed `HTTP_HOST` spoofing in `ppIsLocalDevServer()`, blocked Companion `delete-sms-data` from deleting `used` payment evidence, JSON-encoded inline JS return URLs to prevent Stored XSS, moved payment-link stock decrement after input validation with safe `json_encode` for `customer_info`, fixed legacy SMS `brand_id` auto-backfill on upgrade, fixed `companion_review_devices` `device_row` lookup, enabled `Bank` SMS create/edit in Admin, fixed iOS Shortcuts Prime Bank/TallyPay detection order, and fixed `brands`/`brand_id` timezone lookup in Companion `account-information`.
+
 ## [2.0.2] - 2026-12-17
 
 ### Added

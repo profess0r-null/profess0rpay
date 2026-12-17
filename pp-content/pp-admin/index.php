@@ -2266,6 +2266,67 @@
               font-size: 16px !important;
             }
           }
+          .page-wrapper .page-header .page-title,
+          .page-wrapper .page-header h1,
+          .page-wrapper .page-header h2,
+          .page-wrapper .plf-title,
+          .page-wrapper .su-title {
+            font-size: 30px !important;
+            line-height: 36px !important;
+            font-weight: 700 !important;
+            letter-spacing: -0.02em;
+            color: var(--pp-dark-ink, #09090b) !important;
+          }
+          @media (max-width: 767px) {
+            .page-wrapper .page-header .page-title,
+            .page-wrapper .page-header h1,
+            .page-wrapper .page-header h2,
+            .page-wrapper .plf-title,
+            .page-wrapper .su-title {
+              font-size: 24px !important;
+              line-height: 30px !important;
+            }
+          }
+          .page-wrapper .form-control,
+          .page-wrapper .form-select {
+            border-radius: 8px;
+            border-color: rgba(15, 23, 42, 0.14);
+            box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+            transition: border-color .15s ease, box-shadow .15s ease;
+          }
+          .page-wrapper .form-control:focus,
+          .page-wrapper .form-select:focus {
+            border-color: #2563eb;
+            box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.06), 0 0 0 3px rgba(37, 99, 235, 0.14);
+          }
+          .page-wrapper .input-group {
+            border-radius: 8px;
+            box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.06);
+          }
+          .page-wrapper .input-group .form-control,
+          .page-wrapper .input-group .input-group-text {
+            box-shadow: none;
+            border-color: rgba(15, 23, 42, 0.14);
+          }
+          .page-wrapper .input-group:focus-within {
+            box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.06), 0 0 0 3px rgba(37, 99, 235, 0.14);
+          }
+          .page-wrapper .input-group:focus-within .form-control,
+          .page-wrapper .input-group:focus-within .input-group-text {
+            border-color: #2563eb;
+          }
+          [data-bs-theme="dark"] .page-wrapper .form-control,
+          [data-bs-theme="dark"] .page-wrapper .form-select {
+            border-color: rgba(255, 255, 255, 0.14);
+            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+          }
+          [data-bs-theme="dark"] .page-wrapper .input-group {
+            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+          }
+          [data-bs-theme="dark"] .page-wrapper .input-group .form-control,
+          [data-bs-theme="dark"] .page-wrapper .input-group .input-group-text {
+            border-color: rgba(255, 255, 255, 0.14);
+          }
         </style>
         <header class="navbar navbar-expand-md admin-sticky-header pp-topbar d-print-none">
           <div class="pp-topbar-inner">
@@ -3376,6 +3437,8 @@
                         <a href="https://github.com/profess0r-null/profess0rpay#readme" target="_blank" rel="noopener">Documentation</a>
                         <span class="pp-admin-footer-sep">&middot;</span>
                         <a href="https://github.com/profess0r-null/profess0rpay" target="_blank" rel="noopener">Modules</a>
+                        <span class="pp-admin-footer-sep">&middot;</span>
+                        <a href="https://t.me/profess0rpay" target="_blank" rel="noopener">Telegram</a>
                     </div>
                 </div>
             </footer>

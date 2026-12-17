@@ -1099,7 +1099,13 @@
                 'name'     => 'TallyPay',
                 'currency' => 'BDT',
                 'balance_verify' => 'true',
-                'senders'  => ['TallyPay'],
+                'senders'  => ['TallyPay', 'Tally Pay'],
+            ],
+            'dgepay' => [
+                'name'     => 'DGePay',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['DGePay', '09678-000005', '09678000005', '+8809678000005', '8809678000005'],
             ],            
             'ipay' => [
                 'name'     => 'Ipay',
@@ -1160,6 +1166,12 @@
                 'currency' => 'BDT',
                 'balance_verify' => 'false',
                 'senders'  => ['JANATA BANK', 'JANATABANK', 'JBPLC'],
+            ],
+            'prime_bank' => [
+                'name'     => 'Prime Bank',
+                'currency' => 'BDT',
+                'balance_verify' => 'false',
+                'senders'  => ['PRIME BANK', 'PRIMEBANK', 'Prime Bank', 'PrimeBank'],
             ],
         ];
 
@@ -1545,6 +1557,60 @@
                     'map'      => ['amount', 'sender']
                 ],
             ],
+            'prime_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 100,
+                    'pattern'  => '/^(?!Interest\s+amount)(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?credited\s+(?:in|to)\s+(?:your\s+)?(?:account|A\/?C)[#:\s]*([0-9*xX\x{00D7}]+)\s+on\s+([\d]{1,2}-[A-Za-z]{3}-[\d]{2,4}).*?(?:current\s+)?balance\s+is\s+(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/isu',
+                    'map'      => ['amount', 'sender', 'datetime', 'balance']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 90,
+                    'pattern'  => '/^(?!Interest\s+amount)(?:account|A\/?C)[#:\s]*([0-9*xX\x{00D7}]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/isu',
+                    'map'      => ['sender', 'amount']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 80,
+                    'pattern'  => '/^(?!Interest\s+amount)(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?(?:credited|deposit).*?(?:account|A\/?C)[#:\s]*([0-9*xX\x{00D7}]+)/isu',
+                    'map'      => ['amount', 'sender']
+                ],
+            ],
+            'telecash' => [
+                [
+                    'type'     => 'Personal',
+                    'priority' => 100,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+received\s+from\s+([0-9*xX+\-]+)\s+via\s+TallyPay(?:\s+QR)?(?:\s+payment)?\.?\s*A\/?c\s+balance:\s*(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\.?\s*T(?:xn|rx)\s*ID:\s*([A-Z0-9]+)(?:\s+(\d{1,2}\s+[A-Za-z]{3}\s+\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?))?/is',
+                    'map'      => ['amount', 'sender', 'balance', 'trxid', 'datetime']
+                ],
+                [
+                    'type'     => 'Personal',
+                    'priority' => 80,
+                    'pattern'  => '/(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)\s+received\s+from\s+([0-9*xX+\-]+).*?T(?:xn|rx)\s*ID:\s*([A-Z0-9]+)/is',
+                    'map'      => ['amount', 'sender', 'trxid']
+                ],
+            ],
+            'dgepay' => [
+                [
+                    'type'     => 'Personal',
+                    'priority' => 100,
+                    'pattern'  => '/(?:প্রিয়|প্রিয়).*?আমরা\s+.+?\s+থেকে\s*(?:৳|Tk\.?|BDT)?\s*([\d,]+(?:\.\d{1,2})?)\s*(?:পেয়েছি|পেয়েছি).*?ব্যাংক\s*অ্যাকাউন্ট[:\s]*([0-9*xX\x{00D7}\-]+).*?T(?:xn|rx)\s*ID[:\s]*([A-Z0-9]+)/isu',
+                    'map'      => ['amount', 'sender', 'trxid']
+                ],
+                [
+                    'type'     => 'Personal',
+                    'priority' => 95,
+                    'pattern'  => '/Dear\s+.+?,\s*We\s+have\s+received\s+(?:৳|Tk\.?|BDT)?\s*([\d,]+(?:\.\d{1,2})?)\s+from\s+[^,]+?,\s*(?:Bank\s*)?A(?:ccount|\/?c)[:\s]*([0-9*xX\x{00D7}\-]+).*?T(?:xn|rx)\s*ID[:\s]*([A-Z0-9]+)/isu',
+                    'map'      => ['amount', 'sender', 'trxid']
+                ],
+                [
+                    'type'     => 'Personal',
+                    'priority' => 90,
+                    'pattern'  => '/Dear\s+.+?,\s*We\s+have\s+received\s+(?:৳|Tk\.?|BDT)?\s*([\d,]+(?:\.\d{1,2})?)\s+from\s+([^,]+?),\s*T(?:xn|rx)\s*ID[:\s]*([A-Z0-9]+)/isu',
+                    'map'      => ['amount', 'sender', 'trxid']
+                ],
+            ],
 
         ];
 
@@ -1596,6 +1662,140 @@
         return false;
     }
 
+    function pp_parse_sms_body_temporal(array $parsedResult, string $rawBody): array {
+        $tzDhaka = new DateTimeZone('Asia/Dhaka');
+        $candidates = [];
+        $bodyDt = trim((string)($parsedResult['datetime'] ?? ''));
+        if ($bodyDt !== '' && $bodyDt !== '--') {
+            $candidates[] = $bodyDt;
+        }
+        $text = trim($rawBody !== '' ? $rawBody : (string)($parsedResult['raw'] ?? ''));
+        if ($text !== '') {
+            $dtPatterns = [
+                '/\b(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}[\s,T@]+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\b/i',
+                '/\b(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}[\s,@]+\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M)\b/i',
+                '/\b(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}[\s,@]+\d{1,2}:\d{2}(?::\d{2})?)\b/i',
+                '/\b(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}[\s,@]+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\b/i',
+                '/\b(\d{1,2}-[A-Za-z]{3,9}-\d{2,4}[\s,@]+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\b/i',
+            ];
+            foreach ($dtPatterns as $rp) {
+                if (preg_match($rp, $text, $rm)) {
+                    $candidates[] = trim($rm[1]);
+                }
+            }
+        }
+
+        // Phase 1: Try full Date + Time formats first
+        $fullFormats = [
+            'Y-m-d H:i:s', 'Y-m-d H:i', 'Y/m/d H:i:s', 'Y/m/d H:i',
+            'Y-m-d h:i:s A', 'Y-m-d h:i A',
+            'd-m-Y h:i:s A', 'd-m-Y h:i A', 'd/m/Y h:i:s A', 'd/m/Y h:i A',
+            'd-m-y h:i:s A', 'd-m-y h:i A', 'd/m/y h:i:s A', 'd/m/y h:i A',
+            'd-m-Y H:i:s',   'd-m-Y H:i',   'd/m/Y H:i:s',   'd/m/Y H:i',
+            'd-m-y H:i:s',   'd-m-y H:i',   'd/m/y H:i:s',   'd/m/y H:i',
+            'd M y H:i:s',   'j M y H:i:s', 'd M Y H:i:s',   'j M Y H:i:s',
+            'd M y H:i',     'j M y H:i',   'd M Y H:i',     'j M Y H:i',
+            'd M y h:i:s A', 'j M y h:i:s A', 'd M Y h:i:s A', 'j M Y h:i:s A',
+            'd M y h:i A',   'j M y h:i A', 'd M Y h:i A',   'j M Y h:i A',
+            'd-M-y H:i:s',   'j-M-y H:i:s', 'd-M-Y H:i:s',   'j-M-Y H:i:s',
+            'd-M-y H:i',     'j-M-y H:i',   'd-M-Y H:i',     'j-M-Y H:i',
+            'd-M-y h:i:s A', 'j-M-y h:i:s A', 'd-M-Y h:i:s A', 'j-M-Y h:i:s A',
+            'd-M-y h:i A',   'j-M-y h:i A', 'd-M-Y h:i A',   'j-M-Y h:i A',
+        ];
+        foreach (array_unique($candidates) as $cand) {
+            $clean = preg_replace('/\s+/', ' ', str_replace(['@', ',', 'T'], ' ', trim($cand)));
+            if (strpos($clean, ':') === false) continue;
+            foreach ($fullFormats as $fmt) {
+                $dt = DateTimeImmutable::createFromFormat('!' . $fmt, $clean, $tzDhaka);
+                if ($dt !== false) {
+                    $errs = DateTimeImmutable::getLastErrors();
+                    if (empty($errs['warning_count']) && empty($errs['error_count'])) {
+                        $ts = $dt->getTimestamp();
+                        if ($ts > 1577836800) {
+                            return ['mode' => 'datetime', 'ts' => $ts, 'day' => $dt->format('Y-m-d'), 'raw' => $clean];
+                        }
+                    }
+                }
+            }
+        }
+
+        // Phase 2: Try Date-Only formats (letter month OR numeric month)
+        $dateCandidates = [];
+        if ($bodyDt !== '' && $bodyDt !== '--' && strpos($bodyDt, ':') === false) {
+            $dateCandidates[] = $bodyDt;
+        }
+        if ($text !== '') {
+            $datePatterns = [
+                '/\b(\d{1,2}-[A-Za-z]{3}-\d{2,4})\b/i',
+                '/\b(\d{1,2}\s+[A-Za-z]{3}\s+\d{2,4})\b/i',
+                '/\b(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})\b/',
+                '/\b(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})\b/',
+            ];
+            foreach ($datePatterns as $dp) {
+                if (preg_match($dp, $text, $dm)) {
+                    $dateCandidates[] = trim($dm[1]);
+                }
+            }
+        }
+        $dateOnlyFormats = [
+            'j-M-Y', 'd-M-Y', 'j-M-y', 'd-M-y',
+            'j M Y', 'd M Y', 'j M y', 'd M y',
+            'Y-m-d', 'Y/m/d',
+            'd-m-Y', 'd/m/Y', 'd-m-y', 'd/m/y',
+        ];
+        foreach (array_unique($dateCandidates) as $cand) {
+            $clean = preg_replace('/\s+/', ' ', trim($cand));
+            foreach ($dateOnlyFormats as $fmt) {
+                $dt = DateTimeImmutable::createFromFormat('!' . $fmt, $clean, $tzDhaka);
+                if ($dt !== false) {
+                    $errs = DateTimeImmutable::getLastErrors();
+                    if (empty($errs['warning_count']) && empty($errs['error_count'])) {
+                        $y = (int)$dt->format('Y');
+                        if ($y >= 2020 && $y <= 2100) {
+                            return ['mode' => 'date_only', 'ts' => null, 'day' => $dt->format('Y-m-d'), 'raw' => $clean];
+                        }
+                    }
+                }
+            }
+        }
+
+        return ['mode' => 'none', 'ts' => null, 'day' => null, 'raw' => null];
+    }
+
+    function pp_validate_sms_temporal(array $parsedResult, string $rawBody, ?int $nowTs = null): array {
+        $now = $nowTs ?? time();
+        $temporal = pp_parse_sms_body_temporal($parsedResult, $rawBody);
+        $tz = new DateTimeZone('Asia/Dhaka');
+        $dhakaNow = (new DateTimeImmutable('@' . $now))->setTimezone($tz);
+        $today = $dhakaNow->format('Y-m-d');
+
+        if ($temporal['mode'] === 'datetime' && $temporal['ts'] !== null) {
+            if ($temporal['ts'] > $now + 180) {
+                return [
+                    'ok' => false,
+                    'reason' => "SMS timestamp ({$temporal['raw']}) is in the future. Held for manual review.",
+                    'temporal' => $temporal,
+                ];
+            }
+            return ['ok' => true, 'reason' => null, 'temporal' => $temporal];
+        }
+
+        if ($temporal['mode'] === 'date_only' && $temporal['day'] !== null) {
+            $yesterday = $dhakaNow->modify('-1 day')->format('Y-m-d');
+            $isMidnightGrace = ($temporal['day'] === $yesterday && $dhakaNow->format('H:i:s') <= '00:03:00');
+            if ($temporal['day'] !== $today && !$isMidnightGrace) {
+                return [
+                    'ok' => false,
+                    'reason' => "SMS date ({$temporal['day']}) does not match today ({$today}). Held for manual review.",
+                    'temporal' => $temporal,
+                ];
+            }
+            return ['ok' => true, 'reason' => null, 'temporal' => $temporal];
+        }
+
+        return ['ok' => true, 'reason' => null, 'temporal' => $temporal];
+    }
+
     function pp_resolve_sms_created_date(array $smsItem, array $parsedResult, string $nowUtc): string {
         $nowTs = strtotime($nowUtc . ' UTC') ?: time();
         $candidates = [$nowTs];
@@ -1607,67 +1807,24 @@
             if (is_numeric($raw)) {
                 $ts = (int) $raw;
                 if ($ts > 20000000000) $ts = (int) floor($ts / 1000);
-                if ($ts > 1577836800 && $ts <= $nowTs + 300) {
+                if ($ts > 1577836800 && $ts <= $nowTs + 180) {
                     $candidates[] = $ts;
                     break;
                 }
             } elseif (is_string($raw)) {
                 $ts = strtotime($raw);
-                if ($ts !== false && $ts > 1577836800 && $ts <= $nowTs + 300) {
+                if ($ts !== false && $ts > 1577836800 && $ts <= $nowTs + 180) {
                     $candidates[] = $ts;
                     break;
                 }
             }
         }
 
-        // Layer 2: Parsed datetime OR universal scan of raw SMS body (Asia/Dhaka -> UTC)
+        // Layer 2: Full Date + Time from SMS body (Asia/Dhaka -> UTC). Date-only SMS keeps receipt timestamp.
         $rawBody = (string)($parsedResult['raw'] ?? ($smsItem['message'] ?? ''));
-        $dtStrings = [];
-        $bodyDt = trim((string)($parsedResult['datetime'] ?? ''));
-        if ($bodyDt !== '' && $bodyDt !== '--') {
-            $dtStrings[] = $bodyDt;
-        }
-        if ($rawBody !== '') {
-            $rawPatterns = [
-                '/\b(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M)\b/i',
-                '/\b(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?)\b/i',
-                '/\b(\d{1,2}\s+[A-Za-z]{3}\s+\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\b/i',
-                '/\b(\d{1,2}-[A-Za-z]{3}-\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)?)\b/i',
-            ];
-            foreach ($rawPatterns as $rp) {
-                if (preg_match($rp, $rawBody, $rm)) {
-                    $dtStrings[] = trim($rm[1]);
-                }
-            }
-        }
-        if (!empty($dtStrings)) {
-            $tzDhaka = new DateTimeZone('Asia/Dhaka');
-            $formats = [
-                'd-m-Y h:i:s A', 'd-m-Y h:i A', 'd/m/Y h:i:s A', 'd/m/Y h:i A',
-                'd-m-y h:i:s A', 'd-m-y h:i A', 'd/m/y h:i:s A', 'd/m/y h:i A',
-                'd-m-Y H:i:s',   'd-m-Y H:i',   'd/m/Y H:i:s',   'd/m/Y H:i',
-                'd-m-y H:i:s',   'd-m-y H:i',   'd/m/y H:i:s',   'd/m/y H:i',
-                'd M y H:i:s',   'j M y H:i:s', 'd M Y H:i:s',   'j M Y H:i:s',
-                'd M y H:i',     'j M y H:i',   'd M Y H:i',     'j M Y H:i',
-                'd M y h:i:s A', 'd M Y h:i:s A',
-                'd-M-y H:i:s',   'd-M-Y H:i:s', 'd-M-y', 'j-M-y', 'd-M-Y', 'j-M-Y',
-            ];
-            foreach (array_unique($dtStrings) as $cand) {
-                $bodyDtClean = preg_replace('/\s+/', ' ', str_replace('@', ' ', trim($cand)));
-                foreach ($formats as $fmt) {
-                    $dt = DateTimeImmutable::createFromFormat('!' . $fmt, $bodyDtClean, $tzDhaka);
-                    if ($dt !== false) {
-                        $errs = DateTimeImmutable::getLastErrors();
-                        if (empty($errs['warning_count']) && empty($errs['error_count'])) {
-                            $ts = $dt->getTimestamp();
-                            if ($ts > 1577836800 && $ts <= $nowTs + 300) {
-                                $candidates[] = $ts;
-                                break 2;
-                            }
-                        }
-                    }
-                }
-            }
+        $temporal = pp_parse_sms_body_temporal($parsedResult, $rawBody);
+        if ($temporal['mode'] === 'datetime' && $temporal['ts'] !== null && $temporal['ts'] > 1577836800 && $temporal['ts'] <= $nowTs + 180) {
+            $candidates[] = $temporal['ts'];
         }
 
         return gmdate('Y-m-d H:i:s', min($candidates));
@@ -1812,6 +1969,140 @@
         return '--';
     }
 
+    function pp_resolve_banglaqr_unique_amount(array $txn, string $gatewayId, array $options, float $baseAmount, bool $isDynamic): float {
+        global $db_prefix;
+        if (!$isDynamic) return $baseAmount;
+        if (($options['verification_mode'] ?? 'auto') !== 'auto') return $baseAmount;
+        if (($options['unique_amount'] ?? 'enable') !== 'enable') return $baseAmount;
+
+        $txnId = (int)($txn['id'] ?? 0);
+        $txnRef = trim((string)($txn['ref'] ?? ''));
+        $brandId = trim((string)($txn['brand_id'] ?? ($txn['brandId'] ?? '')));
+        if ($brandId === '' || $gatewayId === '') return $baseAmount;
+
+        $basePaisa = (int)round($baseAmount * 100);
+        $baseStr = number_format($basePaisa / 100, 2, '.', '');
+
+        $inMeta = $txn['metadata'] ?? null;
+        if (is_string($inMeta)) {
+            $inMeta = json_decode($inMeta, true);
+        }
+        if (is_array($inMeta) && !empty($inMeta['_bqr_unique_amount']) && ($inMeta['_bqr_unique_gw'] ?? '') === $gatewayId && ($inMeta['_bqr_unique_base'] ?? '') === $baseStr) {
+            $savedPaisa = (int)round(((float)$inMeta['_bqr_unique_amount']) * 100);
+            if ($savedPaisa >= $basePaisa && ($savedPaisa - $basePaisa) <= 99) {
+                return (float)$inMeta['_bqr_unique_amount'];
+            }
+        }
+
+        try {
+            $db = connectDatabase();
+            if ($txnId <= 0 && $txnRef !== '') {
+                $idStmt = $db->prepare("SELECT id FROM `{$db_prefix}transaction` WHERE ref = ? AND brand_id = ? LIMIT 1");
+                $idStmt->execute([$txnRef, $brandId]);
+                $txnId = (int)$idStmt->fetchColumn();
+            }
+            if ($txnId <= 0) return $baseAmount;
+
+            $lockKey = hash('sha256', 'bqr-uniq:' . $db_prefix . ':' . $brandId . ':' . $gatewayId);
+            $lockStmt = $db->prepare('SELECT GET_LOCK(?, 3)');
+            $lockStmt->execute([$lockKey]);
+            $locked = ((int)$lockStmt->fetchColumn() === 1);
+
+            try {
+                // Re-read fresh metadata from DB under lock so existing merchant metadata is never overwritten
+                $selfStmt = $db->prepare("SELECT metadata FROM `{$db_prefix}transaction` WHERE id = ? LIMIT 1");
+                $selfStmt->execute([$txnId]);
+                $freshMetaRaw = $selfStmt->fetchColumn();
+                $meta = is_string($freshMetaRaw) ? json_decode($freshMetaRaw, true) : [];
+                if (!is_array($meta)) $meta = [];
+
+                if (!empty($meta['_bqr_unique_amount']) && ($meta['_bqr_unique_gw'] ?? '') === $gatewayId && ($meta['_bqr_unique_base'] ?? '') === $baseStr) {
+                    $savedPaisa = (int)round(((float)$meta['_bqr_unique_amount']) * 100);
+                    if ($savedPaisa >= $basePaisa && ($savedPaisa - $basePaisa) <= 99) {
+                        return (float)$meta['_bqr_unique_amount'];
+                    }
+                }
+
+                $cutoff = gmdate('Y-m-d H:i:s', time() - 1800);
+                $stmt = $db->prepare("SELECT id, amount, local_net_amount, metadata FROM `{$db_prefix}transaction`
+                    WHERE brand_id = ? AND id <> ? AND status IN ('initiated', 'pending') AND updated_date >= ?");
+                $stmt->execute([$brandId, $txnId, $cutoff]);
+                $usedPaisa = [];
+                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    $rMeta = json_decode((string)($row['metadata'] ?? ''), true);
+                    if (is_array($rMeta) && !empty($rMeta['_bqr_unique_amount'])) {
+                        $usedPaisa[(int)round(((float)$rMeta['_bqr_unique_amount']) * 100)] = true;
+                    } else {
+                        $rAmt = (float)($row['local_net_amount'] ?? $row['amount'] ?? 0);
+                        if ($rAmt > 0) $usedPaisa[(int)round($rAmt * 100)] = true;
+                    }
+                }
+
+                $chosenPaisa = $basePaisa;
+                if (isset($usedPaisa[$basePaisa])) {
+                    $preferredOffsets = [15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95];
+                    $allOffsets = array_merge($preferredOffsets, array_diff(range(11, 99), $preferredOffsets));
+                    foreach ($allOffsets as $off) {
+                        if (!isset($usedPaisa[$basePaisa + $off])) {
+                            $chosenPaisa = $basePaisa + $off;
+                            break;
+                        }
+                    }
+                }
+
+                $chosenStr = number_format($chosenPaisa / 100, 2, '.', '');
+                $meta['_bqr_unique_amount'] = $chosenStr;
+                $meta['_bqr_unique_gw'] = $gatewayId;
+                $meta['_bqr_unique_base'] = $baseStr;
+
+                $upd = $db->prepare("UPDATE `{$db_prefix}transaction` SET metadata = ?, updated_date = ? WHERE id = ?");
+                $upd->execute([json_encode($meta, JSON_UNESCAPED_UNICODE), getCurrentDatetime('Y-m-d H:i:s'), $txnId]);
+
+                return (float)$chosenStr;
+            } finally {
+                if ($locked) {
+                    $rel = $db->prepare('SELECT RELEASE_LOCK(?)');
+                    $rel->execute([$lockKey]);
+                }
+            }
+        } catch (Throwable $e) {
+            return $baseAmount;
+        }
+    }
+
+    function pp_bank_sms_date_matches_order(string $senderKey, string $smsMessage, string $orderCreatedUtc, ?int $nowTs = null): bool {
+        $parsed = MFSMessageVerified($senderKey, $smsMessage);
+        $temporal = pp_parse_sms_body_temporal(is_array($parsed) ? $parsed : [], $smsMessage);
+        if ($temporal['mode'] === 'none') return true;
+
+        $now = $nowTs ?? time();
+        $tz = new DateTimeZone('Asia/Dhaka');
+        $dhakaNow = (new DateTimeImmutable('@' . $now))->setTimezone($tz);
+        $today = $dhakaNow->format('Y-m-d');
+
+        if ($temporal['mode'] === 'datetime' && $temporal['ts'] !== null) {
+            if ($temporal['ts'] > $now + 180) return false;
+            $orderTs = strtotime($orderCreatedUtc . ' UTC');
+            if ($orderTs !== false && $temporal['ts'] < $orderTs - 60) return false;
+            return true;
+        }
+
+        $receiptDay = $temporal['day'];
+        if ($receiptDay === null) return true;
+        if ($receiptDay > $today) return false;
+
+        $orderDay = convertUTCtoUserTZ($orderCreatedUtc, 'Asia/Dhaka', 'Y-m-d');
+        if ($receiptDay === $orderDay) return true;
+
+        // Allow yesterday ONLY if the order was created within 3 minutes of midnight (00:00-00:03 Asia/Dhaka)
+        $orderTimeStr = convertUTCtoUserTZ($orderCreatedUtc, 'Asia/Dhaka', 'H:i:s');
+        $yesterday = (new DateTimeImmutable($orderDay . ' 00:00:00', $tz))->modify('-1 day')->format('Y-m-d');
+        if ($receiptDay === $yesterday && $orderTimeStr <= '00:03:00') {
+            return true;
+        }
+        return false;
+    }
+
     function pp_try_auto_verify_pending_bank_sms(string $sender_key, string $masked_account, $amount, string $sms_trx_id, ?string $requiredRef = null): bool {
         global $db_prefix;
         if ($sender_key === '' || $masked_account === '') return false;
@@ -1826,6 +2117,7 @@
             'eastern_bank' => 'eastern-bank',
             'ucb_bank'     => 'ucb-bank',
             'janata_bank'  => 'janata-bank',
+            'prime_bank'   => 'prime-bank',
         ];
         if (!isset($slugMap[$sender_key])) return false;
         $slug = $slugMap[$sender_key];
@@ -1837,14 +2129,6 @@
         $smsRow = $smsStmt->fetch(PDO::FETCH_ASSOC);
         $receivedAt = $smsRow['created_date'] ?? '';
         if (!$smsRow || $receivedAt === '' || $receivedAt === '--') return false;
-        $receiptDay = null;
-        if ($sender_key === 'city_bank') {
-            $parsed = MFSMessageVerified($sender_key, (string) ($smsRow['message'] ?? ''));
-            $date = $parsed['datetime'] ?? '';
-            $format = preg_match('/-\d{2}$/', $date) ? '!j-M-y' : '!j-M-Y';
-            $day = DateTimeImmutable::createFromFormat($format, $date);
-            if ($day) $receiptDay = $day->format('Y-m-d');
-        }
 
         $table = pp_bank_auto_checkout_table();
         $gwRes = json_decode(getData($db_prefix.'gateways', 'WHERE slug = :slug AND status = "active"', '* FROM', [':slug' => $slug]), true);
@@ -1886,9 +2170,9 @@
             $tolerance = $brandRes['response'][0]['payment_tolerance'] ?? 0;
 
             foreach ($orders->fetchAll(PDO::FETCH_ASSOC) as $txn) {
-                $dhakaCreatedDay = convertUTCtoUserTZ($txn['created_date'], 'Asia/Dhaka', 'Y-m-d');
-                $dhakaGraceDay = date('Y-m-d', strtotime($dhakaCreatedDay . ' 00:00:00') - 3600);
-                if ($receiptDay !== null && $receiptDay < $dhakaGraceDay) continue;
+                if (!pp_bank_sms_date_matches_order($sender_key, (string)($smsRow['message'] ?? ''), (string)($txn['created_date'] ?? ''))) {
+                    continue;
+                }
                 $reference = trim((string) ($txn['trx_id'] ?? ''));
                 if ($txn['status'] === 'pending' && $reference !== '' && $reference !== '--'
                     && !str_starts_with($reference, 'BNK-REQ-') && strcasecmp($reference, $sms_trx_id) !== 0) {
@@ -6408,7 +6692,7 @@
                                         clearInterval(timerInterval);
                                         
                                         if (data.status === "pending") {
-                                            window.location.href = data.redirect ? data.redirect : "'.$final_return_url.'";
+                                            window.location.href = data.redirect ? data.redirect : '.json_encode($final_return_url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).';
                                             return;
                                         }
 
@@ -6459,8 +6743,8 @@
                                         let redirectTimer = 5;
                                         if(successTimerVal) successTimerVal.textContent = redirectTimer;
                                         
-                                        const merchantUrl = "'.$real_return_url.'";
-                                        let finalRedirect = data.redirect ? data.redirect : "'.$final_return_url.'";
+                                        const merchantUrl = '.json_encode($real_return_url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).';
+                                        let finalRedirect = data.redirect ? data.redirect : '.json_encode($final_return_url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).';
                                         if (merchantUrl !== "" && merchantUrl !== "--") {
                                             finalRedirect = merchantUrl + (merchantUrl.includes("?") ? "&" : "?") + "pp_status=completed&transaction_ref='.$data['transaction']['ref'].'";
                                         }
@@ -6558,7 +6842,7 @@
                                         clearInterval(timerInterval);
 
                                         if (data.status === "pending") {
-                                            window.location.href = data.redirect ? data.redirect : "'.$final_return_url.'";
+                                            window.location.href = data.redirect ? data.redirect : '.json_encode($final_return_url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).';
                                             return;
                                         }
 
@@ -6612,8 +6896,8 @@
                                         let redirectTimer = 5;
                                         if(successTimerVal) successTimerVal.textContent = redirectTimer;
                                         
-                                        const merchantUrl = "'.$real_return_url.'";
-                                        let finalRedirect = data.redirect ? data.redirect : "'.$final_return_url.'";
+                                        const merchantUrl = '.json_encode($real_return_url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).';
+                                        let finalRedirect = data.redirect ? data.redirect : '.json_encode($final_return_url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).';
                                         if (merchantUrl !== "" && merchantUrl !== "--") {
                                             finalRedirect = merchantUrl + (merchantUrl.includes("?") ? "&" : "?") + "pp_status=completed&transaction_ref='.$data['transaction']['ref'].'";
                                         }

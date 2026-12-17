@@ -28,29 +28,26 @@ echo str_replace(
 #gw-workspace .gw-toolbar-right{display:flex;align-items:center;gap:10px;margin-left:auto}
 #gw-workspace .gw-sort-btn{width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:var(--pp-dark-muted, #71717a);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s,color .15s}
 #gw-workspace .gw-sort-btn:hover{background:var(--pp-dark-soft, #f4f4f5);color:var(--pp-dark-ink, #09090b)}
-#gw-workspace .gw-sort-btn[aria-pressed="true"]{background:var(--pp-dark-blue-bg, #eff6ff);color:var(--sms-accent)}
-#gw-workspace .gw-sort-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
-#gw-workspace .gw-reorder-bar{display:inline-flex;align-items:center;gap:8px;padding:3px 10px;border-radius:8px;background:var(--pp-dark-blue-bg, #eff6ff);border:1px solid var(--pp-dark-blue-line, #bfdbfe);color:var(--pp-dark-blue, #1d4ed8);font-size:12.5px;font-weight:500}
+#gw-workspace .gw-sort-btn[aria-pressed="true"]{background:transparent;color:var(--pp-dark-muted, #71717a)}
+#gw-workspace .gw-sort-btn[aria-pressed="true"]:hover{background:var(--pp-dark-soft, #f4f4f5);color:var(--pp-dark-ink, #09090b)}
+#gw-workspace .gw-sort-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+#gw-workspace .gw-reorder-bar{padding:10px 18px;border-top:1px solid var(--pp-dark-line, #f4f4f5);background:var(--pp-dark-surface, #fff);color:var(--pp-dark-muted, #71717a);font-size:13px;font-weight:400;line-height:1.4}
 #gw-workspace .gw-reorder-bar[hidden]{display:none}
-#gw-workspace .gw-reorder-done{border:1px solid var(--pp-dark-line-strong, #d4d4d8);background:var(--pp-dark-surface, #fff);color:var(--pp-dark-ink, #09090b);border-radius:6px;padding:2px 9px;font-size:12px;font-weight:600;cursor:pointer;line-height:18px}
-#gw-workspace .gw-reorder-done:hover{background:var(--pp-dark-soft, #f4f4f5)}
 #gw-workspace table{width:100%;margin:0}
-#gw-workspace table th{text-transform:none;letter-spacing:normal;line-height:20px;font-weight:600;color:var(--pp-dark-ink, #09090b);background:var(--pp-dark-soft, #fafafa)}
-#gw-workspace table td{font-weight:400;box-shadow:none;vertical-align:middle}
-#gw-workspace table tbody tr{height:auto;transition:background .12s,opacity .12s}
-#gw-workspace table tbody tr.gw-dragging{opacity:.42;background:var(--pp-dark-blue-bg, #eff6ff)!important}
+#gw-workspace table th{text-transform:none;letter-spacing:normal;line-height:20px;font-weight:600;color:var(--pp-dark-ink, #09090b);background:var(--pp-dark-soft, #fafafa);border-top:1px solid var(--pp-dark-line, #f4f4f5);border-bottom:1px solid var(--pp-dark-line, #f4f4f5)}
+#gw-workspace table td{font-weight:400;box-shadow:none;vertical-align:middle;border-bottom:1px solid var(--pp-dark-line, #f4f4f5)}
+#gw-workspace table tbody tr:last-child td{border-bottom:0}
+#gw-workspace table tbody tr{height:auto;transition:background-color .14s ease}
+#gw-workspace table tbody tr:hover{background:var(--pp-dark-soft, #fafafa)}
+#gw-workspace table tbody tr.gw-sortable-ghost{opacity:.35;background:var(--pp-dark-soft, #f4f4f5)!important}
 #gw-workspace .gw-th-sort{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;user-select:none}
 #gw-workspace .gw-th-sort:hover{color:var(--sms-accent)}
 #gw-workspace .gw-th-sort svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.45;transition:opacity .15s,color .15s}
 #gw-workspace .gw-th-sort.is-active svg{opacity:1;color:var(--sms-accent)}
-#gw-workspace .gw-drag-controls{display:inline-flex;align-items:center;gap:2px}
-#gw-workspace .gw-drag-handle{display:inline-flex;align-items:center;justify-content:center;width:22px;height:26px;color:var(--pp-dark-muted, #71717a);cursor:grab;border-radius:5px}
+#gw-workspace .gw-drag-handle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;color:var(--pp-dark-muted, #9ca3af);cursor:grab;border-radius:6px;transition:color .14s ease,background-color .14s ease}
+#gw-workspace .gw-drag-handle:hover{color:var(--pp-dark-ink, #18181b);background:var(--pp-dark-soft, #f4f4f5)}
 #gw-workspace .gw-drag-handle:active{cursor:grabbing}
-#gw-workspace .gw-drag-handle svg{width:14px;height:14px;fill:currentColor}
-#gw-workspace .gw-move-btn{display:inline-flex;align-items:center;justify-content:center;width:20px;height:22px;border:0;background:transparent;color:var(--pp-dark-muted, #71717a);border-radius:4px;cursor:pointer;padding:0}
-#gw-workspace .gw-move-btn:hover:not(:disabled){background:var(--pp-dark-raised, #e4e4e7);color:var(--pp-dark-ink, #09090b)}
-#gw-workspace .gw-move-btn:disabled{opacity:.28;cursor:not-allowed}
-#gw-workspace .gw-move-btn svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#gw-workspace .gw-drag-handle svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #gw-workspace .sms-check{padding-right:0!important}
 #gw-workspace .sms-search{font-weight:400}
 #gw-workspace .sms-search input{box-shadow:none}
@@ -82,17 +79,21 @@ echo str_replace(
 #gw-workspace .sms-columns-menu{z-index:1060}
 #gw-workspace.gw-hide-currency [data-column="currency"],
 #gw-workspace.gw-hide-status [data-column="status"]{display:none}
-#gw-workspace.gw-is-reordering .select-all{display:none}
-#gw-workspace.gw-is-reordering tbody tr[draggable="true"]{cursor:grab}
-[data-bs-theme="dark"] #gw-workspace table th{background:#18181b;color:#f4f4f5}
+#gw-workspace.gw-is-reordering .select-all,
+#gw-workspace.gw-is-reordering .sms-action-cell{display:none}
+#gw-workspace.gw-is-reordering tbody tr[data-id]{cursor:grab;user-select:none}
+[data-bs-theme="dark"] #gw-workspace table th{background:#18181b;color:#f4f4f5;border-color:#27272a}
+[data-bs-theme="dark"] #gw-workspace table td{border-color:#27272a}
+[data-bs-theme="dark"] #gw-workspace table tbody tr:hover{background:#1f1f23}
+[data-bs-theme="dark"] #gw-workspace table tbody tr.gw-sortable-ghost{background:#27272a!important}
 [data-bs-theme="dark"] #gw-workspace .gw-display-name,
 [data-bs-theme="dark"] #gw-workspace .gw-currency{color:#f4f4f5}
 [data-bs-theme="dark"] #gw-workspace .gw-display-sub{color:#a1a1aa}
-[data-bs-theme="dark"] #gw-workspace .gw-sort-btn:hover{background:#27272a;color:#f4f4f5}
-[data-bs-theme="dark"] #gw-workspace .gw-sort-btn[aria-pressed="true"]{background:rgba(37,99,235,.18);color:#60a5fa}
-[data-bs-theme="dark"] #gw-workspace .gw-reorder-bar{background:rgba(37,99,235,.16);border-color:rgba(59,130,246,.35);color:#60a5fa}
-[data-bs-theme="dark"] #gw-workspace .gw-reorder-done{background:#27272a;border-color:#3f3f46;color:#f4f4f5}
-[data-bs-theme="dark"] #gw-workspace .gw-move-btn:hover:not(:disabled){background:#27272a;color:#f4f4f5}
+[data-bs-theme="dark"] #gw-workspace .gw-sort-btn:hover,
+[data-bs-theme="dark"] #gw-workspace .gw-sort-btn[aria-pressed="true"]:hover{background:#27272a;color:#f4f4f5}
+[data-bs-theme="dark"] #gw-workspace .gw-sort-btn[aria-pressed="true"]{background:transparent;color:#a1a1aa}
+[data-bs-theme="dark"] #gw-workspace .gw-reorder-bar{background:#18181b;border-top-color:#27272a;color:#a1a1aa}
+[data-bs-theme="dark"] #gw-workspace .gw-drag-handle:hover{color:#f4f4f5;background:#27272a}
 [data-bs-theme="dark"] #gw-workspace .gw-switch-track{background:#3f3f46}
 [data-bs-theme="dark"] #gw-workspace .sms-confirm p{color:#a1a1aa}
 
@@ -209,12 +210,8 @@ echo str_replace(
                     <div class="sms-toolbar">
                         <div class="gw-toolbar-left">
                             <button type="button" class="gw-sort-btn" id="gw-sort-btn" aria-pressed="false" title="Reorder gateways" aria-label="Reorder gateways">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 16V4m0 0-3 3m3-3 3 3"/><path d="M17 8v12m0 0 3-3m-3 3-3-3"/></svg>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5"/></svg>
                             </button>
-                            <div class="gw-reorder-bar" id="gw-reorder-bar" hidden>
-                                <span>Drag or use arrows to reorder</span>
-                                <button type="button" class="gw-reorder-done" id="gw-reorder-done">Done</button>
-                            </div>
                             <button type="button" class="btn btn-danger bulk-action d-none" data-bs-toggle="modal" data-bs-target="#model-bulkAction">Selected <span id="bulkActionBTN-count">(0)</span></button>
                         </div>
 
@@ -230,6 +227,8 @@ echo str_replace(
                             </div>
                         </div>
                     </div>
+
+                    <div class="gw-reorder-bar" id="gw-reorder-bar" hidden>Drag and drop the records into order.</div>
 
                     <div class="table-responsive sms-table-scroll">
                         <table>
@@ -434,6 +433,7 @@ echo str_replace(
     </div>
 </div>
 
+<script src="<?php echo htmlspecialchars(rtrim($site_url, '/') . '/pp-content/pp-admin/sortable.min.js', ENT_QUOTES, 'UTF-8'); ?>" data-cfasync="false"></script>
 <script data-cfasync="false">
 (function ($) {
     var ENDPOINT_URL = <?php echo json_encode($site_url . $path_admin . '/dashboard'); ?>;
@@ -615,21 +615,18 @@ echo str_replace(
             .filter(Boolean);
         if (!orderedIds.length) return;
 
-        setGlobalLoading(true);
         $.ajax({
             type: 'POST',
             url: ENDPOINT_URL,
             data: { action: 'gateways-reorder', csrf_token: getCsrf(), ordered_ids: JSON.stringify(orderedIds) },
             dataType: 'json',
             success: function (res) {
-                setGlobalLoading(false);
                 syncCsrf(res && res.csrf_token);
                 if (!res || res.status !== 'true') {
                     showNotice('error', res && res.title, (res && res.message) || 'Failed to save order.');
                 }
             },
             error: function () {
-                setGlobalLoading(false);
                 showNotice('error', 'Something Wrong!', 'Failed to save gateway order.');
             }
         });
@@ -651,14 +648,10 @@ echo str_replace(
             : '';
 
         var firstCol = reorderMode
-            ? '<div class="gw-drag-controls">' +
-                  '<span class="gw-drag-handle" title="Drag to reorder" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="5.5" cy="3.5" r="1.2"/><circle cx="10.5" cy="3.5" r="1.2"/><circle cx="5.5" cy="8" r="1.2"/><circle cx="10.5" cy="8" r="1.2"/><circle cx="5.5" cy="12.5" r="1.2"/><circle cx="10.5" cy="12.5" r="1.2"/></svg></span>' +
-                  '<button type="button" class="gw-move-btn gw-move-up" title="Move up"' + (idx === 0 ? ' disabled' : '') + '><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></button>' +
-                  '<button type="button" class="gw-move-btn gw-move-down" title="Move down"' + (idx === totalCount - 1 ? ' disabled' : '') + '><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button>' +
-              '</div>'
+            ? '<span class="gw-drag-handle" title="Drag to reorder" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.75 9h16.5m-16.5 6.75h16.5"/></svg></span>'
             : '<input class="form-check-input m-0 align-middle rowCheckbox" type="checkbox" aria-label="Select ' + name + '">';
 
-        return '<tr data-id="' + id + '"' + (reorderMode ? ' draggable="true"' : '') + '>' +
+        return '<tr data-id="' + id + '">' +
             '<td class="sms-check">' + firstCol + '</td>' +
             '<td data-column="display_name">' +
                 '<div class="gw-display-cell' + (!reorderMode && allowEdit ? ' gw-edit-btn" style="cursor:pointer;" data-id="' + id : '') + '">' +
@@ -728,6 +721,7 @@ echo str_replace(
                 var selectAll = document.querySelector('#gw-workspace .select-all');
                 if (selectAll) selectAll.checked = false;
                 updateSelectionState();
+                syncSortable();
             },
             error: function () {
                 tbody.html('<tr><td colspan="5"><div class="sms-empty"><strong>Unable to load gateways</strong><p class="m-0">Please try again.</p></div></td></tr>');
@@ -812,6 +806,32 @@ echo str_replace(
         load_data_list(1);
     });
 
+    var REORDER_ICON_SORT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5"/></svg>';
+    var REORDER_ICON_DONE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg>';
+    var sortableInstance = null;
+
+    function syncSortable() {
+        if (sortableInstance) {
+            sortableInstance.destroy();
+            sortableInstance = null;
+        }
+        if (!reorderMode || typeof Sortable === 'undefined') return;
+        var tbodyEl = document.querySelector('#gw-workspace .table-data-list');
+        if (!tbodyEl || !tbodyEl.querySelector('tr[data-id]')) return;
+        sortableInstance = Sortable.create(tbodyEl, {
+            animation: 150,
+            draggable: 'tr[data-id]',
+            ghostClass: 'gw-sortable-ghost',
+            filter: 'label.gw-switch, input, button, a',
+            preventOnFilter: false,
+            onEnd: function (evt) {
+                if (evt && evt.oldIndex !== evt.newIndex) {
+                    saveReorderedGateways();
+                }
+            }
+        });
+    }
+
     function setReorderMode(active) {
         if (active && !allowEdit) {
             showNotice('error', 'Access Denied', 'You do not have permission to reorder gateways.');
@@ -824,7 +844,12 @@ echo str_replace(
         var limitSelect = document.querySelector('#gw-workspace .show_limit');
 
         if (workspace) workspace.classList.toggle('gw-is-reordering', reorderMode);
-        if (sortBtn) sortBtn.setAttribute('aria-pressed', reorderMode ? 'true' : 'false');
+        if (sortBtn) {
+            sortBtn.setAttribute('aria-pressed', reorderMode ? 'true' : 'false');
+            sortBtn.setAttribute('title', reorderMode ? 'Finish reordering' : 'Reorder gateways');
+            sortBtn.setAttribute('aria-label', reorderMode ? 'Finish reordering' : 'Reorder gateways');
+            sortBtn.innerHTML = reorderMode ? REORDER_ICON_DONE : REORDER_ICON_SORT;
+        }
         if (bar) bar.hidden = !reorderMode;
 
         if (reorderMode) {
@@ -841,10 +866,6 @@ echo str_replace(
         setReorderMode(!reorderMode);
     });
 
-    $(document).on('click.gwPage', '#gw-reorder-done', function () {
-        setReorderMode(false);
-    });
-
     $(document).on('click.gwPage', '#gw-workspace .gw-th-sort', function () {
         if (reorderMode) return;
         var col = this.getAttribute('data-sort');
@@ -858,45 +879,6 @@ echo str_replace(
             sortDir = 'asc';
         }
         load_data_list(1);
-    });
-
-    $(document).on('click.gwPage', '#gw-workspace .gw-move-up, #gw-workspace .gw-move-down', function () {
-        var row = this.closest('tr[data-id]');
-        if (!row) return;
-        var isUp = this.classList.contains('gw-move-up');
-        var sibling = isUp ? row.previousElementSibling : row.nextElementSibling;
-        if (!sibling || !sibling.hasAttribute('data-id')) return;
-        if (isUp) {
-            row.parentNode.insertBefore(row, sibling);
-        } else {
-            row.parentNode.insertBefore(sibling, row);
-        }
-        updateMoveButtonsState();
-        saveReorderedGateways();
-    });
-
-    $(document).on('dragstart.gwPage', '#gw-workspace.gw-is-reordering tbody tr[draggable="true"]', function (e) {
-        draggedRow = this;
-        this.classList.add('gw-dragging');
-        if (e.originalEvent && e.originalEvent.dataTransfer) {
-            e.originalEvent.dataTransfer.effectAllowed = 'move';
-            e.originalEvent.dataTransfer.setData('text/plain', this.getAttribute('data-id') || '');
-        }
-    });
-
-    $(document).on('dragover.gwPage', '#gw-workspace.gw-is-reordering tbody tr[draggable="true"]', function (e) {
-        if (!draggedRow || draggedRow === this) return;
-        e.preventDefault();
-        var rect = this.getBoundingClientRect();
-        var after = (e.originalEvent.clientY - rect.top) > (rect.height / 2);
-        this.parentNode.insertBefore(draggedRow, after ? this.nextSibling : this);
-    });
-
-    $(document).on('dragend.gwPage', '#gw-workspace.gw-is-reordering tbody tr[draggable="true"]', function () {
-        this.classList.remove('gw-dragging');
-        draggedRow = null;
-        updateMoveButtonsState();
-        saveReorderedGateways();
     });
 
     $(document).on('input.gwPage search.gwPage', '#gw-workspace .search_input', function () {

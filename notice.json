@@ -1,5 +1,5 @@
 {
-  "active": true,
+  "active": false,
   "id": "release-v202-app-v203-update",
   "type": "info",
   "scope": "dashboard",

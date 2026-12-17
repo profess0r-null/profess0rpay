@@ -49,9 +49,11 @@
             $dev = json_decode(getData($db_prefix.'device', 'WHERE device_id = "'.escape_string((string)$deviceId).'"'), true);
             if (!empty($dev['response'][0]['brand_id']) && (string)$dev['response'][0]['brand_id'] === (string)$currentBrandId) return true;
             try {
+                $devRowId = (int)($dev['response'][0]['id'] ?? 0);
+                if ($devRowId <= 0) return false;
                 $db = connectDatabase();
-                $stmt = $db->prepare("SELECT brand_id FROM {$db_prefix}companion_review_devices WHERE device_id = ? LIMIT 1");
-                $stmt->execute([(string)$deviceId]);
+                $stmt = $db->prepare("SELECT brand_id FROM {$db_prefix}companion_review_devices WHERE device_row = ? LIMIT 1");
+                $stmt->execute([$devRowId]);
                 $linked = $stmt->fetchColumn();
                 return $linked !== false && (string)$linked === (string)$currentBrandId;
             } catch (Throwable $e) { return false; }
@@ -271,17 +273,17 @@
 
     $pp_adapter_loaded = true;
 
-    $dynVersion = '2.0.2';
+    $dynVersion = '2.0.3';
     try {
         if (function_exists('connectDatabase')) {
             $pdo = connectDatabase();
             $stmt = $pdo->prepare("SELECT `value` FROM `{$db_prefix}env` WHERE `option_name` = 'pp_version'");
             $stmt->execute();
             if($val = $stmt->fetchColumn()) {
-                if (version_compare($val, '2.0.2', '<')) {
-                    $updVer = $pdo->prepare("UPDATE `{$db_prefix}env` SET `value` = '2.0.2' WHERE `option_name` = 'pp_version'");
+                if (version_compare($val, '2.0.3', '<')) {
+                    $updVer = $pdo->prepare("UPDATE `{$db_prefix}env` SET `value` = '2.0.3' WHERE `option_name` = 'pp_version'");
                     $updVer->execute();
-                    $dynVersion = '2.0.2';
+                    $dynVersion = '2.0.3';
                 } else {
                     $dynVersion = $val;
                 }
@@ -7493,8 +7495,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $html .= '<div class="txqv-hero">';
                         $html .= '<div class="txqv-hero-left">';
                         $html .= '<div class="txqv-amount-row"><span class="txqv-amount">'.$amount_fmt.'</span><span class="txqv-curr">'.$currency_esc.'</span><span class="txqv-status '.$status_cls.'"><span class="txqv-dot"></span>'.ucfirst($status_raw).'</span></div>';
-                        $html .= '<div class="txqv-sub-row"><span>'.$gateway_esc.'</span><span>&middot;</span><span>'.$brand_name_esc.'</span><span>&middot;</span><span>'.htmlspecialchars($created_fmt, ENT_QUOTES, 'UTF-8').'</span></div>';
-                        $html .= '</div>';
                         $html .= '<div class="txqv-hero-right">';
                         $html .= '<div class="txqv-id-label">Invoice ID</div>';
                         $html .= '<div class="txqv-id-chip"><span>'.$ref_esc.'</span><button type="button" class="txqv-copy" onclick="pp_copy('.$ref_js.', \'Invoice ID copied!\', this)" title="Copy Invoice ID">'.$copy_svg.'</button></div>';
@@ -8139,7 +8139,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                        $sql_limit = " LIMIT $offset, $show_limit";
                     }
 
-                    $custom_order = "CASE WHEN LOWER(name) LIKE '%bkash%' THEN 1 WHEN LOWER(name) LIKE '%nagad%' THEN 2 WHEN LOWER(name) LIKE '%rocket%' THEN 3 WHEN LOWER(name) LIKE '%binance%' THEN 4 WHEN LOWER(name) LIKE '%bank%' THEN 5 ELSE 6 END ASC, 1 DESC";
+                    $sort_col = $_POST['sort_col'] ?? 'default';
+                    $sort_dir = strtolower($_POST['sort_dir'] ?? 'asc') === 'desc' ? 'DESC' : 'ASC';
+                    $custom_order = "CASE WHEN COALESCE(sort_order, 0) > 0 THEN 0 ELSE 1 END ASC, COALESCE(sort_order, 0) ASC, CASE WHEN LOWER(name) LIKE '%bkash%' THEN 1 WHEN LOWER(name) LIKE '%nagad%' THEN 2 WHEN LOWER(name) LIKE '%rocket%' THEN 3 WHEN LOWER(name) LIKE '%binance%' THEN 4 WHEN LOWER(name) LIKE '%bank%' THEN 5 ELSE 6 END ASC, 1 DESC";
+                    if ($sort_col === 'name') {
+                        $custom_order = "LOWER(display) {$sort_dir}, LOWER(name) {$sort_dir}";
+                    } elseif ($sort_col === 'currency') {
+                        $custom_order = "currency {$sort_dir}, LOWER(display) ASC";
+                    } elseif ($sort_col === 'status') {
+                        $custom_order = "status {$sort_dir}, LOWER(display) ASC";
+                    }
                     $response_result = json_decode(getData($db_prefix.'gateways',' WHERE '.$where_sql.' brand_id ="'.$global_response_brand['response'][0]['brand_id'].'" '.$sql_query.' ORDER BY '.$custom_order.$sql_limit),true);
                     if($response_result['status'] == true){
                         $response = [];
@@ -8222,6 +8231,44 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
                 }else{
                     echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
+                }
+            }
+
+            if($action == "gateways-reorder"){
+                if($global_user_login == true){
+                    $permList = json_decode($global_response_permission['response'][0]['permission'], true);
+                    $userRole = $global_user_response['response'][0]['role'];
+                    if (!canAccessPage($permList, 'gateways', $userRole) || !hasPermission($permList, 'gateways', 'edit', $userRole)) {
+                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $orderedIds = json_decode($_POST['ordered_ids'] ?? '[]', true);
+                    if (!is_array($orderedIds) || empty($orderedIds)) {
+                        echo json_encode(['status' => 'false', 'title' => 'Invalid Order', 'message' => 'No gateway order received.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $brandId = escape_string($global_response_brand['response'][0]['brand_id']);
+                    $now = getCurrentDatetime('Y-m-d H:i:s');
+                    foreach ($orderedIds as $idx => $rawId) {
+                        $itemID = escape_string((string) $rawId);
+                        if ($itemID === '') {
+                            continue;
+                        }
+                        updateData(
+                            $db_prefix . 'gateways',
+                            ['sort_order', 'updated_date'],
+                            [(int) ($idx + 1), $now],
+                            "gateway_id = '" . $itemID . "' AND brand_id = '" . $brandId . "'"
+                        );
+                    }
+
+                    echo json_encode(['status' => 'true', 'title' => 'Order Saved', 'message' => 'Gateway order updated.', 'csrf_token' => $new_csrf_token]);
+                    exit();
+                }else{
+                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
+                    exit();
                 }
             }
 
@@ -9024,6 +9071,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     echo json_encode([
                         'status' => 'true',
                         'enabled' => $enabled,
+                        'csrf_token' => $new_csrf_token,
                         'message' => $enabled ? 'Smart Auto-Update enabled. Updates will install only when checkout is idle.' : 'Smart Auto-Update disabled. Manual 1-click updates only.'
                     ]);
                     exit;
@@ -9117,8 +9165,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $payment_id = generateOrderID(27);
 
+                        $customer_info_json = json_encode(['name' => $customer_name, 'email' => $customer_email, 'mobile' => $customer_mobile], JSON_UNESCAPED_UNICODE);
                         $columns = ['brand_id', 'source', 'ref', 'customer_info', 'amount', 'currency', 'source_info', 'metadata', 'return_url', 'webhook_url', 'created_date', 'updated_date'];
-                        $values = [$invoiceRow['brand_id'], 'invoice', $payment_id, '{ "name": "'.$customer_name.'", "email": "'.$customer_email.'", "mobile": "'.$customer_mobile.'" }', money_sanitize($amount), $currency, $source_info, $metadata, $return_url, $webhook_url, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                        $values = [$invoiceRow['brand_id'], 'invoice', $payment_id, $customer_info_json, money_sanitize($amount), $currency, $source_info, $metadata, $return_url, $webhook_url, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
                         insertData($db_prefix.'transaction', $columns, $values);
                         
@@ -9155,15 +9204,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             echo json_encode(['status' => "false", 'title' => 'Product Not Active', 'message' => 'This payment link cannot be generated because the product is currently inactive.']);
                             exit();
                         }
-                        if($paymentRow['quantity'] > 0){
-                            $db = connectDatabase();
-                            $stmt = $db->prepare("UPDATE {$db_prefix}payment_link SET quantity = quantity - 1 WHERE ref = ? AND quantity > 0");
-                            $stmt->execute([$paymentRow['ref']]);
-                            if ($stmt->rowCount() !== 1) {
-                                echo json_encode(['status' => "false", 'title' => 'Product Not Available', 'message' => 'Cannot generate payment link because the product is out of stock.']);
-                                exit();
-                            }
-                        } elseif ((int)$paymentRow['quantity'] === 0) {
+                        if ((int)$paymentRow['quantity'] === 0) {
                             echo json_encode(['status' => "false", 'title' => 'Product Not Available', 'message' => 'Cannot generate payment link because the product is out of stock.']);
                             exit();
                         }
@@ -9264,11 +9305,22 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             exit();
                         }
 
+                        if ($paymentRow['quantity'] > 0) {
+                            $db = connectDatabase();
+                            $stmt = $db->prepare("UPDATE {$db_prefix}payment_link SET quantity = quantity - 1 WHERE ref = ? AND quantity > 0");
+                            $stmt->execute([$paymentRow['ref']]);
+                            if ($stmt->rowCount() !== 1) {
+                                echo json_encode(['status' => "false", 'title' => 'Product Not Available', 'message' => 'Cannot generate payment link because the product is out of stock.']);
+                                exit();
+                            }
+                        }
+
                         $payment_id = generateOrderID(27);
 
                         $return_url = $paymentRow['return_url'] ?? '';
+                        $customer_info_json = json_encode(['name' => $customer_name, 'email' => $customer_email, 'mobile' => $customer_mobile], JSON_UNESCAPED_UNICODE);
                         $columns = ['brand_id', 'source', 'ref', 'customer_info', 'amount', 'currency', 'source_info', 'metadata', 'return_url', 'created_date', 'updated_date'];
-                        $values = [$paymentRow['brand_id'], 'payment-link', $payment_id, '{ "name": "'.$customer_name.'", "email": "'.$customer_email.'", "mobile": "'.$customer_mobile.'" }', money_sanitize($payment_amount), $currency, $source_info, $metadata, $return_url, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
+                        $values = [$paymentRow['brand_id'], 'payment-link', $payment_id, $customer_info_json, money_sanitize($payment_amount), $currency, $source_info, $metadata, $return_url, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
                         insertData($db_prefix.'transaction', $columns, $values);
                         
@@ -10131,12 +10183,29 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     $response_brand_tol = json_decode(getData($db_prefix.'brands', ' WHERE brand_id ="'.$brandId.'"'), true);
                                                     $tolerance = $response_brand_tol['response'][0]['payment_tolerance'] ?? 0;
 
+                                                    $bqrEffectiveAmount = $convertedAmount;
+                                                    if ($isBanglaQrAuto) {
+                                                        $bqrUniqueEnabled = (($options['unique_amount'] ?? 'enable') === 'enable');
+                                                        $bqrBaseClean = number_format((float)money_round($convertedAmount, 2), 2, '.', '');
+                                                        $txnMetaForBqr = json_decode((string)($response_transaction['response'][0]['metadata'] ?? ''), true);
+                                                        if ($bqrUniqueEnabled && is_array($txnMetaForBqr) && !empty($txnMetaForBqr['_bqr_unique_amount'])
+                                                            && ($txnMetaForBqr['_bqr_unique_gw'] ?? '') === $gateway_id
+                                                            && ($txnMetaForBqr['_bqr_unique_base'] ?? '') === $bqrBaseClean) {
+                                                            $uPaisa = (int)round(((float)$txnMetaForBqr['_bqr_unique_amount']) * 100);
+                                                            $bPaisa = (int)round(((float)$bqrBaseClean) * 100);
+                                                            if ($uPaisa >= $bPaisa && ($uPaisa - $bPaisa) <= 99) {
+                                                                $bqrEffectiveAmount = number_format($uPaisa / 100, 2, '.', '');
+                                                                $tolerance = 0;
+                                                            }
+                                                        }
+                                                    }
+
                                                     $matched_sms = null;
                                                     if (!empty($response_sms['status']) && !empty($response_sms['response'])) {
                                                         $configuredAcct = trim((string)($options['account_number'] ?? ''));
                                                         if ($configuredAcct === '--') $configuredAcct = '';
                                                         foreach ($response_sms['response'] as $smsRow) {
-                                                            if (!verifyPaymentTolerance($convertedAmount, $smsRow['amount'], $tolerance)) continue;
+                                                            if (!verifyPaymentTolerance($bqrEffectiveAmount, $smsRow['amount'], $tolerance)) continue;
                                                             if ($isBanglaQrAuto) {
                                                                 if (!empty($bqrNeedLast4)) { $smsDigits = preg_replace('/\D+/', '', (string)($smsRow['number'] ?? '')); if (strlen($smsDigits) < 4 || substr($smsDigits, -4) !== $bqrLast4) continue; }
                                                                 if ($trxid !== '') {
@@ -10144,6 +10213,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                     if (strcasecmp((string)($smsRow['trx_id'] ?? ''), $trxid) !== 0) continue;
                                                                     $matched_sms = $smsRow;
                                                                     break;
+                                                                }
+                                                                if (function_exists('pp_bank_sms_date_matches_order') && !pp_bank_sms_date_matches_order((string)($smsRow['sender_key'] ?? ''), (string)($smsRow['message'] ?? ''), (string)($response_transaction['response'][0]['created_date'] ?? ''))) {
+                                                                    continue;
                                                                 }
                                                                 if ($configuredAcct !== '' && ($smsRow['type'] ?? '') === 'Bank' && !pp_match_masked_account($configuredAcct, (string)($smsRow['number'] ?? ''))) {
                                                                     continue;
@@ -10164,12 +10236,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     if ($matched_sms && !($isBanglaQrAuto && !empty($bqrNeedLast4))) {
                                                         $confCutoff = date('Y-m-d H:i:s', time() - 1800);
                                                         $confParams = [':gid' => $gateway_id, ':bid' => $brandId, ':vt' => $confCutoff];
-                                                        $confRes = json_decode(getData($db_prefix.'transaction', "WHERE gateway_id = :gid AND brand_id = :bid AND status IN ('pending','initiated') AND updated_date >= :vt", '* FROM', $confParams), true);
+                                                        $confRes = json_decode(getData($db_prefix.'transaction', "WHERE gateway_id IN (:gid, '', '--') AND brand_id = :bid AND status IN ('pending','initiated') AND updated_date >= :vt", '* FROM', $confParams), true);
                                                         if (!empty($confRes['status']) && !empty($confRes['response'])) {
                                                             foreach ($confRes['response'] as $otherTxn) {
                                                                 if ((string)$otherTxn['id'] === (string)$txnDbId) continue;
-                                                                $otherAmt = (float)($otherTxn['local_net_amount'] ?? $otherTxn['amount'] ?? 0);
-                                                                if (verifyPaymentTolerance($otherAmt, $convertedAmount, $tolerance)) {
+                                                                $otherMeta = json_decode((string)($otherTxn['metadata'] ?? ''), true);
+                                                                $otherAmt = (is_array($otherMeta) && !empty($otherMeta['_bqr_unique_amount']))
+                                                                    ? (float)$otherMeta['_bqr_unique_amount']
+                                                                    : (float)($otherTxn['local_net_amount'] ?? $otherTxn['amount'] ?? 0);
+                                                                if (verifyPaymentTolerance($otherAmt, $bqrEffectiveAmount, $tolerance)) {
                                                                     $hasConflict = true;
                                                                     break;
                                                                 }
@@ -10507,17 +10582,20 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             elseif (preg_match('/\bNagad\b|Money\s+Received\.\s*Amount:\s*Tk.*TxnID:|Cash-In\s+Received\.\s*Amount:\s*Tk.*TxnID:/is', $iosMsg)) $iosSender = 'NAGAD';
             elseif (preg_match('/\bRocket\b|\bDBBL\b|A\/C:.*Tk[\d,.]+.*TxnId:/is', $iosMsg)) $iosSender = '16216';
             elseif (preg_match('/\bUpay\b/i', $iosMsg)) $iosSender = 'Upay';
+            elseif (preg_match('/\bTallyPay\b|Helpline\s+16726/i', $iosMsg)) $iosSender = 'TallyPay';
+            elseif (preg_match('/(?:প্রিয়|প্রিয়).*?আমরা\s+.+?\s+থেকে.*?T(?:xn|rx)\s*ID:|Dear\s+.+?,\s*We\s+have\s+received\s+(?:৳|Tk\.?|BDT)?\s*[\d,.]+\s+from\s+.*?,\s*T(?:xn|rx)\s*ID:/isu', $iosMsg)) $iosSender = 'DGePay';
             elseif (preg_match('/\bPathao\b|received\s+payment\s+BDT/i', $iosMsg)) $iosSender = 'PathaoPay';
-            elseif (preg_match('/(?:Tk\.?|BDT)\s*[\d,.]+\s+(?:Deposit|Credited).*A\/?C[:#]?/is', $iosMsg)) $iosSender = 'CITY BANK';
-            elseif (preg_match('/credited\s+to\s+(?:your\s+)?A\/?C[#:\s]/i', $iosMsg)) $iosSender = 'BRACBANK';
+            elseif (preg_match('/\bPrime\s*Bank\b|\bMyPrime\b|\bPrimeNow\b|credited\s+in\s+A\/c\s+\d+\*+\d+/i', $iosMsg)) $iosSender = 'PRIME BANK';
             elseif (preg_match('/\bDhaka\s*Bank\b/i', $iosMsg)) $iosSender = 'DHAKA BANK';
             elseif (preg_match('/\bBank\s*Asia\b/i', $iosMsg)) $iosSender = 'BANK ASIA';
             elseif (preg_match('/\bAB\s*Bank\b/i', $iosMsg)) $iosSender = 'AB BANK';
             elseif (preg_match('/\bEastern\s*Bank\b|\bEBL\b/i', $iosMsg)) $iosSender = 'EBL';
             elseif (preg_match('/\bUCB\b|\bUnited\s*Commercial\s*Bank\b/i', $iosMsg)) $iosSender = 'UCB';
             elseif (preg_match('/\bCellfin\b|\bIBBL\b|\bIslami\s*Bank\b/i', $iosMsg)) $iosSender = 'IBBL';
-        elseif (preg_match('/\bJBPLC\b|\bJanata\s*Bank\b|www\.jb\.com\.bd/i', $iosMsg)) $iosSender = 'JANATA BANK';
+            elseif (preg_match('/\bJBPLC\b|\bJanata\s*Bank\b|www\.jb\.com\.bd/i', $iosMsg)) $iosSender = 'JANATA BANK';
             elseif (preg_match('/\bTap\b/i', $iosMsg)) $iosSender = 'Tap';
+            elseif (preg_match('/(?:Tk\.?|BDT)\s*[\d,.]+\s+(?:Deposit|Credited).*A\/?C[:#]?/is', $iosMsg)) $iosSender = 'CITY BANK';
+            elseif (preg_match('/credited\s+to\s+(?:your\s+)?A\/?C[#:\s]/i', $iosMsg)) $iosSender = 'BRACBANK';
         }
         $_POST['action-companion'] = 'sms-transmit-bulk';
         $_POST['sms_list'] = json_encode([[
@@ -10730,7 +10808,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 $responseAdmin = json_decode(getData($db_prefix.'admin','WHERE a_id = :a_id', '* FROM', $params),true);
                                 if($responseAdmin['status'] == true){
 
-                                    $pp_dev_brand_id = $response['response'][0]['b_id'] ?? ($responseLog['response'][0]['b_id'] ?? '');
+                                    $pp_dev_brand_id = $response['response'][0]['brand_id'] ?? ($responseLog['response'][0]['brand_id'] ?? '');
                                     $pp_brand_logo_url = '';
                                     $pp_brand_meta_q = ($pp_dev_brand_id !== '' && $pp_dev_brand_id !== '--')
                                         ? getData($db_prefix.'brands', 'WHERE brand_id = :bid', 'favicon, logo FROM', [':bid' => $pp_dev_brand_id])
@@ -10766,10 +10844,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                         $pp_app_tz = '';
                                         if ($pp_dev_brand_id === '' || $pp_dev_brand_id === '--') {
-                                            $pp_dev_brand_id = $response_result['response'][0]['b_id'] ?? '';
+                                            $pp_dev_brand_id = $response_result['response'][0]['brand_id'] ?? '';
                                         }
                                         if ($pp_dev_brand_id !== '' && $pp_dev_brand_id !== '--') {
-                                            $pp_brand_tz_res = json_decode(getData($db_prefix.'brand', 'WHERE brand_id = :bid', 'timezone FROM', [':bid' => $pp_dev_brand_id]), true);
+                                            $pp_brand_tz_res = json_decode(getData($db_prefix.'brands', 'WHERE brand_id = :bid', 'timezone FROM', [':bid' => $pp_dev_brand_id]), true);
                                             if (!empty($pp_brand_tz_res['status']) && !empty($pp_brand_tz_res['response'][0]['timezone']) && $pp_brand_tz_res['response'][0]['timezone'] !== '--') {
                                                 $pp_app_tz = $pp_brand_tz_res['response'][0]['timezone'];
                                             }
@@ -10939,6 +11017,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         ? pp_resolve_sms_created_date(is_array($sms) ? $sms : [], is_array($result) ? $result : [], $now)
                                         : $now;
                                     $reviewReason = $result['review_reason'] ?? null;
+                                    if (!$reviewReason && function_exists('pp_validate_sms_temporal')) {
+                                        $temporalCheck = pp_validate_sms_temporal(is_array($result) ? $result : [], $message);
+                                        if (empty($temporalCheck['ok'])) {
+                                            $reviewReason = $temporalCheck['reason'] ?? 'SMS date/time mismatch. Held for manual review.';
+                                        }
+                                    }
                                     try {
                                         $saved = ppStoreCompanionReceipt(connectDatabase(), $db_prefix, [
                                             'source' => 'app',
@@ -11021,26 +11105,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                         $response = json_decode(getData($db_prefix.'device','WHERE otp = :otp AND status = :status', '* FROM', $params),true);
                         if($response['status'] == true){
+                            $devIdEsc = escape_string((string)$response['response'][0]['device_id']);
+                            $nowTs = getCurrentDatetime('Y-m-d H:i:s');
+                            if (function_exists('pp_ensure_enum_value')) {
+                                pp_ensure_enum_value('sms_data', 'status', "'deleted'", "`status` ENUM('approved','awaiting-review','used','error','deleted') NOT NULL DEFAULT 'approved'");
+                            }
                             if($stored == "yes"){
-                                $condition = "device_id = '".$response['response'][0]['device_id']."' AND status = 'approved'"; 
-                                
-                                deleteData($db_prefix.'sms_data', $condition);
-
-                                $condition = "device_id = '".$response['response'][0]['device_id']."' AND status = 'awaiting-review'"; 
-                                
-                                deleteData($db_prefix.'sms_data', $condition);
+                                updateData($db_prefix.'sms_data', ['status', 'updated_date'], ['deleted', $nowTs], "device_id = '".$devIdEsc."' AND status IN ('approved', 'awaiting-review')");
                             }
 
-                            if($used == "yes"){
-                                $condition = "device_id = '".$response['response'][0]['device_id']."' AND status = 'used'"; 
-                                
-                                deleteData($db_prefix.'sms_data', $condition);
-                            }
+                            // Used SMS records are immutable settled-payment evidence and must never be deleted (prevents replay)
 
                             if($error == "yes"){
-                                $condition = "device_id = '".$response['response'][0]['device_id']."' AND status = 'error'"; 
-                                
-                                deleteData($db_prefix.'sms_data', $condition);
+                                updateData($db_prefix.'sms_data', ['status', 'updated_date'], ['deleted', $nowTs], "device_id = '".$devIdEsc."' AND status = 'error'");
                             }
 
                             echo json_encode(['status' => "true", 'title' => 'Deletion Successful', 'message' => 'The selected data has been deleted successfully.']);

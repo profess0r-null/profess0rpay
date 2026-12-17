@@ -748,26 +748,39 @@ if (!defined('Profess0rPay_INIT')) {
             var csrfEl = document.querySelector('input[name="csrf_token_default"]');
             var csrf = csrfEl ? csrfEl.value : '';
             var badge = document.getElementById('su-auto-badge');
+            autoToggle.disabled = true;
             $.ajax({
-                url: '<?= rtrim($site_url, '/') ?>/pp-content/pp-include/pp-adapter.php',
+                url: ENDPOINT,
                 type: 'POST',
                 dataType: 'json',
                 data: { action: 'toggle-auto-update', enabled: checked ? '1' : '0', csrf_token: csrf },
                 success: function (res) {
+                    if (res && res.csrf_token && csrfEl) {
+                        csrfEl.value = res.csrf_token;
+                    }
                     if (res && res.status === 'true') {
                         if (badge) {
                             badge.className = 'su-pill ' + (checked ? 'green dot' : 'muted');
                             badge.textContent = checked ? 'Enabled (Safe Mode)' : 'Manual Only';
                         }
-                        if (typeof createToast === 'function') {
-                            createToast({ title: 'Auto-Update Settings', description: res.message || 'Saved.', type: 'success', timeout: 3500 });
+                        if (typeof showToast === 'function') {
+                            showToast(true, 'Smart Auto-Update', res.message || 'Saved.');
                         }
                     } else {
                         autoToggle.checked = !checked;
+                        if (typeof showToast === 'function') {
+                            showToast(false, 'Smart Auto-Update', (res && res.message) ? res.message : 'Could not update setting.');
+                        }
                     }
                 },
                 error: function () {
                     autoToggle.checked = !checked;
+                    if (typeof showToast === 'function') {
+                        showToast(false, 'Smart Auto-Update', 'Network error while saving setting.');
+                    }
+                },
+                complete: function () {
+                    autoToggle.disabled = false;
                 }
             });
         });

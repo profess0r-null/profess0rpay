@@ -8,8 +8,13 @@ if (!defined('Profess0rPay_INIT')) {
 
 function ppIsLocalDevServer(): bool
 {
-    $serverHost = strtolower((string) preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
-    return in_array($serverHost, ['localhost', '127.0.0.1', '[::1]'], true);
+    if (defined('PP_LOCAL_DEV_MODE') && PP_LOCAL_DEV_MODE === true) {
+        return true;
+    }
+    $serverAddr = (string) ($_SERVER['SERVER_ADDR'] ?? '');
+    $remoteAddr = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $loopback = ['127.0.0.1', '::1'];
+    return in_array($serverAddr, $loopback, true) && in_array($remoteAddr, $loopback, true);
 }
 
 function ppPublicHost(string $host): bool

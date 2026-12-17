@@ -28,8 +28,11 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-AGPL--3.0-7C3AED?style=for-the-badge" alt="AGPL-3.0 License" />
   </a>
+  <a href="https://t.me/profess0rpay">
+    <img src="https://img.shields.io/badge/Telegram-%40profess0rpay-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Official Telegram Channel" />
+  </a>
   <a href="https://t.me/profess0rpay_bot">
-    <img src="https://img.shields.io/badge/Support-%40profess0rpay__bot-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram Support" />
+    <img src="https://img.shields.io/badge/Support-%40profess0rpay__bot-0088CC?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram Support" />
   </a>
 </p>
 

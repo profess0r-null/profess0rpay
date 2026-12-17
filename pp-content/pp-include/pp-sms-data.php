@@ -54,6 +54,22 @@ try {
         if (!$devBrandCol) {
             $smsPdo->exec("ALTER TABLE $deviceTable ADD COLUMN `brand_id` VARCHAR(20) NOT NULL DEFAULT '--' AFTER `id`, ADD KEY `brand_id` (`brand_id`)");
         }
+        // Safe auto-backfill for legacy unbranded SMS rows ('--' or '') upgraded from older versions
+        $hasUnbranded = $smsPdo->query("SELECT 1 FROM $table WHERE brand_id IN ('--', '') LIMIT 1")->fetchColumn();
+        if ($hasUnbranded) {
+            $smsPdo->exec("UPDATE $table s INNER JOIN $deviceTable d ON d.device_id = s.device_id SET s.brand_id = d.brand_id WHERE s.brand_id IN ('--', '') AND d.brand_id NOT IN ('--', '')");
+            $hasReviewLink = $smsPdo->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$db_prefix}companion_review_devices' LIMIT 1")->fetchColumn();
+            if ($hasReviewLink) {
+                $smsPdo->exec("UPDATE $table s INNER JOIN $deviceTable d ON d.device_id = s.device_id INNER JOIN `{$db_prefix}companion_review_devices` l ON l.device_row = d.id SET s.brand_id = l.brand_id WHERE s.brand_id IN ('--', '') AND l.brand_id NOT IN ('--', '')");
+            }
+            $smsPdo->exec("UPDATE $table s INNER JOIN `{$db_prefix}transaction` t ON t.trx_id = s.trx_id AND t.trx_id NOT IN ('--', '') SET s.brand_id = t.brand_id WHERE s.brand_id IN ('--', '') AND t.brand_id NOT IN ('--', '')");
+            // Remaining unbranded legacy rows (e.g. from deleted/re-paired devices) belong to the first/default brand
+            $defaultBrandId = $smsPdo->query("SELECT brand_id FROM `{$db_prefix}brands` ORDER BY id ASC LIMIT 1")->fetchColumn();
+            if ($defaultBrandId && $defaultBrandId !== '--') {
+                $bfStmt = $smsPdo->prepare("UPDATE $table SET brand_id = ? WHERE brand_id IN ('--', '')");
+                $bfStmt->execute([(string)$defaultBrandId]);
+            }
+        }
     } catch (Throwable $ignore) {}
     $activeBrandId = trim((string)($global_response_brand['response'][0]['brand_id'] ?? ''));
     $hasActiveBrand = $activeBrandId !== '' && $activeBrandId !== '--';
@@ -225,7 +241,7 @@ try {
             $type=$smsInput('type'); $amount=$smsInput('amount'); $number=$smsInput('phone_number'); $trx=$smsInput('transaction_id');
             $balance=$old['balance'] ?? '0';
         }
-        if (!in_array($type,['Personal','Merchant','Agent'],true)) throw new InvalidArgumentException('Choose a valid account type.');
+        if (!in_array($type,['Personal','Merchant','Agent','Bank'],true)) throw new InvalidArgumentException('Choose a valid account type.');
         if (!preg_match('/^\d{1,12}(?:\.\d{1,8})?$/D',$amount) || (float)$amount<=0) throw new InvalidArgumentException('Enter a positive amount with up to 8 decimal places.');
         if ($number==='' || strlen($number)>20 || $trx==='' || strlen($trx)>100) throw new InvalidArgumentException('Enter a valid sender number and transaction ID.');
         if ($entry==='manual') {
@@ -234,7 +250,7 @@ try {
             if (function_exists('pp_validate_mfs_trxid') && ($trxError=pp_validate_mfs_trxid($provider,$trx)) !== null) {
                 throw new InvalidArgumentException($trxError);
             }
-            if (($providers[$provider]['currency'] ?? '') === 'BDT') {
+            if ($type !== 'Bank' && ($providers[$provider]['currency'] ?? '') === 'BDT') {
                 $digits=preg_replace('/[\s\-()]+/','',$number);
                 if (str_starts_with($digits,'+880')) $digits='0'.substr($digits,4);
                 elseif (str_starts_with($digits,'880')) $digits='0'.substr($digits,3);

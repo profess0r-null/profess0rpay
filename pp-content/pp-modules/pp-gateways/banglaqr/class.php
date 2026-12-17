@@ -53,6 +53,7 @@
                         'brac_bank'    => 'BRAC Bank',
                         'cellfin'      => 'CellFin',
                         'city_bank'    => 'City Bank',
+                        'dgepay'       => 'DGePay',
                         'dhaka_bank'   => 'Dhaka Bank',
                         'eastern_bank' => 'EBL Bank',
                         'ipay'         => 'iPay',
@@ -60,6 +61,7 @@
                         'nagad'        => 'Nagad',
                         'okwallet'     => 'OK Wallet',
                         'pathaopay'    => 'Pathao Pay',
+                        'prime_bank'   => 'Prime Bank',
                         'rocket'       => 'Rocket',
                         'telecash'     => 'TallyPay',
                         'tap'          => 'Tap',
@@ -80,6 +82,19 @@
                         'enable'  => 'Enable (Ask customer last 4 digits before QR)',
                     ],
                     'hint'     => 'When enabled in Auto Verify mode, customers enter the last 4 digits of the wallet or bank account they will pay from before viewing the QR code. Incoming settlement SMS must match both amount and those 4 digits.',
+                    '_tab'     => 'verification',
+                ],
+                [
+                    'name'     => 'unique_amount',
+                    'label'    => 'Unique Amount (Anti-Conflict)',
+                    'type'     => 'select',
+                    'value'    => 'enable',
+                    'required' => false,
+                    'options'  => [
+                        'enable'  => 'Enable (Auto +0.15 to +0.99 on concurrent orders)',
+                        'disable' => 'Disable (Exact order amount only)',
+                    ],
+                    'hint'     => 'When Dynamic Bangla QR and Auto Verify are active, concurrent checkouts for the same amount automatically get a unique paisa suffix (+0.15, +0.20, etc.) so every payment verifies instantly without conflict.',
                     '_tab'     => 'verification',
                 ],
                 [
@@ -246,6 +261,13 @@
             }
 
             $rawAmtNum = (float)money_round($data['transaction']['local_net_amount'] ?? 0, 2);
+            $emvRaw      = trim((string)($data['options']['emv_payload'] ?? ''));
+            if ($emvRaw === '--') $emvRaw = '';
+            $hasDynamicBase = ($emvRaw !== '');
+            $gatewayIdRaw = (string)($data['gateway']['gateway_id'] ?? '');
+            if ($hasDynamicBase && function_exists('pp_resolve_banglaqr_unique_amount')) {
+                $rawAmtNum = pp_resolve_banglaqr_unique_amount($data['transaction'] ?? [], $gatewayIdRaw, $data['options'] ?? [], $rawAmtNum, true);
+            }
             $amtDisplay = (floor($rawAmtNum) == $rawAmtNum)
                 ? number_format($rawAmtNum, 0, '.', '')
                 : number_format($rawAmtNum, 2, '.', '');
@@ -261,8 +283,6 @@
             if ($brandLogo === '--') $brandLogo = '';
             $brandIcon = $brandFavicon !== '' ? $brandFavicon : $brandLogo;
 
-            $emvRaw      = trim((string)($data['options']['emv_payload'] ?? ''));
-            if ($emvRaw === '--') $emvRaw = '';
             $dynamicEmv  = $emvRaw !== '' ? self::buildDynamicEmvPayload($emvRaw, $rawAmtNum) : '';
             $staticQrUrl = trim((string)($data['options']['qr_code'] ?? ''));
             if ($staticQrUrl === '--') $staticQrUrl = '';
@@ -1211,7 +1231,10 @@
                     colorLight: "#ffffff",
                     correctLevel: levels[i]
                 });
-                if (qrEl.querySelector("canvas") || qrEl.querySelector("img")) return;
+                if (qrEl.querySelector("canvas") || qrEl.querySelector("img")) {
+                    qrEl.removeAttribute("title");
+                    return;
+                }
             } catch (e) {}
         }
     }

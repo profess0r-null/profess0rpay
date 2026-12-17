@@ -1168,6 +1168,7 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                     
                                     
                                     $transactionInfo = [
+                                        'id'      => (int)($transactionRow['id'] ?? 0),
                                         'ref'     => $transactionRow['ref'],
                                         'customer' => [
                                             'id'     => $customer['id']     ?? null,
