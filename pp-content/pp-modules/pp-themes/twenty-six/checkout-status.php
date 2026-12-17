@@ -4,6 +4,38 @@
         exit('Direct access not allowed');
     }
 
+    // Stored-XSS guard for staff-writable theme/gateway values rendered on
+    // public checkout pages. Colors are validated (not merely escaped,
+    // because they land inside <style>/style="" where HTML-escaping does
+    // not stop a `</style><script>` or `;}` breakout); anything that is
+    // not a plain hex/rgb()/hsl()/named color falls back to a safe default.
+    if (!function_exists('pp_theme_safe_color')) {
+        function pp_theme_safe_color($value, $default = '#2563eb') {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return $default;
+            if (preg_match('/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $v)) return $v;
+            if (preg_match('/^(?:rgb|rgba|hsl|hsla)\(\s*-?[0-9.]+(?:%|deg)?(?:\s*[, ]\s*-?[0-9.]+%?){2}(?:\s*(?:,|\/)\s*[0-9.]+%?)?\s*\)$/i', $v)) return $v;
+            static $named = null;
+            if ($named === null) {
+                $named = array_flip(explode(' ', 'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato transparent turquoise violet wheat white whitesmoke yellow yellowgreen'));
+            }
+            $lower = strtolower($v);
+            return isset($named[$lower]) ? $lower : $default;
+        }
+    }
+    // Background-image URL guard: reject quotes/parens/semicolons/angle
+    // brackets/whitespace/backslashes and non-http(s) schemes so the value
+    // cannot break out of url('...') inside <style> or style="...".
+    if (!function_exists('pp_theme_safe_bg_url')) {
+        function pp_theme_safe_bg_url($value) {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return '';
+            if (preg_match('/[\s\'"()<>;\\\\]/', $v)) return '';
+            if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $v) && !preg_match('#^https?://#i', $v)) return '';
+            return $v;
+        }
+    }
+
     if(isset($_GET['receipt'])){
         pp_downloadReceiptPDF($data);
         exit;
@@ -83,7 +115,7 @@
                 }
             }
             if($response_gateway_temp['status'] == true){
-                $gateway_color = $response_gateway_temp['response'][0]['primary_color'] ?? '#e2136e';
+                $gateway_color = pp_theme_safe_color($response_gateway_temp['response'][0]['primary_color'] ?? '', '#e2136e');
                 $gateway_logo = $response_gateway_temp['response'][0]['logo'] ?? '';
                 $gateway_slug = $response_gateway_temp['response'][0]['slug'] ?? '';
                 if (strpos(strtolower($gateway_slug), 'bkash') !== false) {
@@ -119,9 +151,9 @@
     if($currency == 'BDT') $amountStr = '<span style="margin-right: 3px; font-weight: 500 !important; font-size: 24px !important;">৳</span>'.$amount;
     else $amountStr = $amount.' '.$currency;
 
-    $shopName = htmlspecialchars($data['brand']['name']);
+    $shopName = htmlspecialchars((string)($data['brand']['name'] ?? ''), ENT_QUOTES, 'UTF-8');
     if (empty($shopName) || strtolower($shopName) === 'default') {
-        $shopName = isset($data['site_name']) ? htmlspecialchars($data['site_name']) : 'Profess0r Shop';
+        $shopName = isset($data['site_name']) ? htmlspecialchars((string)$data['site_name'], ENT_QUOTES, 'UTF-8') : 'Profess0r Shop';
     }
     $invoice = $data['transaction']['ref'];
 
@@ -137,8 +169,8 @@
     <?php pp_browser_error_script('checkout-status'); ?>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title><?= htmlspecialchars($L['status_label'] ?? 'Status', ENT_QUOTES, 'UTF-8') ?> - <?php echo $data['brand']['name'];?></title>
-    <link rel="shortcut icon" href="<?php echo $data['brand']['favicon'] ?? ''; ?>">
+    <title><?= htmlspecialchars($L['status_label'] ?? 'Status', ENT_QUOTES, 'UTF-8') ?> - <?php echo htmlspecialchars((string)($data['brand']['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></title>
+    <link rel="shortcut icon" href="<?php echo htmlspecialchars((string)($data['brand']['favicon'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
     <?php echo pp_assets('head'); ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -645,7 +677,7 @@
                                     <?php if ($gateway_logo): ?>
                                     <img src="<?= htmlspecialchars($gateway_logo, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($pretty_provider, ENT_QUOTES, 'UTF-8') ?>">
                                     <?php endif; ?>
-                                    <span><?= htmlspecialchars($pretty_provider ?: 'Payment Gateway') ?></span>
+                                    <span><?= htmlspecialchars((string)($pretty_provider ?: 'Payment Gateway'), ENT_QUOTES, 'UTF-8') ?></span>
                                 </span>
                             </span>
                         </div>
@@ -654,7 +686,7 @@
                         <div class="pp-rc-row">
                             <span class="pp-rc-label"><?= htmlspecialchars($L['transaction_id'] ?? 'Transaction ID', ENT_QUOTES, 'UTF-8') ?></span>
                             <span class="pp-rc-val mono">
-                                <span><?= htmlspecialchars($trx_id) ?></span>
+                                <span><?= htmlspecialchars((string)$trx_id, ENT_QUOTES, 'UTF-8') ?></span>
                                 <span class="pp-rc-copy-mini" onclick="pp_copy('<?= htmlspecialchars($trx_id, ENT_QUOTES, 'UTF-8') ?>', 'Transaction ID Copied!', this)" title="Copy Transaction ID">
                                     <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="11" width="11" xmlns="http://www.w3.org/2000/svg"><path d="M320 448v40c0 13.255-10.745 24-24 24H24c-13.255 0-24-10.745-24-24V120c0-13.255 10.745-24 24-24h72v296c0 30.879 25.121 56 56 56h168zm0-344V0H152c-13.255 0-24 10.745-24 24v360c0 13.255 10.745 24 24 24h272c13.255 0 24-10.745 24-24V128H344c-13.2 0-24-10.8-24-24zm120.971-31.029L375.029 7.029A24 24 0 0 0 358.059 0H352v96h96v-6.059a24 24 0 0 0-7.029-16.97z"></path></svg>
                                 </span>
@@ -673,8 +705,8 @@
                                 $isCodeLike = (bool) preg_match('/id|ref|trx|txn/i', $infoLabel);
                         ?>
                         <div class="pp-rc-row">
-                            <span class="pp-rc-label"><?= htmlspecialchars($infoLabel) ?></span>
-                            <span class="pp-rc-val<?= $isCodeLike ? ' mono' : '' ?>"><?= htmlspecialchars($infoVal) ?></span>
+                            <span class="pp-rc-label"><?= htmlspecialchars((string)$infoLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                            <span class="pp-rc-val<?= $isCodeLike ? ' mono' : '' ?>"><?= htmlspecialchars((string)$infoVal, ENT_QUOTES, 'UTF-8') ?></span>
                         </div>
                         <?php } } ?>
 
@@ -784,7 +816,7 @@
                     <div style="background:var(--pp-dark-surface, #fff); border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
                         <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9" /><path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1" /></svg>
                     </div>
-                    <div><p style="margin:0; font-weight:600; font-size:14px;">WhatsApp</p><span style="font-size:12px; opacity:0.85;">+<?= htmlspecialchars($support['whatsapp']) ?></span></div>
+                    <div><p style="margin:0; font-weight:600; font-size:14px;">WhatsApp</p><span style="font-size:12px; opacity:0.85;">+<?= htmlspecialchars((string)$support['whatsapp'], ENT_QUOTES, 'UTF-8') ?></span></div>
                 </a>
                 <?php endif; ?>
                 <?php if(!empty($support['telegram']) && $support['telegram'] != '--' && $support['telegram'] != 'https://t.me/--'): ?>
@@ -792,7 +824,7 @@
                     <div style="background:var(--pp-dark-surface, #fff); border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
                         <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4" /></svg>
                     </div>
-                    <div><p style="margin:0; font-weight:600; font-size:14px;">Telegram</p><span style="font-size:12px; opacity:0.85;"><?= htmlspecialchars(str_replace('https://t.me/', '@', $support['telegram'])) ?></span></div>
+                    <div><p style="margin:0; font-weight:600; font-size:14px;">Telegram</p><span style="font-size:12px; opacity:0.85;"><?= htmlspecialchars(str_replace('https://t.me/', '@', (string)$support['telegram']), ENT_QUOTES, 'UTF-8') ?></span></div>
                 </a>
                 <?php endif; ?>
                 <?php if(!empty($support['email']) && $support['email'] != '--'): ?>
@@ -800,10 +832,10 @@
                     <div style="background:var(--pp-dark-surface, #fff); border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
                         <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" /><path d="M3 7l9 6l9 -6" /></svg>
                     </div>
-                    <div><p style="margin:0; font-weight:600; font-size:14px;">Email</p><span style="font-size:12px; opacity:0.85;"><?= htmlspecialchars($support['email']) ?></span></div>
+                    <div><p style="margin:0; font-weight:600; font-size:14px;">Email</p><span style="font-size:12px; opacity:0.85;"><?= htmlspecialchars((string)$support['email'], ENT_QUOTES, 'UTF-8') ?></span></div>
                 </a>
                 <?php endif; ?>
-                <p style="text-align:center; font-size:11px; color:var(--pp-dark-muted, #94a3b8); margin:14px 0 0;">Invoice ID: <strong><?= htmlspecialchars($invoice) ?></strong></p>
+                <p style="text-align:center; font-size:11px; color:var(--pp-dark-muted, #94a3b8); margin:14px 0 0;">Invoice ID: <strong><?= htmlspecialchars((string)$invoice, ENT_QUOTES, 'UTF-8') ?></strong></p>
             </div>
         </div>
 
@@ -822,7 +854,7 @@
 
                 if (autoTimeLeft <= 0) {
                     clearInterval(autoInterval);
-                    window.location.href = "<?= $another_payment_url ?>";
+                    window.location.href = <?= json_encode((string)$another_payment_url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
                 }
             }, 1000);
         </script>
@@ -1018,7 +1050,7 @@
                     container.style.zIndex = "-1";
 
                     let link = document.createElement("a");
-                    link.download = "Profess0rPay_Receipt_<?= htmlspecialchars($trx_id) ?>.png";
+                    link.download = "Profess0rPay_Receipt_" + <?= json_encode((string)($trx_id ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?> + ".png";
                     link.href = canvas.toDataURL("image/png");
                     document.body.appendChild(link);
                     link.click();

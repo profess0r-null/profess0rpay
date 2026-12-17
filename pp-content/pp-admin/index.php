@@ -6,6 +6,7 @@
 
     if ($global_user_login == true) {
         if (isset($_GET['pp_plugin_dl'])) {
+            if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') { http_response_code(403); exit('Access denied'); }
             $ppPluginMap = [
                 'woocommerce' => 'profess0rpay-woocommerce.zip',
                 'whmcs'       => 'profess0rpay-whmcs.zip',
