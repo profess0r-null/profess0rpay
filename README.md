@@ -226,6 +226,30 @@ https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 </details>
 
 <details>
+<summary><strong>🌐 Hostinger hPanel, CyberPanel &amp; VPS Setup (Apache / LiteSpeed / Nginx)</strong></summary>
+
+<br />
+
+- **cPanel / Hostinger hPanel / CyberPanel / OpenLiteSpeed / Apache:** Supported out of the box via the included `.htaccess`. Just set **PHP `8.3` or `8.4`**, enable **HTTPS SSL** (required for Android Companion App &amp; Telegram webhooks), extract the ZIP in your web root, and open your domain.
+- **VPS with Raw Nginx:** Nginx does not read `.htaccess` files. Add these rules inside your `server { ... }` block (or site rewrite rules in aaPanel / CloudPanel / HestiaCP):
+
+```nginx
+location ~ /\.(?!well-known) { deny all; }
+location ~* \.(log|sql|bak|old|orig|env|ini|sh|md|zip|tar|gz|rar|jks|keystore|properties|p12|pem|key|gradle|bat)$ { deny all; }
+location ~ ^/(PipraPay_Temp|zip_temp|tests|docs|piprapayv2apk|profess0rpay-plugins)/ { deny all; }
+location ~* ^/(?!index\.php$|install/index\.php$).+\.php$ { deny all; }
+
+location / {
+    try_files $uri $uri/ /index.php?page=$uri&$args;
+}
+```
+
+> [!TIP]
+> On **Hostinger hPanel** or shared hosts where external Gmail SMTP ports (`465`/`587`) are restricted, use your hosting email SMTP (`mail.yourdomain.com`) in **Brand Settings &rarr; SMTP Settings**.
+
+</details>
+
+<details>
 <summary><strong>⬆️ Upgrading from v1.x / v2.0.0 / v2.0.1 to v2.0.2 (Click to expand)</strong></summary>
 
 <br />
