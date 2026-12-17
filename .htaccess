@@ -13,7 +13,7 @@ RewriteRule \.(log|sql|bak|old|orig|env|ini|sh|md|zip|tar|gz|rar|jks|keystore|pr
 RewriteRule ^(diff_.*\.txt|debug\.txt|adapter-stage\.txt|error_log|payment_debug\.log)$ - [F,L,NC]
 
 # Block internal temp / source / test directories if present in webroot
-RewriteRule ^(PipraPay_Temp|zip_temp|tests|docs|piprapayv2apk|profess0rpay-plugins)/ - [F,L,NC]
+RewriteRule ^(tests|docs|pp-content/(?:tmp|backups))/ - [F,L,NC]
 
 # Only the front controller (index.php) is publicly executable.
 RewriteCond %{THE_REQUEST} \s/+[^\s?]*\.php[\s?] [NC]

@@ -236,7 +236,7 @@ https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 ```nginx
 location ~ /\.(?!well-known) { deny all; }
 location ~* \.(log|sql|bak|old|orig|env|ini|sh|md|zip|tar|gz|rar|jks|keystore|properties|p12|pem|key|gradle|bat)$ { deny all; }
-location ~ ^/(PipraPay_Temp|zip_temp|tests|docs|piprapayv2apk|profess0rpay-plugins)/ { deny all; }
+location ~ ^/(tests|docs|pp-content/(?:tmp|backups))/ { deny all; }
 location ~* ^/(?!index\.php$|install/index\.php$).+\.php$ { deny all; }
 
 location / {
