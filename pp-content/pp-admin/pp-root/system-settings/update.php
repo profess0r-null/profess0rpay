@@ -16,6 +16,7 @@ if (!defined('Profess0rPay_INIT')) {
     require_once __DIR__ . '/../../../pp-include/class-updater.php';
 
     $updater = new Profess0rPayUpdater();
+    Profess0rPayUpdater::ensureSchemaUpgrades();
 
     $currentVersion = '1.0.0';
     $pdo = connectDatabase();

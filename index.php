@@ -1948,6 +1948,9 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                 // keeps empty/'--' legacy values from expiring.
                                 $expiredTransactionCount = 0;
                                 try {
+                                    if (function_exists('pp_ensure_transaction_expired_enum')) {
+                                        pp_ensure_transaction_expired_enum();
+                                    }
                                     $expireCutoff = date('Y-m-d H:i:s', strtotime(getCurrentDatetime('Y-m-d H:i:s')) - 24 * 3600);
                                     $expireNow = getCurrentDatetime('Y-m-d H:i:s');
                                     $expirePending = connectDatabase()->prepare("UPDATE `{$db_prefix}transaction` SET status = 'expired', updated_date = ? WHERE status = 'pending' AND updated_date REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$' AND updated_date < ?");

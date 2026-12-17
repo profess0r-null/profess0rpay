@@ -183,7 +183,8 @@ final class Profess0rPayUpdater
             }
             $this->writeProgress($root, 80, 'install', 'Installing updated files...', 'Preserving your configuration and database.');
             $this->install($staging, $root);
-            $this->writeProgress($root, 97, 'finalize', 'Finalizing update...', 'Cleaning up obsolete Profess0rPay files and cache...');
+            $this->writeProgress($root, 97, 'finalize', 'Finalizing update...', 'Applying database schema updates and cleaning up obsolete files...');
+            self::ensureSchemaUpgrades();
             self::cleanupObsoleteFiles($root);
             if (function_exists('opcache_reset')) {
                 @opcache_reset();
@@ -338,6 +339,19 @@ final class Profess0rPayUpdater
                 }
             }
             throw $error;
+        }
+    }
+
+    /**
+     * Safely ensure idempotent schema upgrades on existing installations after code updates.
+     */
+    public static function ensureSchemaUpgrades(): void
+    {
+        if (function_exists('pp_ensure_sms_data_bank_type')) {
+            pp_ensure_sms_data_bank_type();
+        }
+        if (function_exists('pp_ensure_transaction_expired_enum')) {
+            pp_ensure_transaction_expired_enum();
         }
     }
 

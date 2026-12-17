@@ -1673,19 +1673,41 @@
         return gmdate('Y-m-d H:i:s', min($candidates));
     }
 
-    function pp_ensure_sms_data_bank_type(): void {
-        static $checked = false;
-        if ($checked) return;
-        $checked = true;
+    function pp_ensure_enum_value(string $tableSuffix, string $column, string $expectedToken, string $columnDefinition): void {
+        static $checked = [];
+        $key = $tableSuffix . '.' . $column . '.' . $expectedToken;
+        if (isset($checked[$key])) return;
+        $checked[$key] = true;
         try {
             global $db_prefix;
+            if (!function_exists('connectDatabase')) return;
             $pdo = connectDatabase();
-            $table = '`' . $db_prefix . 'sms_data`';
-            $colInfo = $pdo->query("SHOW COLUMNS FROM $table LIKE 'type'")->fetch(PDO::FETCH_ASSOC);
-            if ($colInfo && stripos((string)($colInfo['Type'] ?? ''), "'Bank'") === false) {
-                $pdo->exec("ALTER TABLE $table MODIFY `type` ENUM('Personal','Agent','Merchant','Bank') NOT NULL DEFAULT 'Personal'");
+            if (!$pdo) return;
+            $table = '`' . $db_prefix . $tableSuffix . '`';
+            $safeCol = str_replace("'", "''", $column);
+            $colInfo = $pdo->query("SHOW COLUMNS FROM $table LIKE '$safeCol'")->fetch(PDO::FETCH_ASSOC);
+            if ($colInfo && stripos((string)($colInfo['Type'] ?? ''), $expectedToken) === false) {
+                $pdo->exec("ALTER TABLE $table MODIFY $columnDefinition");
             }
         } catch (Throwable $ignore) {}
+    }
+
+    function pp_ensure_sms_data_bank_type(): void {
+        pp_ensure_enum_value(
+            'sms_data',
+            'type',
+            "'Bank'",
+            "`type` ENUM('Personal','Agent','Merchant','Bank') NOT NULL DEFAULT 'Personal'"
+        );
+    }
+
+    function pp_ensure_transaction_expired_enum(): void {
+        pp_ensure_enum_value(
+            'transaction',
+            'status',
+            "'expired'",
+            "`status` ENUM('completed','pending','refunded','initiated','canceled','expired') NOT NULL DEFAULT 'initiated'"
+        );
     }
 
     function pp_match_masked_account(string $fullAccount, string $maskedAccount): bool {
@@ -5357,27 +5379,9 @@
                     ';
 
 
-                // Shared wrong-number guidance (step 1 + TrxID-default branch).
-                // Kept OUTSIDE .zini-step1-terms: the Nagad language switch
-                // overwrites that div's innerHTML.
                 $ppGuidePrimary = (isset($primaryColor) && preg_match('/^#[0-9a-fA-F]{3,8}$/', (string)$primaryColor)) ? $primaryColor : '#e2136e';
                 $ppGuideCss = <<<'PPGUIDECSS'
                 <style>
-                .pp-wn-guide{margin:14px auto 2px;max-width:340px;text-align:left;font-family:'Inter','Anek Bangla',sans-serif;background:var(--pp-dark-soft,rgba(255,255,255,.16));border:1px solid rgba(127,127,127,.35);border-radius:10px;padding:10px 12px;box-sizing:border-box}
-                .pp-wn-guide-title{font-size:12.5px;font-weight:700;line-height:1.45;margin-bottom:8px}
-                .pp-wn-row{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.45;padding:5px 6px;border-radius:7px}
-                .pp-wn-row-ok{animation:ppWnOk 4.4s ease-in-out infinite}
-                .pp-wn-row-bad{animation:ppWnBad 4.4s ease-in-out infinite}
-                @keyframes ppWnOk{0%,42%{opacity:1;background:rgba(22,163,74,.16)}52%,92%{opacity:.55;background:transparent}100%{opacity:1;background:rgba(22,163,74,.16)}}
-                @keyframes ppWnBad{0%,42%{opacity:.55;background:transparent}52%,92%{opacity:1;background:rgba(220,38,38,.16)}100%{opacity:.55;background:transparent}}
-                .pp-wn-badge{flex:0 0 auto;width:18px;height:18px;border-radius:50%;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;margin-top:1px}
-                .pp-wn-badge-ok{background:#16a34a;animation:ppWnPop 4.4s ease-in-out infinite}
-                .pp-wn-badge-bad{background:#dc2626;animation:ppWnShake 4.4s ease-in-out infinite}
-                @keyframes ppWnPop{0%,42%{transform:scale(1.18)}52%,92%{transform:scale(1)}100%{transform:scale(1.18)}}
-                @keyframes ppWnShake{0%,42%{transform:translateX(0)}56%{transform:translateX(-2px)}62%{transform:translateX(2px)}68%{transform:translateX(-2px)}74%,92%{transform:translateX(0)}100%{transform:translateX(0)}}
-                .pp-wn-num{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;white-space:nowrap;background-image:linear-gradient(currentColor,currentColor);background-repeat:no-repeat;background-position:0 100%;background-size:0% 2px;animation:ppWnSweep 4.4s ease-in-out infinite}
-                @keyframes ppWnSweep{0%{background-size:0% 2px}38%,92%{background-size:100% 2px}100%{background-size:0% 2px}}
-                .pp-wn-guide-short{margin:0 0 12px;max-width:none}
                 .pp-wn-rescue{margin-top:12px;text-align:center;font-family:'Inter','Anek Bangla',sans-serif}
                 .pp-wn-rescue-toggle{background:none;border:none;padding:4px 6px;font:inherit;font-size:13px;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer;opacity:.95}
                 .pp-wn-rescue-panel{margin:10px auto 2px;max-width:340px;text-align:left;background:var(--pp-dark-soft,rgba(255,255,255,.16));border:1px solid rgba(127,127,127,.35);border-radius:10px;padding:12px;box-sizing:border-box}
@@ -5389,23 +5393,9 @@
                 .pp-wn-rescue-err{display:none;margin-top:8px;font-size:12px;font-weight:600;color:#fecaca}
                 .pp-wn-rescue-ok{display:none;margin-top:8px;font-size:12px;font-weight:600}
                 .pp-wn-rescue-alt{display:block;width:100%;margin-top:10px;background:none;border:none;padding:4px;font:inherit;font-size:12.5px;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer}
-                @media (prefers-reduced-motion:reduce){.pp-wn-row-ok,.pp-wn-row-bad,.pp-wn-badge-ok,.pp-wn-badge-bad,.pp-wn-num{animation:none}.pp-wn-row-ok,.pp-wn-row-bad{opacity:1}}
                 </style>
                 PPGUIDECSS;
                 $ppGuideCss = str_replace('__PP_PRIMARY__', $ppGuidePrimary, $ppGuideCss);
-                $ppWrongNumberGuideHtml = $ppGuideCss . <<<'PPGUIDEHTML'
-                <div class="pp-wn-guide" role="note" aria-label="Use the number you will pay from">
-                    <div class="pp-wn-guide-title">Write the number you will pay <u>from</u>:</div>
-                    <div class="pp-wn-row pp-wn-row-ok"><span class="pp-wn-badge pp-wn-badge-ok" aria-hidden="true">&#10003;</span><span>Paying from <span class="pp-wn-num">this same number</span> &mdash; your payment is matched automatically.</span></div>
-                    <div class="pp-wn-row pp-wn-row-bad"><span class="pp-wn-badge pp-wn-badge-bad" aria-hidden="true">&#10007;</span><span>Paying from a <strong>different number</strong> &mdash; your payment <strong>cannot be matched automatically</strong> and will stay pending.</span></div>
-                </div>
-                PPGUIDEHTML;
-                $ppWrongNumberGuideShortHtml = $ppGuideCss . <<<'PPGUIDESHORT'
-                <div class="pp-wn-guide pp-wn-guide-short" role="note" aria-label="Use the number you paid from">
-                    <div class="pp-wn-row pp-wn-row-ok"><span class="pp-wn-badge pp-wn-badge-ok" aria-hidden="true">&#10003;</span><span>Paid from the number you entered &mdash; matched automatically.</span></div>
-                    <div class="pp-wn-row pp-wn-row-bad"><span class="pp-wn-badge pp-wn-badge-bad" aria-hidden="true">&#10007;</span><span>Paid from a <strong>different number</strong>? Enter your <strong>TrxID</strong> below so we can match it.</span></div>
-                </div>
-                PPGUIDESHORT;
 
                 if ($verification_method === 'number_amount') {
                     
@@ -5492,7 +5482,7 @@
                             </script>
                             ' : '
                             <input type="text" id="sender_mobile_input" class="zini-step1-input" placeholder="'.($pathaoBrandedHeader ? '01XXXXXXXXX' : ($mobileLength === 12 ? 'e.g 01XXXXXXXXXX' : 'e.g 01XXXXXXXXX')).'" autocomplete="off">
-                            ').$ppWrongNumberGuideHtml.'
+                            ').$ppGuideCss.'
                             '.($upayBrandedHeader ? '
                             <div class="zini-step1-terms">By clicking on <strong style="font-weight:800;">Confirm</strong>, you are<br>agreeing to the <a href="#">terms & conditions</a></div>
                             ' : ($nagadBrandedHeader ? '
@@ -5683,7 +5673,6 @@
                             <input type="hidden" name="gateway-id" value="'.$data['gateway']['gateway_id'].'">
                             <input type="hidden" name="transaction-id" value="'.$data['transaction']['ref'].'">
                             
-                            '.$ppWrongNumberGuideShortHtml.'
                             <input type="text" name="trxid" id="default-trxid-input" placeholder="Enter TrxID" required autocomplete="off">
                             
                             <div class="zini-form-actions">
