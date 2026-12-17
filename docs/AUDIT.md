@@ -316,3 +316,22 @@ timestamp (merchant idempotency required, documented; no event ID).
 Return-URL status is unsigned — merchants must re-verify via API (plugins
 do). API create-payment has no idempotency key. Stripe IPN expected-amount
 comparison can fail closed with discount/conversion (redirect path works).
+
+## Round 5 — upstream PR review feedback (17 Dec 2026)
+
+1. **Rocket last-3-digits restored:** round 4 changed number+amount
+   matching to last 8 digits for all gateways, but real Rocket SMS only
+   carries the last 3 digits of the sender account (`A/C:***382`), so
+   Rocket auto-verification would break. Both verify paths now match
+   Rocket (`sender_key = rocket`) on the last 3 digits and every other
+   gateway on the last 8.
+2. **database.sql line endings:** restored to upstream LF endings; the
+   only diff is now the `expired` status in the transaction enum.
+   `.github/badges/` download-count files restored to upstream content
+   so they no longer appear in the PR diff.
+3. **Recovery mail compromise:** preference is Env SMTP → local
+   `mail()` → brand SMTP only when no non-owner account holds
+   `brand_settings.edit` on that brand (nobody who could intercept the
+   token could have configured the SMTP server). This keeps recovery
+   working on hosting where `mail()` is disabled and no Env SMTP is
+   set, without reopening the staff-interception path.

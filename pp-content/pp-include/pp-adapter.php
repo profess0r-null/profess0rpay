@@ -9450,9 +9450,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $brandScopeCond = " AND brand_id = :sms_brand_id";
                     if ($verification_method === 'number_amount') {
                         $cleanDigits = preg_replace('/\D+/', '', (string)$mobile_number);
+                        // Rocket SMS only carries the last 3 digits of the sender
+                        // account (e.g. "A/C:***382"), never the full number, so
+                        // Rocket must match on the last 3 digits; every other
+                        // gateway's SMS carries the full number, match last 8.
+                        $ppMatchDigits = (strtolower((string)($gateway_info['sender_key'] ?? '')) === 'rocket') ? 3 : 8;
                         $minDigits = 8;
                         if (strlen($cleanDigits) >= $minDigits) {
-                            $search_number = '%' . substr($cleanDigits, -8) . '%';
+                            $search_number = '%' . substr($cleanDigits, -$ppMatchDigits) . '%';
                             $numValCond = $validity_condition;
                             $numValParams = $validity_params;
                             $txnCreatedTs = strtotime((string)($response_transaction['response'][0]['created_date'] ?? ''));
@@ -9738,6 +9743,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                             if ($verification_method === 'number_amount') {
                                                 $mobile_number = trim(escape_string($_POST['mobile_number'] ?? ''));
                                                 $cleanDigits = preg_replace('/\D+/', '', $mobile_number);
+                                                // Rocket SMS only carries the last 3 digits
+                                                // ("A/C:***382"); other gateways carry the
+                                                // full number. Match accordingly.
+                                                $ppMatchDigits = (strtolower((string)($gateway_info['sender_key'] ?? '')) === 'rocket') ? 3 : 8;
                                                 $minDigits = 8;
 
                                                 if ($mobile_number === '') {
@@ -9745,7 +9754,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                 } elseif (strlen($cleanDigits) < $minDigits) {
                                                     echo json_encode(['status' => "false", 'title' => 'Invalid Number', 'message' => 'Please enter a valid mobile number (at least '.$minDigits.' digits).']);
                                                 } else {
-                                                    $search_number = '%' . substr($cleanDigits, -8) . '%';
+                                                    $search_number = '%' . substr($cleanDigits, -$ppMatchDigits) . '%';
                                                     $txnBrandId = (string)($response_transaction['response'][0]['brand_id'] ?? '');
 
                                                     $params = [
