@@ -5379,24 +5379,6 @@
                     ';
 
 
-                $ppGuidePrimary = (isset($primaryColor) && preg_match('/^#[0-9a-fA-F]{3,8}$/', (string)$primaryColor)) ? $primaryColor : '#e2136e';
-                $ppGuideCss = <<<'PPGUIDECSS'
-                <style>
-                .pp-wn-rescue{margin-top:12px;text-align:center;font-family:'Inter','Anek Bangla',sans-serif}
-                .pp-wn-rescue-toggle{background:none;border:none;padding:4px 6px;font:inherit;font-size:13px;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer;opacity:.95}
-                .pp-wn-rescue-panel{margin:10px auto 2px;max-width:340px;text-align:left;background:var(--pp-dark-soft,rgba(255,255,255,.16));border:1px solid rgba(127,127,127,.35);border-radius:10px;padding:12px;box-sizing:border-box}
-                .pp-wn-rescue-panel p{margin:0 0 10px;font-size:12.5px;line-height:1.5}
-                .pp-wn-rescue-row{display:flex;gap:8px}
-                .pp-wn-rescue-input{flex:1 1 auto;min-width:0;height:42px;border-radius:8px;border:1.5px solid rgba(127,127,127,.45);padding:0 12px;font-size:15px;font-weight:600;color:#111827;background:#fff;box-sizing:border-box;outline:none}
-                .pp-wn-rescue-btn{flex:0 0 auto;height:42px;border:none;border-radius:8px;padding:0 14px;font-size:13px;font-weight:700;color:#fff;background:__PP_PRIMARY__;cursor:pointer}
-                .pp-wn-rescue-btn:disabled{opacity:.55;cursor:not-allowed}
-                .pp-wn-rescue-err{display:none;margin-top:8px;font-size:12px;font-weight:600;color:#fecaca}
-                .pp-wn-rescue-ok{display:none;margin-top:8px;font-size:12px;font-weight:600}
-                .pp-wn-rescue-alt{display:block;width:100%;margin-top:10px;background:none;border:none;padding:4px;font:inherit;font-size:12.5px;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer}
-                </style>
-                PPGUIDECSS;
-                $ppGuideCss = str_replace('__PP_PRIMARY__', $ppGuidePrimary, $ppGuideCss);
-
                 if ($verification_method === 'number_amount') {
                     
                     echo '
@@ -5482,7 +5464,7 @@
                             </script>
                             ' : '
                             <input type="text" id="sender_mobile_input" class="zini-step1-input" placeholder="'.($pathaoBrandedHeader ? '01XXXXXXXXX' : ($mobileLength === 12 ? 'e.g 01XXXXXXXXXX' : 'e.g 01XXXXXXXXX')).'" autocomplete="off">
-                            ').$ppGuideCss.'
+                            ').'
                             '.($upayBrandedHeader ? '
                             <div class="zini-step1-terms">By clicking on <strong style="font-weight:800;">Confirm</strong>, you are<br>agreeing to the <a href="#">terms & conditions</a></div>
                             ' : ($nagadBrandedHeader ? '
@@ -5570,19 +5552,6 @@
                                 <div class="zini-session">
                                     Session expires in <span id="countdown">'.sprintf('%02d:00', max(1, min(1440, (int)($data['options']['payment_window'] ?? 15)))).'</span>
                                     <span id="trxid-fallback-btn" class="d-none" style="margin-left:10px; cursor:pointer; background:var(--pp-dark-soft, rgba(255,255,255,0.2)); padding:4px 8px; border-radius:4px; transition:0.2s;">Add Transaction ID</span>
-                                </div>
-                                <div class="pp-wn-rescue" id="pp-wn-rescue">
-                                    <button type="button" class="pp-wn-rescue-toggle" id="pp-wn-rescue-toggle" aria-expanded="false" aria-controls="pp-wn-rescue-panel">Paid from a different number?</button>
-                                    <div class="pp-wn-rescue-panel" id="pp-wn-rescue-panel" hidden>
-                                        <p>If you paid from another number, we cannot match it to the number you entered. Type the number you <strong>actually paid from</strong> and we will check again with that number.</p>
-                                        <div class="pp-wn-rescue-row">
-                                            <input type="text" id="pp-wn-rescue-mobile" class="pp-wn-rescue-input" inputmode="numeric" autocomplete="off" placeholder="Number you paid from" aria-label="Number you paid from">
-                                            <button type="button" class="pp-wn-rescue-btn" id="pp-wn-rescue-apply">Check</button>
-                                        </div>
-                                        <div class="pp-wn-rescue-err" id="pp-wn-rescue-err" role="alert"></div>
-                                        <div class="pp-wn-rescue-ok" id="pp-wn-rescue-ok" role="status"></div>
-                                        <button type="button" class="pp-wn-rescue-alt" id="pp-wn-rescue-trxid">Enter TrxID instead</button>
-                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -6225,103 +6194,6 @@
                             });
                         }
                         
-
-                        // Wrong-number rescue (step 2): re-check with the number
-                        // actually paid from, or fall through to TrxID entry.
-                        (function() {
-                            const rescueToggle = document.getElementById("pp-wn-rescue-toggle");
-                            const rescuePanel = document.getElementById("pp-wn-rescue-panel");
-                            const rescueInput = document.getElementById("pp-wn-rescue-mobile");
-                            const rescueApply = document.getElementById("pp-wn-rescue-apply");
-                            const rescueErr = document.getElementById("pp-wn-rescue-err");
-                            const rescueOk = document.getElementById("pp-wn-rescue-ok");
-                            const rescueTrxid = document.getElementById("pp-wn-rescue-trxid");
-                            if (!rescueToggle || !rescuePanel) return;
-                            const rescueMobileLength = '.$mobileLength.';
-                            function rescueShowErr(msg) {
-                                if (rescueOk) rescueOk.style.display = "none";
-                                if (rescueErr) { rescueErr.textContent = msg; rescueErr.style.display = "block"; }
-                            }
-                            rescueToggle.addEventListener("click", function() {
-                                const open = rescuePanel.hasAttribute("hidden");
-                                if (open) { rescuePanel.removeAttribute("hidden"); } else { rescuePanel.setAttribute("hidden", ""); }
-                                rescueToggle.setAttribute("aria-expanded", open ? "true" : "false");
-                                if (open && rescueInput) rescueInput.focus();
-                            });
-                            function applyRescueNumber() {
-                                if (!rescueInput) return;
-                                let mobile = rescueInput.value.replace(/[^0-9]/g, "");
-                                if (mobile.startsWith("880") && mobile.length > rescueMobileLength) mobile = mobile.substring(2);
-                                if (mobile.length !== rescueMobileLength) {
-                                    rescueShowErr("Please enter the full " + rescueMobileLength + "-digit number you paid from.");
-                                    rescueInput.focus();
-                                    return;
-                                }
-                                rescueInput.value = mobile;
-                                if (rescueErr) rescueErr.style.display = "none";
-                                // Point every verify path at the corrected number.
-                                if (hiddenMobileNumber) hiddenMobileNumber.value = mobile;
-                                if (senderMobileInput) senderMobileInput.value = mobile;
-                                const digitBoxes = document.querySelectorAll("#nagad-digit-group .nagad-digit-box");
-                                digitBoxes.forEach(function(box, i) { box.value = mobile.charAt(i) || ""; });
-                                try { sessionStorage.setItem(step2StateKey, JSON.stringify({ mobile: mobile })); } catch (e) {}
-                                // Back to automatic matching (clears any TrxID mode).
-                                if (actionV2Field) actionV2Field.value = "transaction-verify-auto";
-                                if (trxidInput) { trxidInput.value = ""; trxidInput.removeAttribute("required"); }
-                                if (trxidInputContainer) trxidInputContainer.classList.add("d-none");
-                                if (waitingTextContainer) {
-                                    waitingTextContainer.innerHTML = "<span class=\"spinner-border spinner-border-sm\" role=\"status\" aria-hidden=\"true\"></span> Waiting for payment... checking number ending " + mobile.slice(-4);
-                                }
-                                if (mainSubmitBtn) {
-                                    mainSubmitBtn.innerHTML = "I\x27ve Paid - Check Status";
-                                    mainSubmitBtn.classList.add("active-btn");
-                                    mainSubmitBtn.removeAttribute("disabled");
-                                }
-                                if (rescueOk) {
-                                    rescueOk.textContent = "Checking again with " + mobile + " - please wait a few seconds.";
-                                    rescueOk.style.display = "block";
-                                }
-                                stopPolling();
-                                startPolling(true);
-                            }
-                            if (rescueApply) rescueApply.addEventListener("click", applyRescueNumber);
-                            if (rescueInput) {
-                                rescueInput.addEventListener("keydown", function(e) {
-                                    if (e.key === "Enter") { e.preventDefault(); applyRescueNumber(); }
-                                });
-                            }
-                            if (rescueTrxid) {
-                                rescueTrxid.addEventListener("click", function() {
-                                    if (trxidInputContainer && !trxidInputContainer.classList.contains("d-none")) {
-                                        if (trxidInput) trxidInput.focus();
-                                        return;
-                                    }
-                                    if (trxidFallbackBtn) {
-                                        // Reuses the existing handler: stops polling,
-                                        // shows the TrxID input and switches the form
-                                        // to action-v2=transaction-verify (posted
-                                        // fields: trxid, mobile_number, gateway-id,
-                                        // transaction-id).
-                                        trxidFallbackBtn.click();
-                                    } else {
-                                        stopPolling();
-                                        if (trxidInputContainer) trxidInputContainer.classList.remove("d-none");
-                                        if (trxidInput) trxidInput.setAttribute("required", "required");
-                                        if (actionV2Field) actionV2Field.value = "transaction-verify";
-                                        if (waitingTextContainer) waitingTextContainer.innerHTML = "Enter Transaction ID below";
-                                        if (mainSubmitBtn) {
-                                            mainSubmitBtn.innerHTML = "Verify";
-                                            mainSubmitBtn.classList.remove("active-btn");
-                                            mainSubmitBtn.setAttribute("disabled", "disabled");
-                                        }
-                                    }
-                                    if (trxidInput) {
-                                        trxidInput.focus();
-                                        trxidInput.scrollIntoView({ behavior: "smooth", block: "center" });
-                                    }
-                                });
-                            }
-                        })();
 
                         const ppTrxGateway = '.json_encode(strtolower((string)$slug)).';
                         function isValidCheckoutTrxId(rawVal) {

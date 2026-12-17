@@ -995,20 +995,19 @@
     opacity: 0.85;
 }
 .bqr-last4-change:hover { opacity: 1; }
-.bqr-wn-guide{margin:0 auto 14px;max-width:320px;text-align:left;font-size:12px;line-height:1.45;color:var(--pp-dark-ink,#0f172a);background:var(--pp-dark-soft,#f8fafc);border:1px solid var(--pp-dark-line,#e2e8f0);border-radius:10px;padding:9px 11px;box-sizing:border-box}
-.bqr-wn-row{display:flex;align-items:flex-start;gap:8px;padding:4px 5px;border-radius:7px}
-.bqr-wn-row-ok{animation:bqrWnOk 4.4s ease-in-out infinite}
-.bqr-wn-row-bad{animation:bqrWnBad 4.4s ease-in-out infinite}
-@keyframes bqrWnOk{0%,42%{opacity:1;background:rgba(22,163,74,.13)}52%,92%{opacity:.55;background:transparent}100%{opacity:1;background:rgba(22,163,74,.13)}}
-@keyframes bqrWnBad{0%,42%{opacity:.55;background:transparent}52%,92%{opacity:1;background:rgba(220,38,38,.12)}100%{opacity:.55;background:transparent}}
-.bqr-wn-badge{flex:0 0 auto;width:18px;height:18px;border-radius:50%;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;margin-top:1px}
-.bqr-wn-badge-ok{background:#16a34a;animation:bqrWnPop 4.4s ease-in-out infinite}
-.bqr-wn-badge-bad{background:#dc2626;animation:bqrWnShake 4.4s ease-in-out infinite}
-@keyframes bqrWnPop{0%,42%{transform:scale(1.18)}52%,92%{transform:scale(1)}100%{transform:scale(1.18)}}
-@keyframes bqrWnShake{0%,42%{transform:translateX(0)}56%{transform:translateX(-2px)}62%{transform:translateX(2px)}68%{transform:translateX(-2px)}74%,92%{transform:translateX(0)}100%{transform:translateX(0)}}
-.bqr-wn-digits{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800;letter-spacing:.18em;background-image:linear-gradient(currentColor,currentColor);background-repeat:no-repeat;background-position:0 100%;background-size:0% 2px;animation:bqrWnSweep 4.4s ease-in-out infinite}
-@keyframes bqrWnSweep{0%{background-size:0% 2px}38%,92%{background-size:100% 2px}100%{background-size:0% 2px}}
-@media (prefers-reduced-motion:reduce){.bqr-wn-row-ok,.bqr-wn-row-bad,.bqr-wn-badge-ok,.bqr-wn-badge-bad,.bqr-wn-digits{animation:none}.bqr-wn-row-ok,.bqr-wn-row-bad{opacity:1}}
+.bqr-wn-guide{margin:0 auto 14px;width:100%;max-width:320px;text-align:left;font-size:12px;line-height:1.45;color:var(--pp-dark-ink,#0f172a);background:var(--pp-dark-soft,#f8fafc);border:1px solid var(--pp-dark-line,#e2e8f0);border-radius:12px;padding:8px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;box-shadow:0 2px 10px rgba(15,23,42,.04)}
+.bqr-wn-row{position:relative;display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:9px;border:1px solid transparent;border-left:3px solid transparent;background:transparent;transition:transform .25s ease}
+.bqr-wn-row-ok{animation:bqrWnOk 5s ease-in-out infinite}
+.bqr-wn-row-bad{animation:bqrWnBad 5s ease-in-out infinite}
+@keyframes bqrWnOk{0%,44%{background:rgba(22,163,74,.10);border-color:rgba(22,163,74,.22);border-left-color:#16a34a;transform:translateX(2px)}54%,94%{background:transparent;border-color:transparent;border-left-color:transparent;transform:translateX(0)}100%{background:rgba(22,163,74,.10);border-color:rgba(22,163,74,.22);border-left-color:#16a34a;transform:translateX(2px)}}
+@keyframes bqrWnBad{0%,44%{background:transparent;border-color:transparent;border-left-color:transparent;transform:translateX(0)}54%,94%{background:rgba(225,29,72,.08);border-color:rgba(225,29,72,.20);border-left-color:#e11d48;transform:translateX(2px)}100%{background:transparent;border-color:transparent;border-left-color:transparent;transform:translateX(0)}}
+.bqr-wn-badge{flex:0 0 auto;width:20px;height:20px;border-radius:50%;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800}
+.bqr-wn-badge-ok{background:#16a34a;box-shadow:0 0 0 0 rgba(22,163,74,.35);animation:bqrWnPulseOk 5s ease-in-out infinite}
+.bqr-wn-badge-bad{background:#e11d48;box-shadow:0 0 0 0 rgba(225,29,72,.35);animation:bqrWnPulseBad 5s ease-in-out infinite}
+@keyframes bqrWnPulseOk{0%,44%{transform:scale(1.08);box-shadow:0 0 0 4px rgba(22,163,74,.16)}54%,94%{transform:scale(.95);box-shadow:0 0 0 0 rgba(22,163,74,0)}100%{transform:scale(1.08);box-shadow:0 0 0 4px rgba(22,163,74,.16)}}
+@keyframes bqrWnPulseBad{0%,44%{transform:scale(.95);box-shadow:0 0 0 0 rgba(225,29,72,0)}54%,94%{transform:scale(1.08);box-shadow:0 0 0 4px rgba(225,29,72,.15)}100%{transform:scale(.95);box-shadow:0 0 0 0 rgba(225,29,72,0)}}
+.bqr-wn-digits{display:inline-block;font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:11.5px;letter-spacing:.08em;padding:1px 6px;border-radius:5px;background:rgba(22,163,74,.14);color:#15803d;vertical-align:baseline}
+@media (prefers-reduced-motion:reduce){.bqr-wn-row-ok,.bqr-wn-row-bad,.bqr-wn-badge-ok,.bqr-wn-badge-bad{animation:none}}
 </style>
 
 <div class="bqr-shell">
@@ -1054,8 +1053,8 @@
             <h3 class="bqr-last4-title" id="bqr-last4-title-el">Enter Last 4 Digits</h3>
             <p class="bqr-last4-desc">Enter the last 4 digits of the wallet or bank account you will pay from to unlock the QR code and verify automatically.</p>
             <div class="bqr-wn-guide" role="note" aria-label="Pay from the account ending with these digits">
-                <div class="bqr-wn-row bqr-wn-row-ok"><span class="bqr-wn-badge bqr-wn-badge-ok" aria-hidden="true">&#10003;</span><span>Pay from the account ending <span class="bqr-wn-digits">&bull;&bull;&bull;&bull;1234</span> &mdash; matched automatically.</span></div>
-                <div class="bqr-wn-row bqr-wn-row-bad"><span class="bqr-wn-badge bqr-wn-badge-bad" aria-hidden="true">&#10007;</span><span>Paying from a <strong>different account</strong> &mdash; it <strong>cannot be matched automatically</strong>.</span></div>
+                <div class="bqr-wn-row bqr-wn-row-ok"><span class="bqr-wn-badge bqr-wn-badge-ok" aria-hidden="true">&#10003;</span><span>Account ending <span class="bqr-wn-digits">&bull;&bull;&bull;&bull;1234</span> &mdash; auto-matched</span></div>
+                <div class="bqr-wn-row bqr-wn-row-bad"><span class="bqr-wn-badge bqr-wn-badge-bad" aria-hidden="true">&#10007;</span><span><strong>Different account</strong> &mdash; cannot auto-match</span></div>
             </div>
             <input type="text" id="bqr-last4-input" class="bqr-last4-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="off" aria-label="Last 4 digits of paying account" autofocus>
             <button type="button" id="bqr-last4-continue" class="bqr-submit-btn" disabled>Unlock QR Code &rarr;</button>
