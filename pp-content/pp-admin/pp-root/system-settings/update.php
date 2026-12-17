@@ -439,6 +439,38 @@ if (!defined('Profess0rPay_INIT')) {
             </div>
         <?php endif; ?>
 
+        <?php
+            $autoUpdateEnabled = (get_env('auto_update_enabled', 'both', 'disabled') === 'enabled');
+            $autoUpdateStatusText = trim((string) get_env('auto_update_last_status', 'both', ''));
+            $autoUpdateLastChecked = trim((string) get_env('auto_update_last_checked', 'both', ''));
+        ?>
+        <div class="su-card">
+            <div class="su-card-head">
+                <h3 class="su-card-title">
+                    <span class="su-icon-tile cobalt" style="width:30px;height:30px;border-radius:8px;"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg></span>
+                    Smart Auto-Update
+                </h3>
+                <span id="su-auto-badge" class="su-pill <?= $autoUpdateEnabled ? 'green dot' : 'muted' ?>"><?= $autoUpdateEnabled ? 'Enabled (Safe Mode)' : 'Manual Only' ?></span>
+            </div>
+            <div class="su-card-body" style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+                <div style="flex:1;min-width:240px;">
+                    <div style="font-size:13.5px;font-weight:600;color:var(--pp-dark-ink,#0f172a);margin-bottom:4px;">Automatically install verified updates during idle traffic</div>
+                    <div style="font-size:12.5px;color:var(--pp-dark-muted,#64748b);line-height:1.5;">
+                        When enabled, cron waits until no customers have active checkouts (last 15 min), verifies pre-flight permissions and release stability, and preserves your config, database &amp; media.
+                    </div>
+                    <?php if ($autoUpdateStatusText !== '' && $autoUpdateStatusText !== '--'): ?>
+                        <div style="margin-top:8px;font-size:12px;color:var(--pp-dark-muted,#475569);">
+                            <strong>Last check:</strong> <?= htmlspecialchars($autoUpdateStatusText, ENT_QUOTES, 'UTF-8') ?>
+                            <?= ($autoUpdateLastChecked !== '' && $autoUpdateLastChecked !== '--') ? ' (' . htmlspecialchars($autoUpdateLastChecked, ENT_QUOTES, 'UTF-8') . ' UTC)' : '' ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <label class="form-check form-switch m-0" style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+                    <input class="form-check-input" type="checkbox" id="pp-auto-update-toggle" style="width:44px;height:24px;cursor:pointer;" <?= $autoUpdateEnabled ? 'checked' : '' ?>>
+                </label>
+            </div>
+        </div>
+
         <div id="section-history" class="su-card">
             <div class="su-card-head">
                 <div class="su-tabs" role="tablist">
@@ -708,5 +740,37 @@ if (!defined('Profess0rPay_INIT')) {
     }
 
     window.startUpdateSequence = startUpdateSequence;
+
+    var autoToggle = document.getElementById('pp-auto-update-toggle');
+    if (autoToggle) {
+        autoToggle.addEventListener('change', function () {
+            var checked = this.checked;
+            var csrfEl = document.querySelector('input[name="csrf_token_default"]');
+            var csrf = csrfEl ? csrfEl.value : '';
+            var badge = document.getElementById('su-auto-badge');
+            $.ajax({
+                url: '<?= rtrim($site_url, '/') ?>/pp-content/pp-include/pp-adapter.php',
+                type: 'POST',
+                dataType: 'json',
+                data: { action: 'toggle-auto-update', enabled: checked ? '1' : '0', csrf_token: csrf },
+                success: function (res) {
+                    if (res && res.status === 'true') {
+                        if (badge) {
+                            badge.className = 'su-pill ' + (checked ? 'green dot' : 'muted');
+                            badge.textContent = checked ? 'Enabled (Safe Mode)' : 'Manual Only';
+                        }
+                        if (typeof createToast === 'function') {
+                            createToast({ title: 'Auto-Update Settings', description: res.message || 'Saved.', type: 'success', timeout: 3500 });
+                        }
+                    } else {
+                        autoToggle.checked = !checked;
+                    }
+                },
+                error: function () {
+                    autoToggle.checked = !checked;
+                }
+            });
+        });
+    }
 })(jQuery);
 </script>

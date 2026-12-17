@@ -1710,6 +1710,20 @@
         );
     }
 
+    function pp_ensure_legacy_admin_roles(): void {
+        static $checked = false;
+        if ($checked) return;
+        $checked = true;
+        try {
+            global $db_prefix;
+            if (!function_exists('connectDatabase')) return;
+            $pdo = connectDatabase();
+            if (!$pdo) return;
+            $table = '`' . $db_prefix . 'admin`';
+            $pdo->exec("UPDATE $table SET `role` = 'admin' WHERE `role` = '' OR `role` IS NULL");
+        } catch (Throwable $ignore) {}
+    }
+
     function pp_match_masked_account(string $fullAccount, string $maskedAccount): bool {
         $full   = preg_replace('/[\s\-]+/', '', trim($fullAccount));
         $masked = preg_replace('/[\s\-]+/', '', trim($maskedAccount));
@@ -5696,7 +5710,142 @@
                         <div style="color: rgba(255,255,255,0.8); font-size: 14px; margin-bottom: 20px;">Please do not close this page.</div>
                         <a href="javascript:void(0)" onclick="downloadReceiptImage()" style="display: inline-block; padding: 12px 24px; background: var(--pp-dark-soft, rgba(255,255,255,0.2)); color: #fff; text-decoration: none; border-radius: 6px; font-weight: 500; font-size: 14px; transition: 0.3s; margin: 0 auto; border: 1px solid var(--pp-dark-line, rgba(255,255,255,0.3));">Download Receipt</a>
                     </div>
-                </div>';
+                </div>
+                <style>
+                    .pp-legal-backdrop{position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+                    .pp-legal-backdrop.open{display:flex;animation:ppLegalFade .2s ease-out}
+                    @keyframes ppLegalFade{from{opacity:0}to{opacity:1}}
+                    @keyframes ppLegalPop{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+                    .pp-legal-dialog{width:100%;max-width:420px;background:var(--pp-dark-card,#ffffff);color:var(--pp-dark-ink,#0f172a);border:1px solid var(--pp-dark-line,rgba(15,23,42,.08));border-radius:20px;box-shadow:0 28px 60px rgba(15,23,42,.32);overflow:hidden;font-family:\'Inter\',\'Anek Bangla\',sans-serif;text-align:left;animation:ppLegalPop .24s cubic-bezier(.22,1,.36,1)}
+                    .pp-legal-head{position:relative;display:flex;align-items:center;gap:12px;padding:18px 20px 16px;background:linear-gradient(135deg,'.$primaryColor.',color-mix(in srgb, '.$primaryColor.' 72%, #0f172a));color:#ffffff}
+                    .pp-legal-ico{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+                    .pp-legal-head-text{flex:1;min-width:0}
+                    .pp-legal-title{margin:0;font-size:16px;font-weight:700;letter-spacing:-.01em;color:#ffffff}
+                    .pp-legal-sub{margin:2px 0 0;font-size:12px;color:rgba(255,255,255,.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+                    .pp-legal-close{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);width:32px;height:32px;border-radius:10px;font-size:19px;line-height:1;color:#ffffff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease;flex-shrink:0}
+                    .pp-legal-close:hover{background:rgba(255,255,255,.28)}
+                    .pp-legal-body{padding:16px 18px;max-height:56vh;overflow-y:auto;display:flex;flex-direction:column;gap:9px}
+                    .pp-legal-item{display:flex;align-items:flex-start;gap:11px;padding:10px 12px;border-radius:12px;background:var(--pp-dark-soft,#f8fafc);border:1px solid var(--pp-dark-line,#e2e8f0)}
+                    .pp-legal-num{width:22px;height:22px;border-radius:7px;background:color-mix(in srgb, '.$primaryColor.' 14%, transparent);color:'.$primaryColor.';font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+                    .pp-legal-item-txt{font-size:12.5px;line-height:1.5;color:var(--pp-dark-ink,#334155)}
+                    .pp-legal-item-txt strong{display:block;font-size:12.5px;font-weight:700;color:var(--pp-dark-ink,#0f172a);margin-bottom:1px}
+                    .pp-legal-foot{padding:12px 18px 15px;border-top:1px solid var(--pp-dark-line,#eef2f7);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--pp-dark-card,#ffffff)}
+                    .pp-legal-safe{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--pp-dark-muted,#64748b)}
+                    .pp-legal-btn{border:none;border-radius:10px;padding:9px 20px;font-size:13px;font-weight:700;color:#fff;background:'.$primaryColor.';cursor:pointer;box-shadow:0 6px 14px color-mix(in srgb, '.$primaryColor.' 28%, transparent);transition:transform .15s ease,filter .15s ease}
+                    .pp-legal-btn:hover{filter:brightness(1.06);transform:translateY(-1px)}
+                </style>
+                <div id="pp-legal-modal" class="pp-legal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pp-legal-title">
+                    <div class="pp-legal-dialog">
+                        <div class="pp-legal-head">
+                            <div class="pp-legal-ico" aria-hidden="true">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+                            </div>
+                            <div class="pp-legal-head-text">
+                                <h4 id="pp-legal-title" class="pp-legal-title">Terms &amp; Conditions</h4>
+                                <p id="pp-legal-sub" class="pp-legal-sub"></p>
+                            </div>
+                            <button type="button" id="pp-legal-x" class="pp-legal-close" aria-label="Close">&times;</button>
+                        </div>
+                        <div id="pp-legal-body" class="pp-legal-body"></div>
+                        <div class="pp-legal-foot">
+                            <span class="pp-legal-safe">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                <span id="pp-legal-safe-txt">Protected Checkout</span>
+                            </span>
+                            <button type="button" id="pp-legal-ok" class="pp-legal-btn">Got it</button>
+                        </div>
+                    </div>
+                </div>
+                <script data-cfasync="false">
+                document.addEventListener("DOMContentLoaded", function() {
+                    const legalModal = document.getElementById("pp-legal-modal");
+                    const legalTitle = document.getElementById("pp-legal-title");
+                    const legalSub = document.getElementById("pp-legal-sub");
+                    const legalBody = document.getElementById("pp-legal-body");
+                    const legalSafe = document.getElementById("pp-legal-safe-txt");
+                    const legalCloseX = document.getElementById("pp-legal-x");
+                    const legalCloseOk = document.getElementById("pp-legal-ok");
+                    const legalBrand = '.json_encode((string)($data['brand']['name'] ?? 'Merchant')).';
+                    const legalGateway = '.json_encode((string)($data['gateway']['name'] ?? 'MFS')).';
+                    function closeLegalModal() {
+                        if (legalModal) legalModal.classList.remove("open");
+                    }
+                    function openLegalModal(kind, isBangla) {
+                        if (!legalModal || !legalTitle || !legalBody) return;
+                        legalBody.innerHTML = "";
+                        let items = [];
+                        if (kind === "privacy") {
+                            legalTitle.textContent = "Privacy Policy";
+                            if (legalSub) legalSub.textContent = legalBrand + " • Secure Payment Data";
+                            items = [
+                                { t: "Purpose of Collection", d: "Your mobile number, TrxID, and reference are used solely to verify this payment." },
+                                { t: "Zero Sensitive Access", d: "We never ask for or store your wallet PIN, password, or OTP." },
+                                { t: "Protected Storage", d: "Records are kept encrypted for order fulfillment and merchant support." }
+                            ];
+                        } else if (isBangla) {
+                            legalTitle.textContent = "পেমেন্ট শর্তাবলী";
+                            if (legalSub) legalSub.textContent = legalBrand + " • " + legalGateway;
+                            items = [
+                                { t: "সঠিক নম্বর ব্যবহার করুন", d: "অটোমেটিক ভেরিফিকেশনের জন্য যে নম্বর থেকে টাকা পাঠাবেন সেটিই দিন।" },
+                                { t: "সময়সীমার মধ্যে পাঠান", d: "সেশন টাইমার শেষ হওয়ার আগে নির্ধারিত টাকা একবারেই সেন্ড করুন।" },
+                                { t: "নিরাপত্তা বজায় রাখুন", d: "কখনোই আপনার পিন, পাসওয়ার্ড বা ওটিপি কারও সাথে শেয়ার করবেন না।" },
+                                { t: "সাপোর্ট ও রিফান্ড", d: "ভুল অ্যামাউন্ট বা কোনো সমস্যায় TrxID সহ সরাসরি মার্চেন্টের সাথে যোগাযোগ করুন।" }
+                            ];
+                        } else {
+                            legalTitle.textContent = "Terms & Conditions";
+                            if (legalSub) legalSub.textContent = legalBrand + " • " + legalGateway + " Checkout";
+                            items = [
+                                { t: "Use Matching Number", d: "Send money from the same wallet number you entered for instant verification." },
+                                { t: "Exact Amount & Timer", d: "Complete the exact payable amount before your session countdown expires." },
+                                { t: "Keep Credentials Safe", d: "Never share your wallet PIN, password, or OTP with anyone." },
+                                { t: "Support & Refunds", d: "For wrong transfers or disputes, contact " + legalBrand + " with your TrxID." }
+                            ];
+                        }
+                        items.forEach(function(item, idx) {
+                            const row = document.createElement("div");
+                            row.className = "pp-legal-item";
+                            const num = document.createElement("span");
+                            num.className = "pp-legal-num";
+                            num.textContent = String(idx + 1);
+                            const txt = document.createElement("div");
+                            txt.className = "pp-legal-item-txt";
+                            const strong = document.createElement("strong");
+                            strong.textContent = item.t;
+                            const desc = document.createElement("span");
+                            desc.textContent = item.d;
+                            txt.appendChild(strong);
+                            txt.appendChild(desc);
+                            row.appendChild(num);
+                            row.appendChild(txt);
+                            legalBody.appendChild(row);
+                        });
+                        if (legalSafe) legalSafe.textContent = isBangla ? "নিরাপদ চেকআউট" : "Protected Checkout";
+                        if (legalCloseOk) legalCloseOk.textContent = isBangla ? "বুঝেছি" : "Got it";
+                        legalModal.classList.add("open");
+                    }
+                    document.addEventListener("click", function(e) {
+                        const link = e.target && e.target.closest ? e.target.closest(".zini-step1-terms a, .pathao-footer-meta a") : null;
+                        if (!link) return;
+                        e.preventDefault();
+                        const label = (link.textContent || "").toLowerCase();
+                        const kind = label.indexOf("privacy") !== -1 ? "privacy" : "terms";
+                        const isBangla = /[\u0980-\u09FF]/.test(link.textContent || "");
+                        openLegalModal(kind, isBangla);
+                    });
+                    if (legalCloseX) legalCloseX.addEventListener("click", closeLegalModal);
+                    if (legalCloseOk) legalCloseOk.addEventListener("click", closeLegalModal);
+                    if (legalModal) {
+                        legalModal.addEventListener("click", function(e) {
+                            if (e.target === legalModal) closeLegalModal();
+                        });
+                    }
+                    document.addEventListener("keydown", function(e) {
+                        if (e.key === "Escape" && legalModal && legalModal.classList.contains("open")) {
+                            closeLegalModal();
+                        }
+                    });
+                });
+                </script>';
 
                 if ($bkashBrandedHeader) {
                     echo '
@@ -6549,6 +6698,10 @@
                     margin: -30px auto 18px;
                     pointer-events: none;
                 }
+                .company-logo ~ .zini-manual-card .zini-manual-logo-top,
+                .zini-gateway-card:has(.company-logo) .zini-manual-logo-top,
+                center:has(.company-logo) ~ .zini-manual-card .zini-manual-logo-top { display: none; }
+                .zini-gateway-card:has(.zini-manual-card) .company-logo { height: 72px; max-width: 240px; object-fit: contain; }
                 .zini-manual-logo-top img {
                     height: 54px;
                     max-width: 210px;
@@ -6573,8 +6726,12 @@
                 .zini-instruction-box { background: var(--pp-dark-surface, #ffffff); border: 1px solid var(--pp-dark-line, #e5e7eb); border-radius: 14px; padding: 4px 16px; margin-bottom: 18px; }
                 .zini-instruction-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--pp-dark-line, #f1f5f9); font-size: 13.5px; }
                 .zini-instruction-item:last-child { border-bottom: none; }
-                .zini-instruction-label { color: var(--pp-dark-muted, #64748b); font-weight: 500; font-size: 13px; flex-shrink: 0; }
-                .zini-instruction-value { color: var(--pp-dark-ink, #0f172a); font-weight: 600; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; text-align: right; word-break: break-word; }
+                .zini-instruction-item.is-stacked { flex-direction: column; align-items: stretch; gap: 8px; }
+                .zini-instruction-item.is-amount-row { justify-content: flex-start; gap: 8px; }
+                .zini-instruction-item.is-amount-row .zini-instruction-value { text-align: left; justify-content: flex-start; }
+                .zini-instruction-label { color: var(--pp-dark-muted, #64748b); font-weight: 500; font-size: 13px; line-height: 1.45; min-width: 0; }
+                .zini-instruction-value { color: var(--pp-dark-ink, #0f172a); font-weight: 600; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; text-align: right; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+                .zini-instruction-item.is-stacked .zini-instruction-value { justify-content: space-between; text-align: left; width: 100%; background: var(--pp-dark-soft, #f8fafc); border: 1px solid var(--pp-dark-line, #e2e8f0); border-radius: 10px; padding: 9px 12px; box-sizing: border-box; }
                 .zini-instruction-value.mono { font-family: "Inter", ui-monospace, SFMono-Regular, monospace; font-weight: 700; letter-spacing: 0.2px; font-variant-numeric: tabular-nums; }
                 .zini-copy-btn { color: '.$primaryColor.'; cursor: pointer; width: 30px; height: 30px; border-radius: 8px; transition: all 0.15s ease; background: var(--pp-dark-soft, #f1f5f9); display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--pp-dark-line, #e2e8f0); flex-shrink: 0; }
                 .zini-copy-btn:hover { background: '.$primaryColor.'; color: #ffffff; border-color: '.$primaryColor.'; }
@@ -6636,22 +6793,29 @@
                             in_array($ins['text'], ['bank_step_account_name', 'bank_step_account_number', 'bank_step_branch_name', 'bank_step_routing_number', 'bank_step_swift_code'])
                             || preg_match('/account|branch|routing|swift|iban/i', $clean_label)
                         );
-                        $shouldCopy = !empty($val) && ($isBankCopyField || (!$is_bank_tab && !empty($ins['copy'])));
+                        $isAmountRow = (bool) preg_match('/\bamount\b/i', $clean_label);
+                        $shouldCopy = !$isAmountRow && !empty($val) && ($isBankCopyField || (!$is_bank_tab && !empty($ins['copy'])));
                         if ($shouldCopy) {
                             $copyHtml = '<div class="zini-copy-btn" onclick="pp_copy(\''.htmlspecialchars($val, ENT_QUOTES).'\', \''.htmlspecialchars($clean_label, ENT_QUOTES).' Copied!\', this)" title="Copy">'.$clipboardSvg.'</div>';
                         }
                         $isMonoVal = (bool) preg_match('/number|routing|swift|iban/i', $clean_label);
                         
+                        $displayVal = (string)$val;
+                        if ($isAmountRow && !empty($data['transaction']['local_currency']) && stripos($displayVal, (string)$data['transaction']['local_currency']) === false) {
+                            $displayVal = trim($displayVal . ' ' . $data['transaction']['local_currency']);
+                        }
                         if (empty($val)) {
                             echo '
                             <div class="zini-instruction-item">
                                 <span class="zini-instruction-label" style="width:100%; text-align:left;">'.$label.'</span>
                             </div>';
                         } else {
+                            $isStackedRow = !$isAmountRow && (strlen(trim(strip_tags((string)$clean_label))) > 26 || strlen(trim((string)$val)) > 22);
+                            $rowClass = $isStackedRow ? ' is-stacked' : ($isAmountRow ? ' is-amount-row' : '');
                             echo '
-                            <div class="zini-instruction-item">
-                                <span class="zini-instruction-label">'.$clean_label.'</span>
-                                <span class="zini-instruction-value'.($isMonoVal ? ' mono' : '').'"><span>'.$val.'</span>'.$copyHtml.'</span>
+                            <div class="zini-instruction-item'.$rowClass.'">
+                                <span class="zini-instruction-label">'.$clean_label.($isAmountRow ? ':' : '').'</span>
+                                <span class="zini-instruction-value'.($isMonoVal ? ' mono' : '').'"><span>'.$displayVal.'</span>'.$copyHtml.'</span>
                             </div>';
                         }
                     }
@@ -6724,6 +6888,7 @@
                     }
                     echo '
                             <div class="zini-form-group">
+                                '.($trxRequiredAttr !== '' ? '<label style="display:block;font-size:12.5px;font-weight:600;color:var(--pp-dark-ink,#334155);margin:0 0 6px;">Transaction ID <span style="color:#ef4444;">*</span></label>' : '').'
                                 <input type="text" name="trxid" class="zini-form-control" placeholder="'.$trxPlaceholder.'"'.$trxRequiredAttr.'>
                             </div>
                     ';

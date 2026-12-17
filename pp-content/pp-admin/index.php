@@ -5,6 +5,10 @@
     }
 
     if ($global_user_login == true) {
+        if (function_exists('pp_ensure_legacy_admin_roles') && ($global_user_response['response'][0]['role'] ?? '') === '') {
+            pp_ensure_legacy_admin_roles();
+            $global_user_response['response'][0]['role'] = 'admin';
+        }
         if (isset($_GET['pp_plugin_dl'])) {
             if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') { http_response_code(403); exit('Access denied'); }
             $ppPluginMap = [

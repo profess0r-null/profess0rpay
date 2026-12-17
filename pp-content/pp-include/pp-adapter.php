@@ -356,6 +356,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 $global_user_response = json_decode(getData($db_prefix.'admin', 'WHERE a_id= :a_id', '* FROM', $params), true);
                 if($global_user_response['status'] == true){
                     if($global_user_response['response'][0]['status'] == "active"){
+                        if (($global_user_response['response'][0]['role'] ?? '') === '' && function_exists('pp_ensure_legacy_admin_roles')) {
+                            pp_ensure_legacy_admin_roles();
+                            $global_user_response['response'][0]['role'] = 'admin';
+                        }
                         if(getCookie('pp_brand') !== null){
                             $pp_brand = escape_string(getCookie('pp_brand'));
 
@@ -419,6 +423,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $global_user_response = json_decode(getData($db_prefix.'admin', 'WHERE a_id= :a_id AND 2fa_status= :2fa_status', '* FROM', $params), true);
                     if($global_user_response['status'] == true){
                         if($global_user_response['response'][0]['status'] == "active"){
+                        if (($global_user_response['response'][0]['role'] ?? '') === '' && function_exists('pp_ensure_legacy_admin_roles')) {
+                            pp_ensure_legacy_admin_roles();
+                            $global_user_response['response'][0]['role'] = 'admin';
+                        }
                             if(getCookie('pp_brand') !== null){
                                 $pp_brand = escape_string(getCookie('pp_brand'));
 
@@ -8999,6 +9007,28 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     exit;
                 } else {
                     echo json_encode(['status' => 'error', 'message' => 'Unauthorized']);
+                    exit;
+                }
+            }
+
+            if ($action == "toggle-auto-update") {
+                header('Content-Type: application/json');
+                if ($global_user_login == true && ($global_user_response['response'][0]['role'] ?? '') === 'admin') {
+                    $permData = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true) ?: [];
+                    if (!canAccessPage($permData, 'system_settings', 'admin') || !hasPermission($permData, 'system_settings', 'manage_update', 'admin')) {
+                        echo json_encode(['status' => 'false', 'message' => 'Access denied.']);
+                        exit;
+                    }
+                    $enabled = (($_POST['enabled'] ?? '') === '1' || ($_POST['enabled'] ?? '') === 'true' || ($_POST['enabled'] ?? '') === 'enabled');
+                    set_env('auto_update_enabled', $enabled ? 'enabled' : 'disabled', 'both');
+                    echo json_encode([
+                        'status' => 'true',
+                        'enabled' => $enabled,
+                        'message' => $enabled ? 'Smart Auto-Update enabled. Updates will install only when checkout is idle.' : 'Smart Auto-Update disabled. Manual 1-click updates only.'
+                    ]);
+                    exit;
+                } else {
+                    echo json_encode(['status' => 'false', 'message' => 'Unauthorized']);
                     exit;
                 }
             }

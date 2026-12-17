@@ -199,6 +199,11 @@
             }
 
             sort($currencies);
+            $popularOrder = ['usdttrc20', 'usdtbsc', 'usdterc20', 'usdt', 'trx', 'btc', 'ltc', 'bnbbsc', 'ton', 'sol', 'eth', 'usdc', 'usdcbsc', 'doge'];
+            $popularFound = array_values(array_intersect($popularOrder, $currencies));
+            $currencies   = array_values(array_merge($popularFound, array_diff($currencies, $popularFound)));
+            $displayAmt   = money_round($amount, 2);
+            $displayCurr  = strtoupper($price_currency);
 
             $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
                 || (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
@@ -223,144 +228,158 @@
             ];
             ?>
             <style>
-                .np-wrap { font-family: inherit; }
+                .zini-gateway-card:has(.np-wrap) .company-logo { height: 72px; max-width: 240px; object-fit: contain; }
+                .np-wrap { font-family: 'Inter', system-ui, sans-serif; color: var(--pp-dark-ink, #0f172a); }
+
+                .np-top-card {
+                    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                    padding: 13px 15px; margin-bottom: 14px;
+                    background: var(--pp-dark-soft, #f8fafc);
+                    border: 1px solid var(--pp-dark-line, #e2e8f0);
+                    border-radius: 13px;
+                }
+                .np-top-left { min-width: 0; }
+                .np-top-title { font-size: 15px; font-weight: 700; color: var(--pp-dark-ink, #0f172a); margin: 0; line-height: 1.25; }
+                .np-top-sub { font-size: 12px; color: var(--pp-dark-muted, #64748b); margin: 2px 0 0; font-weight: 500; }
+                .np-top-amt { font-size: 18px; font-weight: 800; color: #0284c7; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+                .np-quick-wrap { margin-bottom: 12px; }
+                .np-quick-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--pp-dark-muted, #64748b); margin-bottom: 7px; }
+                .np-quick-list { display: flex; flex-wrap: wrap; gap: 6px; }
+                .np-quick-pill {
+                    display: inline-flex; align-items: center; gap: 5px;
+                    padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+                    background: var(--pp-dark-soft, #f8fafc);
+                    border: 1px solid var(--pp-dark-line, #e2e8f0);
+                    color: var(--pp-dark-ink, #334155);
+                    cursor: pointer; transition: all .15s ease;
+                }
+                .np-quick-pill:hover { border-color: #0284c7; color: #0284c7; background: rgba(2,132,199,.07); }
+                .np-quick-pill.active { background: #0284c7; border-color: #0284c7; color: #ffffff; }
 
                 .np-selected-bar {
-                    display: none;
-                    align-items: center;
-                    gap: 10px;
-                    background: #f0eaff;
-                    border: 2px solid #6c35c3;
-                    border-radius: 10px;
-                    padding: 10px 16px;
-                    margin-bottom: 12px;
-                    font-size: 14px;
-                    font-weight: 600;
-                    color: #5527a8;
+                    display: none; align-items: center; gap: 10px;
+                    background: rgba(2, 132, 199, .08);
+                    border: 1.5px solid #0284c7;
+                    border-radius: 11px;
+                    padding: 9px 13px; margin-bottom: 12px;
+                    font-size: 13px; font-weight: 600; color: var(--pp-dark-ink, #0f172a);
                 }
                 .np-selected-bar .np-coin-icon {
-                    width: 30px; height: 30px;
-                    border-radius: 50%;
-                    background: #fff;
+                    width: 28px; height: 28px; border-radius: 50%;
+                    background: #0284c7; color: #ffffff;
                     display: flex; align-items: center; justify-content: center;
-                    font-weight: 700; font-size: 11px;
-                    color: #6c35c3;
-                    border: 2px solid #6c35c3;
-                    flex-shrink: 0;
+                    font-weight: 700; font-size: 10px; flex-shrink: 0;
                 }
-                .np-selected-bar .hint { margin-left:auto; font-size:11px; color:#999; font-weight:400; }
+                .np-selected-bar .hint { margin-left: auto; font-size: 11px; color: var(--pp-dark-muted, #64748b); font-weight: 500; }
 
                 .np-search-row {
-                    display: flex;
-                    align-items: center;
-                    gap: 8px;
-                    margin-bottom: 12px;
+                    position: relative; display: flex; align-items: center; margin-bottom: 11px;
+                }
+                .np-search-ico {
+                    position: absolute; left: 12px; color: var(--pp-dark-muted, #94a3b8);
+                    display: inline-flex; pointer-events: none;
                 }
                 .np-search {
-                    flex: 1;
-                    padding: 10px 14px;
-                    border: 1.5px solid #e0e0e0;
-                    border-radius: 8px;
-                    font-size: 14px;
-                    outline: none;
-                    transition: border-color .2s;
-                    background: #fafafa;
+                    width: 100%; padding: 10px 76px 10px 36px;
+                    border: 1.5px solid var(--pp-dark-line, #e2e8f0);
+                    border-radius: 10px; font-size: 13.5px; outline: none;
+                    transition: border-color .18s, box-shadow .18s;
+                    background: var(--pp-dark-surface, #ffffff);
+                    color: var(--pp-dark-ink, #0f172a);
                 }
-                .np-search:focus { border-color: #6c35c3; background: #fff; }
-                .np-count { font-size: 12px; color: #999; white-space: nowrap; }
+                .np-search::placeholder { color: var(--pp-dark-muted, #94a3b8); }
+                .np-search:focus { border-color: #0284c7; box-shadow: 0 0 0 3px rgba(2,132,199,.14); }
+                .np-count {
+                    position: absolute; right: 10px;
+                    font-size: 11px; font-weight: 600;
+                    color: var(--pp-dark-muted, #64748b);
+                    background: var(--pp-dark-soft, #f1f5f9);
+                    padding: 3px 8px; border-radius: 999px;
+                    pointer-events: none;
+                }
 
                 .np-grid {
                     display: grid;
-                    grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+                    grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
                     gap: 8px;
-                    max-height: 300px;
+                    max-height: 270px;
                     overflow-y: auto;
-                    padding: 2px 2px 4px;
+                    padding: 2px;
                 }
                 .np-grid::-webkit-scrollbar { width: 5px; }
-                .np-grid::-webkit-scrollbar-thumb { background: #ddd; border-radius: 4px; }
+                .np-grid::-webkit-scrollbar-thumb { background: var(--pp-dark-line, #cbd5e1); border-radius: 4px; }
 
                 .np-coin {
-                    display: flex;
-                    flex-direction: column;
-                    align-items: center;
+                    display: flex; flex-direction: column; align-items: center;
                     padding: 10px 6px 8px;
-                    border: 2px solid #eee;
-                    border-radius: 10px;
-                    cursor: pointer;
-                    transition: all .15s;
-                    background: #fafafa;
-                    text-align: center;
-                    user-select: none;
-                    position: relative;
+                    border: 1.5px solid var(--pp-dark-line, #e2e8f0);
+                    border-radius: 11px; cursor: pointer;
+                    transition: all .15s ease;
+                    background: var(--pp-dark-surface, #ffffff);
+                    text-align: center; user-select: none; position: relative;
                 }
                 .np-coin:hover {
-                    border-color: #6c35c3;
-                    background: #f5eeff;
+                    border-color: #0284c7;
+                    background: var(--pp-dark-soft, #f0f9ff);
                     transform: translateY(-2px);
-                    box-shadow: 0 3px 10px rgba(108,53,195,.12);
+                    box-shadow: 0 4px 12px rgba(2, 132, 199, .12);
                 }
                 .np-coin.selected {
-                    border-color: #6c35c3;
-                    background: #ede1ff;
+                    border-color: #0284c7;
+                    background: rgba(2, 132, 199, .1);
+                    box-shadow: 0 0 0 2px rgba(2, 132, 199, .16);
                 }
                 .np-coin.selected::after {
                     content: '✓';
-                    position: absolute;
-                    top: 4px; right: 6px;
-                    font-size: 10px; color: #6c35c3; font-weight: 700;
+                    position: absolute; top: 5px; right: 6px;
+                    width: 15px; height: 15px; border-radius: 50%;
+                    background: #0284c7; color: #fff;
+                    font-size: 9px; font-weight: 800;
+                    display: flex; align-items: center; justify-content: center;
                 }
 
                 .np-coin .np-icon {
-                    width: 36px; height: 36px;
-                    border-radius: 50%;
-                    margin-bottom: 6px;
-                    object-fit: contain;
-                    background: #fff;
-                    box-shadow: 0 1px 4px rgba(0,0,0,.08);
+                    width: 34px; height: 34px; border-radius: 50%;
+                    margin-bottom: 6px; object-fit: contain;
+                    background: #ffffff; padding: 3px;
+                    box-shadow: 0 1px 4px rgba(15,23,42,.08);
                 }
                 .np-coin .np-letter-icon {
-                    width: 36px; height: 36px;
-                    border-radius: 50%;
+                    width: 34px; height: 34px; border-radius: 50%;
                     margin-bottom: 6px;
-                    background: linear-gradient(135deg, #6c35c3, #9b59b6);
+                    background: linear-gradient(135deg, #0284c7, #2563eb);
                     display: flex; align-items: center; justify-content: center;
-                    font-weight: 700; font-size: 12px; color: #fff;
-                    box-shadow: 0 1px 4px rgba(0,0,0,.12);
-                    flex-shrink: 0;
+                    font-weight: 700; font-size: 11px; color: #fff;
+                    box-shadow: 0 1px 4px rgba(15,23,42,.12); flex-shrink: 0;
                 }
                 .np-coin .np-ticker {
                     font-weight: 700; font-size: 11px;
-                    text-transform: uppercase; color: #222;
+                    text-transform: uppercase; color: var(--pp-dark-ink, #0f172a);
                     line-height: 1.2;
                 }
                 .np-coin .np-name {
-                    font-size: 9px; color: #999; margin-top: 2px;
+                    font-size: 9.5px; color: var(--pp-dark-muted, #64748b); margin-top: 2px;
                     white-space: nowrap; overflow: hidden;
-                    text-overflow: ellipsis; max-width: 84px;
+                    text-overflow: ellipsis; max-width: 86px;
                 }
 
                 .np-no-result {
                     display: none; grid-column: 1/-1;
-                    text-align: center; color: #bbb; padding: 20px; font-size: 13px;
+                    text-align: center; color: var(--pp-dark-muted, #94a3b8); padding: 24px; font-size: 13px;
                 }
 
                 .np-proceed-btn {
-                    width: 100%;
-                    padding: 13px;
-                    background: #6c35c3;
-                    color: #fff;
-                    border: none;
-                    border-radius: 8px;
-                    font-size: 15px;
-                    font-weight: 600;
-                    cursor: pointer;
-                    margin-top: 14px;
-                    transition: background .2s;
-                    display: none;
+                    width: 100%; height: 46px; padding: 0 16px;
+                    background: #0284c7; color: #fff;
+                    border: none; border-radius: 11px;
+                    font-size: 14.5px; font-weight: 700;
+                    cursor: pointer; margin-top: 14px;
+                    transition: all .18s ease;
+                    box-shadow: 0 6px 16px rgba(2, 132, 199, .24);
                 }
-                .np-proceed-btn:hover:not(:disabled) { background: #5527a8; }
-                .np-proceed-btn:disabled { opacity: .55; cursor: not-allowed; }
+                .np-proceed-btn:hover:not(:disabled) { background: #0369a1; transform: translateY(-1px); }
+                .np-proceed-btn:disabled { opacity: .48; cursor: not-allowed; box-shadow: none; }
             </style>
 
             <form method="POST" action="<?php echo htmlspecialchars($current_url); ?>" id="np-form">
@@ -368,15 +387,41 @@
 
                 <div class="np-wrap">
 
+                    <div class="np-top-card">
+                        <div class="np-top-left">
+                            <h3 class="np-top-title">Select Cryptocurrency</h3>
+                            <p class="np-top-sub">Instant crypto checkout via NOWPayments</p>
+                        </div>
+                        <div class="np-top-amt"><?php echo htmlspecialchars($displayAmt . ' ' . $displayCurr); ?></div>
+                    </div>
+
+                    <?php
+                    $quickPicks = array_slice($popularFound, 0, 6);
+                    if (!empty($quickPicks)): ?>
+                    <div class="np-quick-wrap">
+                        <div class="np-quick-label">Popular</div>
+                        <div class="np-quick-list">
+                            <?php foreach ($quickPicks as $qp): ?>
+                            <button type="button" class="np-quick-pill" data-quick="<?php echo htmlspecialchars($qp); ?>" onclick="npQuickSelect('<?php echo htmlspecialchars($qp, ENT_QUOTES); ?>')">
+                                <?php echo htmlspecialchars(strtoupper($qp)); ?>
+                            </button>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+
                     <div class="np-selected-bar" id="np-selected-bar">
                         <div class="np-coin-icon" id="np-sel-icon"></div>
                         <span id="np-sel-label"></span>
-                        <span class="hint">Click another to change</span>
+                        <span class="hint">Selected</span>
                     </div>
 
                     <div class="np-search-row">
+                        <span class="np-search-ico" aria-hidden="true">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                        </span>
                         <input type="text" class="np-search" id="np-search"
-                               placeholder="Search coin (BTC, ETH, USDT...)">
+                               placeholder="Search coin (USDT, TRX, BTC, LTC...)">
                         <span class="np-count" id="np-count"><?php echo count($currencies); ?> coins</span>
                     </div>
 
@@ -405,7 +450,7 @@
                     </div>
 
                     <button type="submit" class="np-proceed-btn" id="np-proceed-btn" disabled>
-                        Continue to Payment →
+                        Select a coin to continue
                     </button>
                 </div>
             </form>
@@ -413,6 +458,7 @@
             <script>
             (function(){
                 var selected = '';
+                var payAmountLabel = <?php echo json_encode($displayAmt . ' ' . $displayCurr); ?>;
 
                 window.npSelect = function(el) {
                     document.querySelectorAll('.np-coin.selected').forEach(function(c){ c.classList.remove('selected'); });
@@ -422,6 +468,10 @@
                     var ticker = el.getAttribute('data-ticker');
                     var name   = el.getAttribute('data-name');
 
+                    document.querySelectorAll('.np-quick-pill').forEach(function(p){
+                        p.classList.toggle('active', p.getAttribute('data-quick') === selected);
+                    });
+
                     document.getElementById('np-currency-input').value = selected;
 
                     var bar = document.getElementById('np-selected-bar');
@@ -430,11 +480,16 @@
                     document.getElementById('np-sel-label').textContent = ticker + ' — ' + name;
 
                     var btn = document.getElementById('np-proceed-btn');
-                    btn.style.display = 'block';
                     btn.disabled = false;
-                    btn.textContent = 'Pay with ' + ticker + ' →';
+                    btn.textContent = 'Pay ' + payAmountLabel + ' with ' + ticker + ' →';
+                };
 
-                    btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                window.npQuickSelect = function(val) {
+                    var target = document.querySelector('.np-coin[data-val="' + val + '"]');
+                    if (target) {
+                        window.npSelect(target);
+                        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
                 };
 
                 var searchEl  = document.getElementById('np-search');

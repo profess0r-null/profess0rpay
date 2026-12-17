@@ -831,7 +831,7 @@
         public function renderCheckout($data = [])
         {
             $status = strtolower(trim((string)($data['transaction']['status'] ?? '')));
-            if($status == "initiated" || ($status == "pending" && !isset($_GET['pp_status_check']))){
+            if($status == "initiated" || ($status == "pending" && isset($_GET['pp_switch']))){
                 $file = isset($_GET['gateway']) ? __DIR__.'/gateway.php' : __DIR__.'/checkout.php';
                 if($status == "pending"){
                     $this->renderPendingCheckout($file, $data);
@@ -854,8 +854,8 @@
                 return;
             }
             $statusUrl = function_exists('pp_checkout_address')
-                ? strtok((string) pp_checkout_address(), '?') . '?pp_status_check=1'
-                : '?pp_status_check=1';
+                ? strtok((string) pp_checkout_address(), '?')
+                : strtok((string) ($_SERVER['REQUEST_URI'] ?? ''), '?');
             $banner = '<div role="status" style="position:sticky;top:0;z-index:9998;'
                 . 'background:#fffbeb;color:#92400e;border-bottom:1px solid #fde68a;'
                 . 'padding:10px 16px;font:500 13px/1.5 Inter,system-ui,sans-serif;text-align:center;">'

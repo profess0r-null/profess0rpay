@@ -488,10 +488,13 @@
 
         @media (min-width: 640px) {
             body {
-                align-items: center;
-                padding: 20px;
+                display: block !important;
+                padding: 20px 20px 16px !important;
+                height: auto !important;
+                overflow-y: auto !important;
             }
             .container {
+                margin: 0 auto !important;
                 max-width: 672px; 
                 min-height: auto;
                 background: var(--pp-dark-soft, rgba(255, 255, 255, 0.4));
@@ -716,9 +719,9 @@
             .gateways-grid {
                 display: grid;
                 grid-template-columns: repeat(3, 1fr); 
-                gap: 16px;
+                gap: 13px;
                 padding: 0 32px;
-                margin-top: 32px;
+                margin-top: 22px;
             }
         }
 
@@ -822,7 +825,7 @@
                 position: static;
                 background: none;
                 padding: 0;
-                margin: 32px 32px 24px; 
+                margin: 22px 32px 20px; 
             }
         }
 

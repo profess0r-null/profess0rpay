@@ -136,10 +136,13 @@
 
             $base_url = (($data['options']['mode'] ?? 'sandbox') === 'live') ? 'https://api.paystation.com.bd' : 'https://sandbox.paystation.com.bd';
 
-            $status = $_GET['status'] ?? '';
+            $status = strtolower(trim((string)($_GET['status'] ?? '')));
 
-            if($status == "Canceled"){
-                echo '<div class="alert alert-danger" role="alert">Transaction Canceled.</div><style>.loading-123412341234{display: none;}</style>';
+            if ($status === 'canceled' || $status === 'cancelled' || $status === 'failed') {
+                $backUrl = pp_checkout_address((string)($data['transaction']['ref'] ?? ''));
+                echo '<style>.pp-api-loader-card,.loading-123412341234{display:none!important}.pp-ps-overlay{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--pp-dark-bg,#f8fafc);box-sizing:border-box}.pp-ps-cancel{width:100%;max-width:380px;padding:30px 24px;border-radius:20px;background:var(--pp-dark-card,#ffffff);border:1px solid var(--pp-dark-line,#e2e8f0);box-shadow:0 20px 45px rgba(15,23,42,.10);text-align:center;font-family:Inter,system-ui,sans-serif;color:var(--pp-dark-ink,#0f172a);box-sizing:border-box}.pp-ps-ico{width:52px;height:52px;margin:0 auto 14px;border-radius:50%;background:#fef2f2;border:1px solid #fecaca;color:#dc2626;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800}.pp-ps-cancel h4{margin:0 0 8px;font-size:18px;font-weight:700;white-space:nowrap}.pp-ps-cancel p{margin:0 0 20px;font-size:13.5px;color:var(--pp-dark-muted,#64748b);line-height:1.5}.pp-ps-btn{display:inline-flex;align-items:center;justify-content:center;width:100%;padding:11px 18px;border-radius:11px;background:#dc2626;color:#fff;font-size:13.5px;font-weight:600;text-decoration:none;box-sizing:border-box}</style>';
+                echo '<div class="pp-ps-overlay"><div class="pp-ps-cancel"><div class="pp-ps-ico">&times;</div><h4>Transaction ' . ($status === 'failed' ? 'Failed' : 'Canceled') . '</h4><p>Returning to payment methods...</p><a class="pp-ps-btn" href="' . htmlspecialchars($backUrl, ENT_QUOTES, 'UTF-8') . '">Choose Another Method</a></div></div>';
+                echo '<script>setTimeout(function(){location.replace(' . json_encode($backUrl, JSON_HEX_TAG) . ');},1200);</script>';
             }else{
                 $invoice_number = trim((string) ($_GET['invoice_number'] ?? ''));
                 if ($invoice_number === '') {

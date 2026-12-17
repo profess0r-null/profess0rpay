@@ -1951,6 +1951,9 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                     if (function_exists('pp_ensure_transaction_expired_enum')) {
                                         pp_ensure_transaction_expired_enum();
                                     }
+                                    if (function_exists('pp_ensure_legacy_admin_roles')) {
+                                        pp_ensure_legacy_admin_roles();
+                                    }
                                     $expireCutoff = date('Y-m-d H:i:s', strtotime(getCurrentDatetime('Y-m-d H:i:s')) - 24 * 3600);
                                     $expireNow = getCurrentDatetime('Y-m-d H:i:s');
                                     $expirePending = connectDatabase()->prepare("UPDATE `{$db_prefix}transaction` SET status = 'expired', updated_date = ? WHERE status = 'pending' AND updated_date REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$' AND updated_date < ?");
@@ -2035,7 +2038,17 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                 }
                                 
                                 
-                            echo json_encode(['status' => 'true', 'message' => 'Cron run completed.', 'expired_transactions' => $expiredTransactionCount ?? 0]);
+                                $autoUpdateCronResult = null;
+                                try {
+                                    if (get_env('auto_update_enabled', 'both', 'disabled') === 'enabled') {
+                                        require_once __DIR__ . '/pp-content/pp-include/class-updater.php';
+                                        $autoUpdateCronResult = Profess0rPayUpdater::runAutoUpdateIfSafe();
+                                    }
+                                } catch (Throwable $autoUpdateErr) {
+                                    error_log('Cron smart auto-update skipped: ' . $autoUpdateErr->getMessage());
+                                }
+
+                            echo json_encode(['status' => 'true', 'message' => 'Cron run completed.', 'expired_transactions' => $expiredTransactionCount ?? 0, 'auto_update' => $autoUpdateCronResult['status'] ?? 'disabled']);
                         } finally {
                             fclose($lock);
                         }

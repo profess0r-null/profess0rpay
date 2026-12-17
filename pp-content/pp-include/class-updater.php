@@ -353,6 +353,10 @@ final class Profess0rPayUpdater
         if (function_exists('pp_ensure_transaction_expired_enum')) {
             pp_ensure_transaction_expired_enum();
         }
+        if (function_exists('pp_ensure_legacy_admin_roles')) {
+            pp_ensure_legacy_admin_roles();
+        }
+        self::cleanupObsoleteFiles(dirname(__DIR__, 2));
     }
 
     /**
@@ -427,6 +431,113 @@ final class Profess0rPayUpdater
         }
 
         return $removed;
+    }
+
+    /**
+     * Evaluate whether conditions are currently safe for an unattended auto-update.
+     */
+    public function evaluateAutoUpdateSafety(): array
+    {
+        global $db_prefix, $pp_demo_mode;
+        if (!empty($pp_demo_mode)) {
+            return ['safe' => false, 'reason' => 'Disabled in demo mode.'];
+        }
+        if (!function_exists('get_env') || get_env('auto_update_enabled', 'both', 'disabled') !== 'enabled') {
+            return ['safe' => false, 'reason' => 'Smart Auto-Update is turned off.'];
+        }
+        $preflight = $this->checkPreflight();
+        if (!empty($preflight)) {
+            return ['safe' => false, 'reason' => 'Server pre-flight check failed: ' . implode(' ', $preflight)];
+        }
+        $root = dirname(__DIR__, 2);
+        $lockPath = sys_get_temp_dir() . '/profess0rpay-update-' . hash('sha256', $root) . '.lock';
+        $lockCheck = @fopen($lockPath, 'c');
+        if ($lockCheck) {
+            $locked = !flock($lockCheck, LOCK_EX | LOCK_NB);
+            if (!$locked) flock($lockCheck, LOCK_UN);
+            fclose($lockCheck);
+            if ($locked) {
+                return ['safe' => false, 'reason' => 'Another update is currently running.'];
+            }
+        }
+        try {
+            $pdo = connectDatabase();
+            if ($pdo) {
+                $cutoff = gmdate('Y-m-d H:i:s', time() - 900);
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM `{$db_prefix}transaction` WHERE status IN ('initiated', 'pending') AND updated_date >= ?");
+                $stmt->execute([$cutoff]);
+                $activeCount = (int) $stmt->fetchColumn();
+                if ($activeCount > 0) {
+                    return ['safe' => false, 'reason' => "Deferred: {$activeCount} active checkout session(s) in the last 15 minutes."];
+                }
+            }
+        } catch (Throwable $e) {
+            return ['safe' => false, 'reason' => 'Could not verify checkout idle state.'];
+        }
+        return ['safe' => true, 'reason' => 'Checkout is idle and server is ready.'];
+    }
+
+    /**
+     * Run an unattended update only when opted-in, cooldown elapsed, checkout is idle, and a stable newer release is ready.
+     */
+    public static function runAutoUpdateIfSafe(): array
+    {
+        global $db_prefix;
+        if (!function_exists('get_env') || !function_exists('set_env') || get_env('auto_update_enabled', 'both', 'disabled') !== 'enabled') {
+            return ['status' => 'skipped', 'reason' => 'Disabled'];
+        }
+        $now = time();
+        $lastAttempt = (int) get_env('auto_update_last_attempt', 'both', '0');
+        if ($lastAttempt > 0 && ($now - $lastAttempt) < 21600) {
+            return ['status' => 'skipped', 'reason' => 'Cooldown active'];
+        }
+
+        $updater = new self();
+        $safety = $updater->evaluateAutoUpdateSafety();
+        set_env('auto_update_last_checked', gmdate('Y-m-d H:i:s', $now), 'both');
+        if (empty($safety['safe'])) {
+            set_env('auto_update_last_status', (string) ($safety['reason'] ?? 'Deferred'), 'both');
+            return ['status' => 'deferred', 'reason' => $safety['reason'] ?? 'Unsafe'];
+        }
+
+        set_env('auto_update_last_attempt', (string) $now, 'both');
+        $release = $updater->getLatestRelease(true);
+        $latestVer = ltrim((string) ($release['tag_name'] ?? ''), 'vV');
+        $currentVer = ltrim((string) (get_env('pp_version') ?: '0'), 'vV');
+        if (!is_array($release) || !preg_match('/\A[0-9]+(?:\.[0-9]+){1,3}\z/', $latestVer)) {
+            set_env('auto_update_last_status', 'Could not verify latest release.', 'both');
+            return ['status' => 'error', 'reason' => 'Release unavailable'];
+        }
+        if (!empty($release['prerelease']) || !empty($release['draft'])) {
+            set_env('auto_update_last_status', 'Skipped non-stable release.', 'both');
+            return ['status' => 'skipped', 'reason' => 'Non-stable release'];
+        }
+        if (!version_compare($latestVer, $currentVer, '>')) {
+            set_env('auto_update_last_status', 'Up to date (v' . $currentVer . ').', 'both');
+            return ['status' => 'noop', 'reason' => 'Already on latest'];
+        }
+        $pubTs = !empty($release['published_at']) ? strtotime((string) $release['published_at']) : 0;
+        if ($pubTs > 0 && ($now - $pubTs) < 600) {
+            set_env('auto_update_last_status', 'Waiting 10m after release publish for asset stability.', 'both');
+            return ['status' => 'deferred', 'reason' => 'Publish grace window'];
+        }
+
+        try {
+            @ignore_user_abort(true);
+            @set_time_limit(300);
+            $installedVer = $updater->applyLatest($currentVer);
+            set_env('pp_version', $installedVer, 'both');
+            set_env('auto_update_last_status', 'Auto-updated cleanly to v' . $installedVer . '.', 'both');
+            $pdo = connectDatabase();
+            if ($pdo) {
+                $pdo->prepare("INSERT INTO `{$db_prefix}update_logs` (version, status, log, created_at) VALUES (?, 'Success', 'Smart auto-update installed while checkout was idle.', ?)")->execute([$installedVer, getCurrentDatetime('Y-m-d H:i:s')]);
+            }
+            return ['status' => 'updated', 'version' => $installedVer];
+        } catch (Throwable $e) {
+            set_env('auto_update_last_status', 'Auto-update error: ' . $e->getMessage(), 'both');
+            error_log('Smart auto-update failed: ' . $e->getMessage());
+            return ['status' => 'error', 'reason' => $e->getMessage()];
+        }
     }
 }
 
