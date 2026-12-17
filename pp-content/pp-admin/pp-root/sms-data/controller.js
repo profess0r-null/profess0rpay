@@ -83,11 +83,12 @@ function showRowActions(button) {
     if (!item) return;
     if (actionMenu.matches(':popover-open')) actionMenu.hidePopover();
     const id = escape(item.id);
+    const used = item.status === 'used'; // Used SMS settled a payment: view-only.
     actionMenu.innerHTML =
-        (config.access.edit ? `<button type="button" data-action="edit" data-id="${id}">Edit record</button>` : '') +
+        (!used && config.access.edit ? `<button type="button" data-action="edit" data-id="${id}">Edit record</button>` : '') +
         (config.access.edit && ['awaiting-review','error'].includes(item.status) ? `<button type="button" data-action="approve" data-id="${id}">Approve</button>` : '') +
         `<button type="button" data-action="details" data-id="${id}">View message</button>` +
-        (config.access.delete ? `<button type="button" class="sms-action-delete" data-action="delete" data-id="${id}">Delete</button>` : '');
+        (!used && config.access.delete ? `<button type="button" class="sms-action-delete" data-action="delete" data-id="${id}">Delete</button>` : '');
     actionMenu.showPopover();
     const rect = button.getBoundingClientRect();
     actionMenu.style.left = Math.max(8, Math.min(rect.right - actionMenu.offsetWidth, window.innerWidth - actionMenu.offsetWidth - 8)) + 'px';
@@ -152,7 +153,7 @@ function renderRows(items) {
     $el('#sms-rows').innerHTML = items.map(item => {
         const id = escape(item.id);
         return `<tr data-id="${id}">
-            ${canSelect ? `<td class="sms-check"><input type="checkbox" data-select="${id}" aria-label="Select transaction ${escape(item.transaction_id || item.id)}"></td>` : ''}
+            ${canSelect ? `<td class="sms-check"><input type="checkbox" data-select="${id}" ${item.status === 'used' ? 'disabled title="Used SMS records cannot be changed or deleted"' : ''} aria-label="Select transaction ${escape(item.transaction_id || item.id)}"></td>` : ''}
             <td data-column="id">${id}</td>
             <td data-column="device">${display(item.device || (item.source==='web'?'Web entry':'Unknown device'))}${['1','2'].includes(String(item.sim)) ? `<span class="sms-secondary-text">SIM ${escape(item.sim)}</span>` : ''}</td>
             <td data-column="provider"><span class="sms-field-tag ${tagTone(item.type)}">${display(item.payment_method || item.sender_key)}</span></td>
@@ -165,6 +166,8 @@ function renderRows(items) {
             <td data-column="date"><span class="sms-date">${display(item.created_date)}</span></td>
             <td class="sms-action-cell"><div class="sms-inline-actions">${item.status === 'deleted'
                 ? `${config.access.edit ? `<button type="button" class="sms-link" data-action="restore" data-id="${id}">Restore</button>` : ''}${config.access.delete ? `<button type="button" class="sms-link sms-delete-link" data-action="permanent-delete" data-id="${id}">${deleteIcon}Delete Permanently</button>` : ''}`
+                : item.status === 'used'
+                ? `<button type="button" class="sms-link" data-action="details" data-id="${id}">View</button>`
                 : `${config.access.edit ? `<button type="button" class="sms-link" data-action="edit" data-id="${id}">${editIcon}Edit</button>` : ''}${config.access.delete ? `<button type="button" class="sms-link sms-delete-link" data-action="delete" data-id="${id}">${deleteIcon}Delete</button>` : ''}${!config.access.edit && !config.access.delete ? `<button type="button" class="sms-link" data-action="details" data-id="${id}">View</button>` : ''}`}</div></td>
         </tr>`;
     }).join('');
@@ -231,7 +234,8 @@ async function load(page = 1) {
 function updateSelection() {
     all('[data-select]').forEach(input=>{input.checked=state.selected.has(input.dataset.select);input.closest('tr').classList.toggle('selected',input.checked);});
     const selectAll = $el('#sms-select-all');
-    if(selectAll){selectAll.checked=state.items.size>0&&state.selected.size===state.items.size;selectAll.indeterminate=state.selected.size>0&&!selectAll.checked;}
+    const selectable = [...state.items.values()].filter(item=>item.status!=='used').length;
+    if(selectAll){selectAll.checked=selectable>0&&state.selected.size===selectable;selectAll.indeterminate=state.selected.size>0&&!selectAll.checked;}
     $el('#sms-selection').hidden=!state.selected.size;
     $el('#sms-selected-count').textContent=`${state.selected.size} selected`;
 }
@@ -270,6 +274,7 @@ function details(id) {
         <div class="sms-message-heading">Full message ${copyButton(item.message,'message')}</div><div class="sms-message">${escape(clean(item.message) || 'No SMS message is stored for this entry.')}</div>`;
     $el('#sms-details-actions').innerHTML = item.status === 'deleted'
         ? `${config.access.delete?`<button type="button" class="sms-button" data-action="permanent-delete" data-id="${escape(id)}">Delete Permanently</button>`:''}${config.access.edit?`<button type="button" class="sms-button primary" data-action="restore" data-id="${escape(id)}">Restore</button>`:''}`
+        : item.status === 'used' ? ''
         : `${config.access.delete?`<button type="button" class="sms-button" data-action="delete" data-id="${escape(id)}">Delete</button>`:''}
         ${config.access.edit&&['awaiting-review','error'].includes(item.status)?`<button type="button" class="sms-button" data-action="approve" data-id="${escape(id)}">Approve</button>`:''}
         ${config.access.edit?`<button type="button" class="sms-button primary" data-action="edit" data-id="${escape(id)}">Edit record</button>`:''}`;
@@ -391,7 +396,7 @@ root.addEventListener('change',event=>{
     const input=event.target;
     if(input.dataset.colToggle){input.checked?hiddenCols.delete(input.dataset.colToggle):hiddenCols.add(input.dataset.colToggle);syncColumnVisibility();return;}
     if(input.dataset.select){input.checked?state.selected.add(input.dataset.select):state.selected.delete(input.dataset.select);updateSelection();}
-    if(input.id==='sms-select-all'){state.selected=input.checked?new Set(state.items.keys()):new Set();updateSelection();}
+    if(input.id==='sms-select-all'){state.selected=input.checked?new Set([...state.items.values()].filter(item=>item.status!=='used').map(item=>String(item.id))):new Set();updateSelection();}
     if(input.name==='limit'){state.limit=Number(input.value);load(1);}
     if(input.closest('#sms-editor-form') && ['entry_type','sender_key'].includes(input.name)) entryMode();
 });

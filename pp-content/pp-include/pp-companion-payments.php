@@ -36,10 +36,31 @@ function ppCompanionBrandTable(PDO $db, string $prefix): string
     return $table;
 }
 
+/**
+ * Ensure the device table can carry its owning brand. Legacy installs may
+ * predate the column; DDL must run before any transaction starts because it
+ * would implicitly commit. Returns false when the column is unavailable, in
+ * which case the companion_review_devices link remains the only brand record.
+ */
+function ppEnsureDeviceBrandColumn(PDO $db, string $prefix): bool
+{
+    try {
+        $exists = $db->query("SHOW COLUMNS FROM `{$prefix}device` LIKE 'brand_id'")->fetch(PDO::FETCH_ASSOC);
+        if (!$exists) {
+            $db->exec("ALTER TABLE `{$prefix}device` ADD COLUMN `brand_id` VARCHAR(20) NOT NULL DEFAULT '--' AFTER `id`, ADD KEY `brand_id` (`brand_id`)");
+        }
+        return true;
+    } catch (Throwable $error) {
+        error_log('Companion pairing could not ensure device.brand_id column.');
+        return false;
+    }
+}
+
 function ppCreateCompanionPairing(PDO $db, string $prefix, string $cookie, string $brand): string
 {
-    if ($brand === '' || $cookie === '') throw new RuntimeException('Pairing requires a brand.');
+    if ($brand === '' || $brand === '--' || $cookie === '') throw new RuntimeException('Pairing requires a brand.');
     $table = ppCompanionBrandTable($db, $prefix);
+    $hasBrandColumn = ppEnsureDeviceBrandColumn($db, $prefix);
     $otp = (string) random_int(1000000000, 9999999999);
     $now = getCurrentDatetime();
     $db->beginTransaction();
@@ -48,10 +69,19 @@ function ppCreateCompanionPairing(PDO $db, string $prefix, string $cookie, strin
         $find->execute([$cookie]);
         $id = $find->fetchColumn();
         if ($id === false) {
-            $insert = $db->prepare("INSERT INTO `{$prefix}device` (d_id, device_id, otp, status, created_date, updated_date)
-                VALUES (?, ?, ?, 'processing', ?, ?)");
-            $insert->execute([$cookie, generateItemID(), $otp, $now, $now]);
+            if ($hasBrandColumn) {
+                $insert = $db->prepare("INSERT INTO `{$prefix}device` (brand_id, d_id, device_id, otp, status, created_date, updated_date)
+                    VALUES (?, ?, ?, ?, 'processing', ?, ?)");
+                $insert->execute([$brand, $cookie, generateItemID(), $otp, $now, $now]);
+            } else {
+                $insert = $db->prepare("INSERT INTO `{$prefix}device` (d_id, device_id, otp, status, created_date, updated_date)
+                    VALUES (?, ?, ?, 'processing', ?, ?)");
+                $insert->execute([$cookie, generateItemID(), $otp, $now, $now]);
+            }
             $id = $db->lastInsertId();
+        } elseif ($hasBrandColumn) {
+            $update = $db->prepare("UPDATE `{$prefix}device` SET otp = ?, brand_id = ?, updated_date = ? WHERE id = ? AND status = 'processing'");
+            $update->execute([$otp, $brand, $now, $id]);
         } else {
             $update = $db->prepare("UPDATE `{$prefix}device` SET otp = ?, updated_date = ? WHERE id = ? AND status = 'processing'");
             $update->execute([$otp, $now, $id]);
@@ -69,6 +99,9 @@ function ppCreateCompanionPairing(PDO $db, string $prefix, string $cookie, strin
 function ppRedeemCompanionPairing(PDO $db, string $prefix, string $otp, array $details): array
 {
     $table = ppSecurityTable($db, $prefix);
+    // Both helpers may run DDL, so they must finish before the transaction.
+    $brandTable = ppCompanionBrandTable($db, $prefix);
+    $hasBrandColumn = ppEnsureDeviceBrandColumn($db, $prefix);
     $db->beginTransaction();
     try {
         $query = $db->prepare("SELECT d.* FROM `{$prefix}device` d
@@ -85,10 +118,21 @@ function ppRedeemCompanionPairing(PDO $db, string $prefix, string $otp, array $d
         if (!ppClaimSecurityRequest($db, $table, 'device', hash('sha256', $selector), hash('sha256', $token))) {
             throw new RuntimeException('Could not allocate device token.');
         }
-        $update = $db->prepare("UPDATE `{$prefix}device` SET otp = ?, name = ?, model = ?, android_level = ?, app_version = ?, status = 'used', updated_date = ?
+        // The brand chosen when the pairing code was created lives in the
+        // link table; stamp it onto the device row so SMS receipts inherit it.
+        $link = $db->prepare("SELECT brand_id FROM $brandTable WHERE device_row = ? LIMIT 1");
+        $link->execute([$device['id']]);
+        $linkBrand = trim((string) ($link->fetchColumn() ?: ''));
+        if ($linkBrand === '--') $linkBrand = '';
+        $brandSet = $hasBrandColumn && $linkBrand !== '' ? ', brand_id = ?' : '';
+        $update = $db->prepare("UPDATE `{$prefix}device` SET otp = ?, name = ?, model = ?, android_level = ?, app_version = ?, status = 'used', updated_date = ?$brandSet
             WHERE id = ? AND status = 'processing'");
-        $update->execute([$selector, $details['name'], $details['model'], $details['android_level'], $details['app_version'], getCurrentDatetime(), $device['id']]);
+        $params = [$selector, $details['name'], $details['model'], $details['android_level'], $details['app_version'], getCurrentDatetime()];
+        if ($brandSet !== '') $params[] = $linkBrand;
+        $params[] = $device['id'];
+        $update->execute($params);
         if ($update->rowCount() !== 1) throw new RuntimeException('Device pairing conflict.');
+        if ($linkBrand !== '') $device['brand_id'] = $linkBrand;
         $db->commit();
         return [$token, $device];
     } catch (Throwable $error) {

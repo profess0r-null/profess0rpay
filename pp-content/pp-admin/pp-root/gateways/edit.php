@@ -669,7 +669,8 @@
                 $gweActiveDevices = 0;
                 $gweNeedsCompanion = ($isMfs || $gwSlug === 'banglaqr' || ($gwRow['tab'] ?? '') === 'bank');
                 if ($gweNeedsCompanion) {
-                    $gweDevRes = json_decode(getData($db_prefix . 'device', 'WHERE status = "active"'), true);
+                    $gweBrandId = escape_string((string)($global_response_brand['response'][0]['brand_id'] ?? ''));
+                    $gweDevRes = json_decode(getData($db_prefix . 'device', 'WHERE status = "used" AND brand_id = "' . $gweBrandId . '"'), true);
                     if (!empty($gweDevRes['status']) && !empty($gweDevRes['response'])) {
                         $gweActiveDevices = count($gweDevRes['response']);
                     }
@@ -1642,6 +1643,54 @@
 <script src="<?php echo htmlspecialchars(rtrim($site_url, '/') . '/assets/js/jsQR.min.js', ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script>
 (function () {
+    // EMVCo TLV parser: walk top-level tag/length/value triplets (2-digit tag,
+    // 2-digit decimal length) and return tag 59 (merchant name). Nested
+    // templates (e.g. tag 26) are skipped by length; parsing stops at tag 63
+    // (CRC) or on any malformed/truncated triplet. Returns '' when absent.
+    function parseEmvMerchantName(payload) {
+        if (typeof payload !== 'string') return '';
+        var i = 0;
+        while (i + 4 <= payload.length) {
+            var tag = payload.substr(i, 2);
+            var lenText = payload.substr(i + 2, 2);
+            if (!/^\d{2}$/.test(tag) || !/^\d{2}$/.test(lenText)) break;
+            var len = parseInt(lenText, 10);
+            var start = i + 4;
+            if (start + len > payload.length) break;
+            if (tag === '63') break;
+            if (tag === '59') {
+                return payload.substr(start, len)
+                    .replace(/[\u0000-\u001F\u007F]/g, '')
+                    .trim()
+                    .slice(0, 25)
+                    .trim();
+            }
+            i = start + len;
+        }
+        return '';
+    }
+    function escapeHtml(text) {
+        return String(text).replace(/[&<>"']/g, function (ch) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+        });
+    }
+    function notifyBqr(title, description, type) {
+        if (typeof createToast === 'function') {
+            createToast({ title: title, description: description, type: type || 'success', timeout: 4000 });
+            return;
+        }
+        // Fallback: small inline note under the merchant name field.
+        var merchantField = document.querySelector('#gw-edit-form [name="merchant_name"]');
+        if (!merchantField || !merchantField.parentNode) return;
+        var note = document.getElementById('bqr-merchant-note');
+        if (!note) {
+            note = document.createElement('div');
+            note.id = 'bqr-merchant-note';
+            note.className = 'form-text';
+            merchantField.parentNode.appendChild(note);
+        }
+        note.textContent = description;
+    }
     function decodeFromImage(src, silent) {
         if (!src || typeof jsQR !== 'function') return;
         var emvField = document.querySelector('#gw-edit-form [name="emv_payload"]');
@@ -1669,16 +1718,42 @@
                 || tryDecode(w * 0.1, h * 0.1, w * 0.8, h * 0.8, 900)
                 || tryDecode(w * 0.15, h * 0.2, w * 0.7, h * 0.6, 900);
             if (res && res.data && res.data.indexOf('000201') === 0) {
-                emvField.value = res.data.trim();
-                if (!silent && typeof createToast === 'function') {
-                    createToast({ title: 'BanglaQR Decoded', description: 'Static QR decoded automatically! Dynamic amount QR is ready.', type: 'success', timeout: 3000 });
+                var payload = res.data.trim();
+                emvField.value = payload;
+                // Auto-fill Merchant Display Name from EMVCo tag 59. An explicit
+                // new-file decode overwrites the field (still manually editable
+                // afterwards); a silent existing-image decode fills it only
+                // when empty, so a saved/customised name is never clobbered.
+                var merchantName = parseEmvMerchantName(payload);
+                var merchantField = document.querySelector('#gw-edit-form [name="merchant_name"]');
+                var filled = false;
+                if (merchantName && merchantField && (!silent || !merchantField.value.trim())) {
+                    merchantField.value = merchantName;
+                    filled = true;
+                    merchantField.dispatchEvent(new Event('input', { bubbles: true }));
+                    merchantField.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                if (!silent) {
+                    if (filled) {
+                        notifyBqr('BanglaQR Decoded',
+                            'Static QR decoded. Merchant name filled from QR: ' + escapeHtml(merchantName) + ' — you can edit it before saving.',
+                            'success');
+                    } else if (!merchantName) {
+                        notifyBqr('BanglaQR Decoded',
+                            'Static QR decoded, but no merchant name was found in the QR. Please enter the Merchant Display Name manually.',
+                            'warning');
+                    } else {
+                        notifyBqr('BanglaQR Decoded',
+                            'Static QR decoded automatically! Dynamic amount QR is ready.',
+                            'success');
+                    }
                 }
             }
         };
         img.src = src;
     }
     window.bqrAutoDecodeImage = function (src) { decodeFromImage(src, false); };
-    var emvField = document.querySelector('#gw-edit-form textarea[name="emv_payload"]');
+    var emvField = document.querySelector('#gw-edit-form [name="emv_payload"]');
     var existingImg = document.getElementById('qr_code');
     if (emvField && !emvField.value.trim() && existingImg && existingImg.getAttribute('src')) {
         decodeFromImage(existingImg.getAttribute('src'), true);

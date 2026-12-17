@@ -32,6 +32,23 @@
         }
     }
 
+    // Target staff must share a brand the caller manages (admin: all brands).
+    $smManagedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
+    if ($smManagedBrandIds !== null) {
+        $smTargetPerms = json_decode(getData($db_prefix.'permission','WHERE a_id = "'.$staff_id.'"'),true);
+        $smSharesManagedBrand = false;
+        foreach (($smTargetPerms['response'] ?? []) as $smTargetPermRow) {
+            if (in_array((string)$smTargetPermRow['brand_id'], $smManagedBrandIds, true)) {
+                $smSharesManagedBrand = true;
+                break;
+            }
+        }
+        if (!$smSharesManagedBrand) {
+            http_response_code(403);
+            exit('Access denied. You need permission to perform this action. Please contact the admin.');
+        }
+    }
+
     $staffRow = $response_staff['response'][0];
     $allowPermList = hasPermission($smPerm, 'staff', 'view_permission_list', $smRole);
 ?>

@@ -70,8 +70,32 @@ try {
     } unset($row);
     $system=null;
     if ($admin || in_array('devices',$allowed,true)) {
-        $q=$db->query("SELECT updated_date FROM `{$db_prefix}device` WHERE status='used' AND (android_level IS NULL OR android_level <> 'iOS')");
-        $devices=$q->fetchAll(PDO::FETCH_COLUMN); $online=0;
+        if ($admin) {
+            $q=$db->query("SELECT updated_date FROM `{$db_prefix}device` WHERE status='used' AND (android_level IS NULL OR android_level <> 'iOS')");
+            $devices=$q->fetchAll(PDO::FETCH_COLUMN);
+        } else {
+            // Staff see only the current brand's devices (device.brand_id, or
+            // the companion pairing link for legacy rows); fail closed.
+            $devices=[];
+            if ($brand!=='' && $brand!=='--') {
+                $ownership=[]; $deviceParams=[];
+                if ($db->query("SHOW COLUMNS FROM `{$db_prefix}device` LIKE 'brand_id'")->fetch(PDO::FETCH_ASSOC)) {
+                    $ownership[]='d.brand_id=?'; $deviceParams[]=$brand;
+                }
+                $linkCheck=$db->prepare("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? LIMIT 1");
+                $linkCheck->execute([$db_prefix.'companion_review_devices']);
+                if ($linkCheck->fetchColumn()) {
+                    $ownership[]="EXISTS (SELECT 1 FROM `{$db_prefix}companion_review_devices` link WHERE link.device_row=d.id AND link.brand_id=?)";
+                    $deviceParams[]=$brand;
+                }
+                if ($ownership) {
+                    $q=$db->prepare("SELECT d.updated_date FROM `{$db_prefix}device` d WHERE d.status='used' AND (d.android_level IS NULL OR d.android_level <> 'iOS') AND (".implode(' OR ',$ownership).")");
+                    $q->execute($deviceParams);
+                    $devices=$q->fetchAll(PDO::FETCH_COLUMN);
+                }
+            }
+        }
+        $online=0;
         foreach($devices as $date) { $time=strtotime($date.' UTC'); if ($time && time()-$time<=3600) $online++; }
         $system=['devices_total'=>count($devices),'devices_online'=>$online,'devices_offline'=>count($devices)-$online];
     }

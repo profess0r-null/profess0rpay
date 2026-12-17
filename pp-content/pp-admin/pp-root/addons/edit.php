@@ -7,7 +7,8 @@ if (!defined('Profess0rPay_INIT')) {
 $aePerm = json_decode($global_response_permission['response'][0]['permission'], true);
 $aeRole = $global_user_response['response'][0]['role'];
 
-if (!canAccessPage($aePerm, 'addons', $aeRole) || !hasPermission($aePerm, 'addons', 'edit', $aeRole)) {
+// Add-ons are global: admin role only.
+if ($aeRole !== 'admin' || !canAccessPage($aePerm, 'addons', $aeRole) || !hasPermission($aePerm, 'addons', 'edit', $aeRole)) {
     http_response_code(403);
     exit('Access denied. You need permission to perform this action. Please contact the admin.');
 }

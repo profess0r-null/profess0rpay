@@ -1848,9 +1848,12 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                 $response_pending_transaciton = json_decode(getData($db_prefix.'transaction','WHERE status = "pending" AND sender_key NOT IN ("--", "") ORDER BY 1 DESC'), true);
                                 $all_transactions = [];
                                 foreach (($response_pending_transaciton['response'] ?? []) as $row){
-                                    $params = [ ':sender_key' => $row['sender_key'], ':type' => $row['sender_type'], ':trx_id' => $row['trx_id'], ':status' => 'approved' ];
+                                    $params = [ ':brand_id' => $row['brand_id'], ':sender_key' => $row['sender_key'], ':type' => $row['sender_type'], ':trx_id' => $row['trx_id'], ':status' => 'approved' ];
 
-                                    $response_pending_SMSTransaction = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status', '* FROM', $params), true);
+                                    // Same-brand only: an SMS received under another brand
+                                    // must never complete (or be consumed by) this brand's
+                                    // transaction. ppCommitPayment enforces this too.
+                                    $response_pending_SMSTransaction = json_decode(getData($db_prefix.'sms_data','WHERE brand_id = :brand_id AND sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status', '* FROM', $params), true);
                                     if($response_pending_SMSTransaction['status'] == true){
 
                                         $response_brand = json_decode(getData($db_prefix.'brands',' WHERE brand_id ="'.$row['brand_id'].'"'),true);
@@ -1933,11 +1936,38 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                 if (!empty($all_transactions)) {
                                     do_action('transactions.updated', $all_transactions);
                                 }
-                                
-                                
 
-                                
-                                
+                                // Expire stale orders after the pending auto-complete
+                                // step above, so a payment whose SMS evidence has
+                                // arrived still completes instead of expiring.
+                                // Pending: 24h since last update (submission);
+                                // initiated: 24h since creation. An expired order
+                                // can still be approved by an admin when matching
+                                // approved SMS evidence exists (bulk approve).
+                                // Dates are 'Y-m-d H:i:s' strings; the REGEXP guard
+                                // keeps empty/'--' legacy values from expiring.
+                                $expiredTransactionCount = 0;
+                                try {
+                                    $expireCutoff = date('Y-m-d H:i:s', strtotime(getCurrentDatetime('Y-m-d H:i:s')) - 24 * 3600);
+                                    $expireNow = getCurrentDatetime('Y-m-d H:i:s');
+                                    $expirePending = connectDatabase()->prepare("UPDATE `{$db_prefix}transaction` SET status = 'expired', updated_date = ? WHERE status = 'pending' AND updated_date REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$' AND updated_date < ?");
+                                    $expirePending->execute([$expireNow, $expireCutoff]);
+                                    $expiredPendingCount = $expirePending->rowCount();
+                                    $expireInitiated = connectDatabase()->prepare("UPDATE `{$db_prefix}transaction` SET status = 'expired', updated_date = ? WHERE status = 'initiated' AND created_date REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$' AND created_date < ?");
+                                    $expireInitiated->execute([$expireNow, $expireCutoff]);
+                                    $expiredInitiatedCount = $expireInitiated->rowCount();
+                                    $expiredTransactionCount = $expiredPendingCount + $expiredInitiatedCount;
+                                    if ($expiredTransactionCount > 0) {
+                                        error_log("Cron expired {$expiredTransactionCount} transactions older than 24 hours ({$expiredPendingCount} pending, {$expiredInitiatedCount} initiated).");
+                                    }
+                                } catch (Throwable $expireError) {
+                                    // e.g. 'expired' not yet added to the status enum on
+                                    // an existing database: never break the rest of cron.
+                                    error_log('Cron transaction expiry failed: ' . $expireError->getMessage());
+                                }
+
+
+
                                 $response_currency_auto_update = json_decode(getData($db_prefix.'brands','WHERE autoExchange = "enabled"'), true);
 
                                 if (!empty($response_currency_auto_update['response']) && is_array($response_currency_auto_update['response'])) {
@@ -2002,7 +2032,7 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                 }
                                 
                                 
-                            echo json_encode(['status' => 'true', 'message' => 'Cron run completed.']);
+                            echo json_encode(['status' => 'true', 'message' => 'Cron run completed.', 'expired_transactions' => $expiredTransactionCount ?? 0]);
                         } finally {
                             fclose($lock);
                         }

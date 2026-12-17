@@ -32,15 +32,44 @@ function ppStoreCompanionReceipt(PDO $db, string $prefix, array $receipt, bool $
 
         try {
             $hasBrandCol = $db->query("SHOW COLUMNS FROM `{$prefix}sms_data` LIKE 'brand_id'")->fetch(PDO::FETCH_ASSOC);
-            if ($hasBrandCol && !isset($receipt['brand_id'])) {
+            $receiptBrand = trim((string) ($receipt['brand_id'] ?? ''));
+            if ($hasBrandCol && ($receiptBrand === '' || $receiptBrand === '--')) {
+                // Stamp the SMS with the device's owning brand. Devices paired
+                // before brand_id was written on the device row carry '--'
+                // there; fall back to the companion_review_devices link and
+                // backfill the device row so later receipts resolve directly.
                 $devBrand = '--';
+                $deviceRowId = null;
                 $hasDevBrandCol = $db->query("SHOW COLUMNS FROM `{$prefix}device` LIKE 'brand_id'")->fetch(PDO::FETCH_ASSOC);
-                if ($hasDevBrandCol && !empty($receipt['device_id'])) {
-                    $devStmt = $db->prepare("SELECT brand_id FROM `{$prefix}device` WHERE device_id = ? LIMIT 1");
-                    $devStmt->execute([$receipt['device_id']]);
-                    $foundBrand = (string) ($devStmt->fetchColumn() ?: '');
-                    if ($foundBrand !== '') {
-                        $devBrand = $foundBrand;
+                $receiptDeviceId = trim((string) ($receipt['device_id'] ?? ''));
+                if ($receiptDeviceId !== '' && $receiptDeviceId !== '--') {
+                    $devStmt = $db->prepare($hasDevBrandCol
+                        ? "SELECT id, brand_id FROM `{$prefix}device` WHERE device_id = ? ORDER BY id DESC LIMIT 1"
+                        : "SELECT id, '--' AS brand_id FROM `{$prefix}device` WHERE device_id = ? ORDER BY id DESC LIMIT 1");
+                    $devStmt->execute([$receiptDeviceId]);
+                    $deviceRow = $devStmt->fetch(PDO::FETCH_ASSOC);
+                    if ($deviceRow) {
+                        $deviceRowId = (int) $deviceRow['id'];
+                        $foundBrand = trim((string) ($deviceRow['brand_id'] ?? ''));
+                        if ($foundBrand !== '' && $foundBrand !== '--') {
+                            $devBrand = $foundBrand;
+                        }
+                    }
+                }
+                if ($devBrand === '--' && $deviceRowId !== null) {
+                    $linkExists = $db->prepare("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1");
+                    $linkExists->execute([$prefix . 'companion_review_devices']);
+                    if ($linkExists->fetchColumn()) {
+                        $linkStmt = $db->prepare("SELECT brand_id FROM `{$prefix}companion_review_devices` WHERE device_row = ? LIMIT 1");
+                        $linkStmt->execute([$deviceRowId]);
+                        $linkBrand = trim((string) ($linkStmt->fetchColumn() ?: ''));
+                        if ($linkBrand !== '' && $linkBrand !== '--') {
+                            $devBrand = $linkBrand;
+                            if ($hasDevBrandCol) {
+                                $backfill = $db->prepare("UPDATE `{$prefix}device` SET brand_id = ? WHERE id = ? AND (brand_id = '--' OR brand_id = '' OR brand_id IS NULL)");
+                                $backfill->execute([$linkBrand, $deviceRowId]);
+                            }
+                        }
                     }
                 }
                 $receipt['brand_id'] = $devBrand;

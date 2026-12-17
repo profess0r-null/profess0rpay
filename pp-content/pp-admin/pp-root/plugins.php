@@ -4,6 +4,12 @@ if (!defined('Profess0rPay_INIT')) {
     exit('Direct access not allowed');
 }
 
+// Admin role only.
+if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+    http_response_code(403);
+    exit('Access denied. You need permission to perform this action. Please contact the admin.');
+}
+
 $pluginsDir = realpath(__DIR__ . '/../../../plugins') ?: (__DIR__ . '/../../../plugins');
 $dlBase     = rtrim($site_url, '/') . '/' . ltrim($path_admin, '/') . '/plugins?pp_plugin_dl=';
 

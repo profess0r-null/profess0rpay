@@ -14,6 +14,8 @@ if (!canAccessPage($smPerm, 'staff_management', $smRole) || !hasPermission($smPe
 
 $schema = permissionSchema();
 $savedPermissions = [];
+// Assign dropdown lists only caller-managed brands (admin: all brands).
+$smManagedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
 ?>
 <style>
 #sm-create-wrap{width:100%;max-width:none;padding:0 12px 32px;font-family:inherit}
@@ -144,6 +146,7 @@ $savedPermissions = [];
                                     $response_brand = json_decode(getData($db_prefix . 'brands', ' ORDER BY 1 DESC'), true);
                                     if ($response_brand['status'] == true) {
                                         foreach ($response_brand['response'] as $row) {
+                                            if ($smManagedBrandIds !== null && !in_array((string)$row['brand_id'], $smManagedBrandIds, true)) continue;
                                             echo '<option value="'.htmlspecialchars($row['brand_id'], ENT_QUOTES, 'UTF-8').'">'.htmlspecialchars($row['identify_name'], ENT_QUOTES, 'UTF-8').'</option>';
                                         }
                                     }

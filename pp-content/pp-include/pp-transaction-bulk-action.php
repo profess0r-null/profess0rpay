@@ -59,22 +59,188 @@ if (!defined('Profess0rPay_INIT')) {
                         if($actionID == "approved"){
                             if (hasPermission($bulkPermissions, 'transaction', 'approve', $bulkUser['role'])) {
                                 $payment = $response_brand['response'][0];
+                                $paymentStatus = (string) ($payment['status'] ?? '');
+                                if (!in_array($paymentStatus, ['pending', 'expired'], true)) {
+                                    $failed[] = ['ref' => $itemID, 'message' => 'Only pending or expired payments can be approved.'];
+                                    continue;
+                                }
                                 $gatewayRow = ppSettlementGateway(connectDatabase(), $db_prefix, (string) $payment['gateway_id'], (string) $payment['brand_id']);
-                                $providerRef = (string) ($payment['trx_id'] ?? '');
-                                if ($providerRef === '' || $providerRef === '--') {
+                                $providerRef = trim((string) ($payment['trx_id'] ?? ''));
+                                $providerRefUpper = strtoupper($providerRef);
+                                // Synthetic slip-request references are not provider
+                                // transaction IDs and can never match an SMS.
+                                $hasRealTrx = $providerRef !== '' && $providerRef !== '--'
+                                    && !str_starts_with($providerRefUpper, 'BQR-REQ-')
+                                    && !str_starts_with($providerRefUpper, 'BNK-REQ-');
+                                $evidenceSms = null;
 
+                                if ($paymentStatus === 'expired') {
+                                    // An expired order may be approved only with SMS
+                                    // evidence: an 'approved' (unconsumed) SMS of the
+                                    // SAME brand whose amount matches within the brand
+                                    // tolerance. 'used' SMS never counts: it already
+                                    // paid for another order. The evidence SMS is
+                                    // passed to ppCommitPayment, which consumes it
+                                    // (approved -> used) atomically with completion.
+                                    $tolerance = '0';
+                                    $brandStmt = connectDatabase()->prepare("SELECT payment_tolerance FROM `{$db_prefix}brands` WHERE brand_id = ? LIMIT 1");
+                                    $brandStmt->execute([(string) $payment['brand_id']]);
+                                    $toleranceValue = $brandStmt->fetchColumn();
+                                    if (is_numeric($toleranceValue)) {
+                                        $tolerance = (string) $toleranceValue;
+                                    }
+                                    $amountMatches = static function (array $sms) use ($payment, $tolerance): bool {
+                                        if (!is_numeric($payment['local_net_amount'] ?? null) || !is_numeric($sms['amount'] ?? null)) {
+                                            return false;
+                                        }
+                                        if (function_exists('verifyPaymentTolerance')) {
+                                            return verifyPaymentTolerance((string) $payment['local_net_amount'], (string) $sms['amount'], $tolerance);
+                                        }
+                                        return bccomp((string) $payment['local_net_amount'], (string) $sms['amount'], 8) === 0;
+                                    };
+                                    $digitsOnly = static function (string $number): string {
+                                        return preg_replace('/\D+/', '', $number) ?? '';
+                                    };
+                                    $senderDigits = $digitsOnly((string) ($payment['sender'] ?? ''));
+                                    // A masked/short sender cannot identify the payer.
+                                    $senderKnown = strlen($senderDigits) >= 7;
+                                    $numberMatches = static function (array $sms) use ($senderDigits, $senderKnown, $digitsOnly): bool {
+                                        if (!$senderKnown) {
+                                            return true;
+                                        }
+                                        $smsDigits = $digitsOnly((string) ($sms['number'] ?? ''));
+                                        if (strlen($smsDigits) < 7) {
+                                            return false;
+                                        }
+                                        if (strlen($senderDigits) >= 10 && strlen($smsDigits) >= 10) {
+                                            return substr($senderDigits, -10) === substr($smsDigits, -10);
+                                        }
+                                        return $senderDigits === $smsDigits;
+                                    };
+                                    // $where is built only from the constant fragments
+                                    // below; every value is bound as a parameter.
+                                    $fetchSmsCandidates = static function (string $where, array $params) use ($db_prefix, $payment): array {
+                                        $stmt = connectDatabase()->prepare("SELECT * FROM `{$db_prefix}sms_data` WHERE brand_id = ? AND status = 'approved' AND {$where} ORDER BY created_date ASC, id ASC LIMIT 50");
+                                        $stmt->execute([(string) $payment['brand_id'], ...$params]);
+                                        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                                    };
+
+                                    $senderKey = trim((string) ($payment['sender_key'] ?? ''));
+                                    $senderType = trim((string) ($payment['sender_type'] ?? ''));
+                                    $hasSenderKey = $senderKey !== '' && $senderKey !== '--';
+                                    $hasSenderType = $senderType !== '' && $senderType !== '--';
+
+                                    // Each tier: [where, params, require sender-number match].
+                                    $tiers = [];
+                                    if ($hasRealTrx) {
+                                        $where = 'trx_id = ?';
+                                        $params = [$providerRef];
+                                        if ($hasSenderKey) {
+                                            $where .= ' AND sender_key = ?';
+                                            $params[] = $senderKey;
+                                        }
+                                        if ($hasSenderType) {
+                                            $where .= ' AND type = ?';
+                                            $params[] = $senderType;
+                                        }
+                                        $tiers[] = [$where, $params, false];
+                                        if ($hasSenderKey || $hasSenderType) {
+                                            // TrxID + brand + amount is already strong
+                                            // evidence if sender_key/type drifted.
+                                            $tiers[] = ['trx_id = ?', [$providerRef], false];
+                                        }
+                                    } else {
+                                        // No real TrxID (e.g. BanglaQR/bank slip): match
+                                        // amount + sender number within tolerance, scoped
+                                        // by sender_key/type when the order carries them.
+                                        // When the sender number is unknown, amount +
+                                        // sender_key of the same brand is the evidence;
+                                        // amount alone brand-wide is never enough.
+                                        if ($hasSenderKey) {
+                                            $where = 'sender_key = ?';
+                                            $params = [$senderKey];
+                                            if ($hasSenderType) {
+                                                $where .= ' AND type = ?';
+                                                $params[] = $senderType;
+                                            }
+                                            $tiers[] = [$where, $params, true];
+                                            if ($hasSenderType) {
+                                                $tiers[] = ['sender_key = ?', [$senderKey], true];
+                                            }
+                                        }
+                                        if ($senderKnown) {
+                                            $numberSuffix = strlen($senderDigits) >= 10 ? substr($senderDigits, -10) : $senderDigits;
+                                            $tiers[] = ['number LIKE ?', ['%' . $numberSuffix], true];
+                                        }
+                                    }
+
+                                    foreach ($tiers as [$tierWhere, $tierParams, $requireNumber]) {
+                                        foreach ($fetchSmsCandidates($tierWhere, $tierParams) as $candidate) {
+                                            $candidateTrx = trim((string) ($candidate['trx_id'] ?? ''));
+                                            if ($candidateTrx === '' || $candidateTrx === '--') {
+                                                continue;
+                                            }
+                                            if (!$amountMatches($candidate)) {
+                                                continue;
+                                            }
+                                            if ($requireNumber && !$numberMatches($candidate)) {
+                                                continue;
+                                            }
+                                            $evidenceSms = $candidate;
+                                            break 2;
+                                        }
+                                    }
+
+                                    if ($evidenceSms === null) {
+                                        $failed[] = ['ref' => $itemID, 'message' => 'Expired payment cannot be approved: no matching approved SMS evidence found for this brand.'];
+                                        continue;
+                                    }
+                                    if (!$gatewayRow) {
+                                        $failed[] = ['ref' => $itemID, 'message' => 'Expired payment cannot be approved: its gateway is inactive or missing. The SMS evidence was not consumed.'];
+                                        continue;
+                                    }
+                                    $providerRef = trim((string) $evidenceSms['trx_id']);
+                                }
+
+                                if ($providerRef === '' || $providerRef === '--') {
+                                    // Manual approval without a provider reference:
+                                    // pending only (expired never reaches this branch,
+                                    // evidence above always supplies a real TrxID).
                                     $manual = connectDatabase()->prepare("UPDATE `{$db_prefix}transaction` SET status = 'completed', updated_date = ? WHERE id = ? AND brand_id = ? AND status = 'pending'");
                                     $manual->execute([getCurrentDatetime(), $payment['id'], $payment['brand_id']]);
                                     $approved = $manual->rowCount() === 1;
                                     if ($companionReview && $approved) ppAdminAuditWriteResult(1);
                                 } else {
-                                    $approved = $gatewayRow && ppCommitPayment($payment, $gatewayRow, [
+                                    $changes = [
                                         'status' => 'completed', 'trx_id' => $providerRef, 'updated_date' => getCurrentDatetime(),
-                                    ], ['pending']);
+                                    ];
+                                    if ($evidenceSms !== null && trim((string) ($evidenceSms['number'] ?? '')) !== '') {
+                                        $changes['sender'] = (string) $evidenceSms['number'];
+                                    }
+                                    $approved = $gatewayRow && ppCommitPayment($payment, $gatewayRow, $changes, ['pending', 'expired'], $evidenceSms);
                                 }
                                 if (!$approved) {
                                     $failed[] = ['ref' => $itemID, 'message' => 'Payment already claimed or unavailable for approval.'];
                                     continue;
+                                }
+
+                                if ($providerRef !== '' && $providerRef !== '--') {
+                                    $response_brand['response'][0]['trx_id'] = $providerRef;
+                                }
+                                if ($evidenceSms !== null && trim((string) ($evidenceSms['number'] ?? '')) !== '') {
+                                    $response_brand['response'][0]['sender'] = (string) $evidenceSms['number'];
+                                }
+
+                                // Keep the linked invoice in sync (pending and
+                                // expired approvals alike); the payment itself is
+                                // already committed, so a sync failure is logged,
+                                // not reported as an approval failure.
+                                if (($payment['source'] ?? '') === 'invoice' && function_exists('ppSyncInvoicePayment')) {
+                                    $syncedTxn = $response_brand['response'][0];
+                                    $syncedTxn['status'] = 'completed';
+                                    if (!ppSyncInvoicePayment($syncedTxn)) {
+                                        error_log('Invoice sync failed after bulk approval of transaction ' . $itemID . '.');
+                                    }
                                 }
 
                                 if (function_exists('addNotification')) {
@@ -129,12 +295,14 @@ if (!defined('Profess0rPay_INIT')) {
                                     }
                                     ppAdminAuditWriteResult(1);
                                 } else {
-                                    $columns = ['status', 'updated_date'];
-                                    $values = ['canceled', getCurrentDatetime('Y-m-d H:i:s')];
-
-                                    $condition = 'id = '.(int) $response_brand['response'][0]['id'].' AND brand_id = '.connectDatabase()->quote((string) $bulkBrand['brand_id']);
-
-                                    updateData($db_prefix.'transaction', $columns, $values, $condition);
+                                    // Only open orders can be canceled; completed and
+                                    // refunded payments must never be overwritten.
+                                    $cancel = connectDatabase()->prepare("UPDATE `{$db_prefix}transaction` SET status = 'canceled', updated_date = ? WHERE id = ? AND brand_id = ? AND status IN ('pending', 'expired', 'initiated')");
+                                    $cancel->execute([getCurrentDatetime('Y-m-d H:i:s'), $response_brand['response'][0]['id'], $bulkBrand['brand_id']]);
+                                    if ($cancel->rowCount() !== 1) {
+                                        $failed[] = ['ref' => $itemID, 'message' => 'Only pending, expired or initiated payments can be canceled.'];
+                                        continue;
+                                    }
                                 }
 
                                 $response_brand['response'][0]['status'] = 'canceled';

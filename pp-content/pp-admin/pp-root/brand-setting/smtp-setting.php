@@ -20,6 +20,8 @@ $smtpEncryption = get_env('smtp_encryption', $brandId);
 $smtpUsername   = get_env('smtp_username', $brandId);
 $smtpPassword   = get_env('smtp_password', $brandId);
 $allowEdit      = hasPermission($smtpPerm, 'brand_settings', 'edit', $smtpRole);
+// View-only staff never receive the real SMTP password.
+if (!$allowEdit) $smtpPassword = '';
 ?>
 <style>
 .smtp-head{padding:0 12px}
@@ -217,7 +219,7 @@ $allowEdit      = hasPermission($smtpPerm, 'brand_settings', 'edit', $smtpRole);
                         <div class="col-md-6">
                             <label class="smtp-label" for="smtp_password">SMTP Password<span class="req">*</span></label>
                             <div class="smtp-pw-wrap">
-                                <input type="password" class="form-control" id="smtp_password" name="smtp_password" placeholder="Enter SMTP password or App Password" value="<?= htmlspecialchars((string)$smtpPassword, ENT_QUOTES, 'UTF-8') ?>">
+                                <input type="password" class="form-control" id="smtp_password" name="smtp_password" placeholder="<?= $allowEdit ? 'Enter SMTP password or App Password' : '•••••• (hidden)' ?>" value="<?= htmlspecialchars((string)$smtpPassword, ENT_QUOTES, 'UTF-8') ?>">
                                 <button type="button" class="smtp-pw-toggle" id="smtp-toggle-pw" aria-label="Toggle password visibility">
                                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                                 </button>

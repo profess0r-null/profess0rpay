@@ -14,6 +14,50 @@
     require_once __DIR__.'/pp-admin-audit.php';
 
     require_once __DIR__.'/pp-security.php';
+    // Audit round 2: cross-brand (IDOR) guards. Admin role = all brands;
+    // staff = only brands they hold an active permission row for.
+    if (!function_exists('ppAuditCallerBrandIds')) {
+        function ppAuditCallerBrandIds($callerUser, $db_prefix) {
+            if (!is_array($callerUser) || ($callerUser['role'] ?? '') === 'admin') return null;
+            $aid = escape_string((string)($callerUser['a_id'] ?? ''));
+            if ($aid === '') return [];
+            $res = json_decode(getData($db_prefix.'permission', 'WHERE a_id = "'.$aid.'" AND status = "active"'), true);
+            $ids = [];
+            foreach (($res['response'] ?? []) as $row) $ids[] = (string)$row['brand_id'];
+            return array_values(array_unique($ids));
+        }
+        function ppAuditCanAccessBrand($callerUser, $db_prefix, $brandId) {
+            $ids = ppAuditCallerBrandIds($callerUser, $db_prefix);
+            return $ids === null || in_array((string)$brandId, $ids, true);
+        }
+        function ppAuditCanManageStaff($callerUser, $db_prefix, $targetAid) {
+            // Strict: account-level actions need full coverage (see
+            // pp_can_manage_staff_account). Defined in pp-functions.php,
+            // loaded before actions run.
+            if (is_array($callerUser) && ($callerUser['role'] ?? '') === 'admin') return true;
+            return function_exists('pp_can_manage_staff_account')
+                && pp_can_manage_staff_account($callerUser, $db_prefix, $targetAid);
+        }
+        function ppAuditCanAdminBrand($callerUser, $db_prefix, $brandId, $module, $act) {
+            if (is_array($callerUser) && ($callerUser['role'] ?? '') === 'admin') return true;
+            if (!function_exists('pp_caller_permission_for_brand')) return false;
+            $perm = pp_caller_permission_for_brand($callerUser, $db_prefix, $brandId);
+            return $perm !== null && hasPermission($perm, $module, $act, 'staff');
+        }
+        function ppAuditCanAccessDevice($callerUser, $db_prefix, $deviceId, $currentBrandId) {
+            if (is_array($callerUser) && ($callerUser['role'] ?? '') === 'admin') return true;
+            $dev = json_decode(getData($db_prefix.'device', 'WHERE device_id = "'.escape_string((string)$deviceId).'"'), true);
+            if (!empty($dev['response'][0]['brand_id']) && (string)$dev['response'][0]['brand_id'] === (string)$currentBrandId) return true;
+            try {
+                $db = connectDatabase();
+                $stmt = $db->prepare("SELECT brand_id FROM {$db_prefix}companion_review_devices WHERE device_id = ? LIMIT 1");
+                $stmt->execute([(string)$deviceId]);
+                $linked = $stmt->fetchColumn();
+                return $linked !== false && (string)$linked === (string)$currentBrandId;
+            } catch (Throwable $e) { return false; }
+        }
+    }
+
     require_once __DIR__.'/pp-companion-payments.php';
 
     ini_set('session.use_strict_mode', '1');
@@ -354,7 +398,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $global_user_login = false;
                         }
                     }else{
-                        $global_user_login = true;
+                        // Suspended/inactive accounts must not keep access.
+                        $global_user_login = false;
                     }
                 }else{
                     $global_user_login = false;
@@ -412,7 +457,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 $global_user_2fa = false;
                             }
                         }else{
-                            $global_user_2fa = true;
+                            $global_user_2fa = false;
                         }
                     }else{
                         $global_user_2fa = false;
@@ -772,11 +817,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                 if($password == ""){
                                     $password = $global_user_response['response'][0]['password'];
-                                    $temp_password = $global_user_response['response'][0]['temp_password'];
+                                    $temp_password = '--';
                                 }else{
-                                    $new_temp_password = generateStrongPassword(8);
                                     $password = password_hash($password, PASSWORD_BCRYPT);
-                                    $temp_password = password_hash($new_temp_password, PASSWORD_BCRYPT);
+                                    $temp_password = '--';
                                 }
 
                                 $columns = ['full_name', 'username', 'email', 'password', 'temp_password', 'updated_date'];
@@ -965,11 +1009,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                        $sql_limit = " LIMIT $offset, $show_limit";
                     }
 
-                    $response_result = json_decode(getData($db_prefix.'admin','WHERE '.$where_sql.'  role = "staff" AND a_id NOT IN ("'.$global_user_response['response'][0]['a_id'].'") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
+                    $response_result = json_decode(getData($db_prefix.'admin','WHERE '.$where_sql.'  role = "staff" AND a_id NOT IN ("'.$global_user_response['response'][0]['a_id'].'") '.$sql_query.' ORDER BY 1 DESC'),true);
                     if($response_result['status'] == true){
                         $response = [];
 
                         foreach($response_result['response'] as $row){
+                            if (!ppAuditCanManageStaff($global_user_response['response'][0], $db_prefix, $row['a_id'])) continue;
                             $response[] = [
                                 "id"   => $row['a_id'],
                                 "name"   => $row['full_name'],
@@ -982,9 +1027,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             ];
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'admin','WHERE '.$where_sql.' role="staff" AND a_id NOT IN ("'.$global_user_response['response'][0]['a_id'].'") '.$sql_query),true);
-
-                        $total_records = count($count_data['response'] ?? []);
+                        $total_records = count($response);
+                        $response = array_slice($response, $offset, $show_limit);
                         $total_pages = ceil($total_records / $show_limit);
 
                         $pagination = '<ul class="pagination m-0 ms-auto">';
@@ -1047,7 +1091,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $itemID = escape_string($id);
 
                             $response_staff = json_decode(getData($db_prefix.'admin','WHERE role = "staff" AND a_id = "'.$itemID.'" '),true);
-                            if($response_staff['status'] == true){
+                            if($response_staff['status'] == true && ppAuditCanManageStaff($global_user_response['response'][0], $db_prefix, $itemID)){
                                 if($itemID == $global_user_response['response'][0]['a_id']){
 
                                 }else{
@@ -1120,6 +1164,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
                     $response_staff = json_decode(getData($db_prefix.'admin','WHERE role = "staff" AND a_id = "'.$ItemID.'" '),true);
+                    if($response_staff['status'] == true && !ppAuditCanManageStaff($global_user_response['response'][0], $db_prefix, $ItemID)){
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this staff member.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if($response_staff['status'] == true){
                         if($ItemID == $global_user_response['response'][0]['a_id']){
                             echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You cannot delete your own account.' , 'csrf_token' => $new_csrf_token]);
@@ -1209,10 +1257,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'You need to allow minimum 1 brand to create a staff account.', 'csrf_token' => $new_csrf_token]);
                                 exit();
                             }
-
-                            $new_temp_password = generateStrongPassword(8);
                             $password = password_hash($password, PASSWORD_BCRYPT);
-                            $temp_password = password_hash($new_temp_password, PASSWORD_BCRYPT);
+                            $temp_password = '--';
 
                             $a_id = generateItemID();
 
@@ -1242,10 +1288,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     !empty($inputPermissions['pages'][$page]);
                             }
 
-                            $newPermissions = pp_clamp_staff_permissions($newPermissions, $callerPerms, $callerRole);
-                            $permission_json = json_encode($newPermissions);
-
                             foreach ($allowedBrands as $brand_id) {
+                                $brandPermissions = pp_clamp_permissions_for_brand($newPermissions, $global_user_response['response'][0], $db_prefix, $brand_id);
+                                $permission_json = json_encode($brandPermissions);
                                 $response = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$brand_id.'"'),true);
                                 if($response['status'] == true){
 
@@ -1285,6 +1330,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $itemID = escape_string($_POST['itemID'] ?? '');
 
                     $response_staff = json_decode(getData($db_prefix.'admin','WHERE role = "staff" AND a_id = "'.$itemID.'"'),true);
+                    if($response_staff['status'] == true && !ppAuditCanManageStaff($global_user_response['response'][0], $db_prefix, $itemID)){
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this staff member.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if($response_staff['status'] == true){
                         if($global_user_response['response'][0]['a_id'] == $itemID){
                             echo ppAdminAuditJson(['status' => "false", 'title' => 'Edit Staff Failed', 'message' => 'You are not allowed to edit your own staff information.', 'csrf_token' => $new_csrf_token]);
@@ -1317,11 +1366,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                 if($password == ""){
                                     $password = $response_staff['response'][0]['password'];
-                                    $temp_password = $response_staff['response'][0]['temp_password'];
+                                    $temp_password = '--';
                                 }else{
-                                    $new_temp_password = generateStrongPassword(8);
                                     $password = password_hash($password, PASSWORD_BCRYPT);
-                                    $temp_password = password_hash($new_temp_password, PASSWORD_BCRYPT);
+                                    $temp_password = '--';
                                 }
 
                                 $columns = ['full_name', 'username', 'email', 'password', 'temp_password', 'updated_date'];
@@ -1553,7 +1601,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
-                    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'delete_permission', $global_user_response['response'][0]['role'])) {
+                    if (!hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'staff', 'delete_permission_of', $global_user_response['response'][0]['role'])) {
                         echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
@@ -1622,10 +1670,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             exit();
                         }
 
+                        if (!ppAuditCanManageStaff($global_user_response['response'][0], $db_prefix, $staffID)) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this staff member.', 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
                         $managedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
-                        $callerPerms = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
-                        $callerRole = $global_user_response['response'][0]['role'] ?? 'staff';
-                        $seedPerms = json_encode(pp_clamp_staff_permissions(permissionSchema(), $callerPerms, $callerRole));
 
                         foreach ($brands as $brandid) {
                             $brandid = escape_string((string)$brandid);
@@ -1643,6 +1692,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                     }else{
 
+                                        $seedPerms = json_encode(pp_clamp_permissions_for_brand(permissionSchema(), $global_user_response['response'][0], $db_prefix, $brandid));
                                         $columns = ['brand_id', 'a_id', 'permission', 'created_date', 'updated_date'];
                                         $values = [$brandid, $response_staff['response'][0]['a_id'], $seedPerms, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
@@ -1699,12 +1749,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $managedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
-                    $callerPerms = json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true);
-                    $callerRole = $global_user_response['response'][0]['role'] ?? 'staff';
-                    $newPermissions = pp_clamp_staff_permissions($newPermissions, $callerPerms, $callerRole);
-                    $permission_json = json_encode($newPermissions);
-
                     $response = json_decode(getData($db_prefix.'permission','WHERE id = "'.$permission_id.'"'),true);
+                    if($response['status'] == true){
+                        $newPermissions = pp_clamp_permissions_for_brand($newPermissions, $global_user_response['response'][0], $db_prefix, (string)$response['response'][0]['brand_id']);
+                    }
+                    $permission_json = json_encode($newPermissions);
                     if($response['status'] == true){
                         if ($managedBrandIds !== null && !in_array((string)$response['response'][0]['brand_id'], $managedBrandIds, true)) {
                             echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have permission to edit staff permissions for this brand.' , 'csrf_token' => $new_csrf_token]);
@@ -1765,7 +1814,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                             $creatorAid = $global_user_response['response'][0]['a_id'];
                             $columns = ['brand_id', 'a_id', 'permission', 'created_date', 'updated_date'];
-                            $values = [$brand_id, $creatorAid, json_encode(permissionSchema()), $nowDt, $nowDt];
+                            $values = [$brand_id, $creatorAid, json_encode(pp_clamp_staff_permissions(permissionSchema(), json_decode($global_response_permission['response'][0]['permission'] ?? '{}', true), $global_user_response['response'][0]['role'] ?? 'staff')), $nowDt, $nowDt];
 
                             insertData($db_prefix.'permission', $columns, $values);
 
@@ -1845,6 +1894,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                        $sql_limit = " LIMIT $offset, $show_limit";
                     }
 
+                    $ppCallerBrands = ppAuditCallerBrandIds($global_user_response['response'][0], $db_prefix);
+                    if ($ppCallerBrands !== null) {
+                        $ppBrandIn = $ppCallerBrands === [] ? '""' : '"'.implode('","', array_map('escape_string', $ppCallerBrands)).'"';
+                        $sql_query .= ' AND brand_id IN ('.$ppBrandIn.')';
+                    }
                     $response_result = json_decode(getData($db_prefix.'brands',' WHERE '.$where_sql.' identify_name NOT IN ("") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
                     if($response_result['status'] == true){
                         $response = [];
@@ -1931,7 +1985,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $itemID = escape_string($id);
 
                             $response_brand = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$itemID.'"'),true);
-                            if($response_brand['status'] == true){
+                            if($response_brand['status'] == true && ppAuditCanAdminBrand($global_user_response['response'][0], $db_prefix, $itemID, 'brands', 'delete')){
                                 if($actionID == "deleted"){
                                     if($response_brand['response'][0]['id'] == 1 || $response_brand['response'][0]['brand_id'] == $global_response_brand['response'][0]['brand_id']){
 
@@ -2019,6 +2073,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
                     $response_brand = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$ItemID.'" '),true);
+                    if($response_brand['status'] == true && !ppAuditCanAdminBrand($global_user_response['response'][0], $db_prefix, $ItemID, 'brands', 'delete')){
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this brand.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if($response_brand['status'] == true){
                         if($response_brand['response'][0]['id'] == 1 || $response_brand['response'][0]['brand_id'] == $global_response_brand['response'][0]['brand_id']){
                             echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
@@ -2106,6 +2164,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         echo ppAdminAuditJson(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
                     }else{
                         $response = json_decode(getData($db_prefix.'brands','WHERE brand_id = "'.$brand_id.'"'),true);
+                        if($response['status'] == true && !ppAuditCanAdminBrand($global_user_response['response'][0], $db_prefix, $brand_id, 'brands', 'edit')){
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this brand.', 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
                         if($response['status'] == true){
                             if($response['response'][0]['id'] == 1 || $response['response'][0]['brand_id'] == $global_response_brand['response'][0]['brand_id']){
                                 echo ppAdminAuditJson(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
@@ -2511,6 +2573,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "cron-job-command-generate"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -4878,6 +4944,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "geneal-application-settings"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])) {
                         echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -5369,7 +5439,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $response[] = [
                                 "id"    => $row['id'],
                                 "name"  => $row['name'],
-                                "api_key"  => $row['api_key'],
+                                "api_key" => (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'api_settings', 'edit', $global_user_response['response'][0]['role']) ? $row['api_key'] : '••••••••'),
                                 "expired_date"  => $row['expired_date'],
                                 "status"  => $status,
                                 "created_date"     => convertUTCtoUserTZ($row['created_date'], ($global_response_brand['response'][0]['timezone'] === '--' || $global_response_brand['response'][0]['timezone'] === '') ? 'Asia/Dhaka' : $global_response_brand['response'][0]['timezone'], "M d, Y h:i A"),
@@ -5638,8 +5708,16 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $smtp_host = escape_string($_POST['smtp_host'] ?? '');
                     $smtp_port = escape_string($_POST['smtp_port'] ?? '');
                     $smtp_encryption = escape_string($_POST['smtp_encryption'] ?? 'tls');
+                    $ppSmtpIps = filter_var($smtp_host, FILTER_VALIDATE_IP) ? [$smtp_host] : (gethostbynamel($smtp_host) ?: []);
+                    foreach ($ppSmtpIps as $ppIp) {
+                        if (!filter_var($ppIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid SMTP Host', 'message' => 'SMTP host must be a public mail server.', 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
+                    }
                     $smtp_username = trim(escape_string($_POST['smtp_username'] ?? ''));
-                    $smtp_password = escape_string($_POST['smtp_password'] ?? '');
+                    $smtp_password = trim((string)($_POST['smtp_password'] ?? ''));
+                    if ($smtp_password === '') $smtp_password = (string)get_env('smtp_password', $global_response_brand['response'][0]['brand_id']);
                     if (stripos($smtp_host, 'gmail.com') !== false || stripos($smtp_host, 'googlemail.com') !== false) {
                         $smtp_password = preg_replace('/\s+/', '', $smtp_password);
                     }
@@ -5726,14 +5804,26 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $brandName = (!empty($brandRow['name']) && $brandRow['name'] !== '--') ? $brandRow['name'] : 'Profess0rPay';
 
                     $smtp_host       = trim((string)($_POST['smtp_host'] ?? get_env('smtp_host', $brandId)));
+                    $ppStoredSmtpHost = trim((string)get_env('smtp_host', $brandId));
+                    $ppStoredSmtpUser = trim((string)get_env('smtp_username', $brandId));
                     $smtp_port       = intval($_POST['smtp_port'] ?? get_env('smtp_port', $brandId));
                     $smtp_encryption = strtolower(trim((string)($_POST['smtp_encryption'] ?? get_env('smtp_encryption', $brandId, 'ssl'))));
                     $smtp_username   = trim((string)($_POST['smtp_username'] ?? get_env('smtp_username', $brandId)));
-                    $smtp_password   = (string)($_POST['smtp_password'] ?? get_env('smtp_password', $brandId));
+                    $smtp_password = trim((string)($_POST['smtp_password'] ?? ''));
+                    if ($smtp_password === '' && $smtp_host === $ppStoredSmtpHost && trim((string)($_POST['smtp_username'] ?? $ppStoredSmtpUser)) === $ppStoredSmtpUser) {
+                        $smtp_password = (string)get_env('smtp_password', $brandId);
+                    }
                     if (stripos($smtp_host, 'gmail.com') !== false || stripos($smtp_host, 'googlemail.com') !== false) {
                         $smtp_password = preg_replace('/\s+/', '', $smtp_password);
                     }
 
+                    $ppSmtpIps = filter_var($smtp_host, FILTER_VALIDATE_IP) ? [$smtp_host] : (gethostbynamel($smtp_host) ?: []);
+                    foreach ($ppSmtpIps as $ppIp) {
+                        if (!filter_var($ppIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                            echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid SMTP Host', 'message' => 'SMTP host must be a public mail server.', 'csrf_token' => $new_csrf_token]);
+                            exit();
+                        }
+                    }
                     if ($smtp_host === '' || $smtp_port <= 0 || $smtp_username === '' || $smtp_password === '') {
                         echo ppAdminAuditJson(['status' => 'false', 'title' => 'Incomplete SMTP Config', 'message' => 'Please fill in Host, Port, Username, and Password first.', 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -5951,6 +6041,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Invalid device ID.', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
+                    if (!ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $device_id, $global_response_brand['response'][0]['brand_id'] ?? '')) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this device.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     $deviceInfo = json_decode(getData($db_prefix . 'device', "WHERE device_id = '{$device_id}'"), true);
                     if (empty($deviceInfo['status']) || empty($deviceInfo['response'])) {
                         echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Device not found.', 'csrf_token' => $new_csrf_token]);
@@ -5976,13 +6070,18 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if ($action == "edit-device-name") {
                 if ($global_user_login == true) {
-                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])) {
+                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'device', $global_user_response['response'][0]['role'])
+                        || !hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'edit', $global_user_response['response'][0]['role'])) {
                         echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
                         exit();
                     }
 
                     $device_id = escape_string($_POST['device_id'] ?? '');
                     $new_name  = escape_string($_POST['name'] ?? '');
+                    if ($device_id !== '' && !ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $device_id, $global_response_brand['response'][0]['brand_id'] ?? '')) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this device.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
 
                     if ($device_id != '' && $new_name != '') {
                         $deviceInfo = json_decode(getData($db_prefix . 'device', "WHERE device_id = '{$device_id}'"), true);
@@ -5991,9 +6090,6 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $a_id = $global_user_response['response'][0]['a_id'];
                             
                             $update_condition = "device_id = '{$device_id}'";
-                            if (!empty($model) && $model !== '--') {
-                                $update_condition .= " OR (model = '{$model}' AND d_id = '{$a_id}')";
-                            }
                             
                             $update = updateData($db_prefix . 'device', ['name'], [$new_name], $update_condition);
                             if ($update) {
@@ -6067,7 +6163,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                        $sql_limit = " LIMIT $offset, $show_limit";
                     }
 
-                    $response_result = json_decode(getData($db_prefix.'device',' WHERE '.$where_sql.' status ="used" AND (android_level IS NULL OR android_level <> "iOS") '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
+                    $device_brand_sql = (($global_user_response['response'][0]['role'] ?? '') === 'admin') ? '' : ' AND brand_id = "'.escape_string((string)($global_response_brand['response'][0]['brand_id'] ?? '')).'"';
+                    $response_result = json_decode(getData($db_prefix.'device',' WHERE '.$where_sql.' status ="used" AND (android_level IS NULL OR android_level <> "iOS") '.$device_brand_sql.' '.$sql_query.' ORDER BY 1 DESC '.$sql_limit),true);
                     if($response_result['status'] == true){
                         require_once __DIR__ . '/pp-companion-payments.php';
                         $response = [];
@@ -6092,7 +6189,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             ];
                         }
 
-                        $count_data = json_decode(getData($db_prefix.'device',' WHERE '.$where_sql.' status ="used" AND (android_level IS NULL OR android_level <> "iOS") '.$sql_query),true);
+                        $count_data = json_decode(getData($db_prefix.'device',' WHERE '.$where_sql.' status ="used" AND (android_level IS NULL OR android_level <> "iOS") '.$device_brand_sql.' '.$sql_query),true);
 
                         $total_records = count($count_data['response'] ?? []);
                         $total_pages = ceil($total_records / $show_limit);
@@ -6156,6 +6253,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
                     $response_brand = json_decode(getData($db_prefix.'device','WHERE device_id = "'.$ItemID.'"'),true);
+                    if($response_brand['status'] == true && !ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $ItemID, $global_response_brand['response'][0]['brand_id'] ?? '')){
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this device.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if($response_brand['status'] == true){
                         $condition = "device_id = '".$ItemID."'"; 
                         
@@ -6188,7 +6289,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $itemID = escape_string($id);
 
                             $response_brand = json_decode(getData($db_prefix.'device','WHERE device_id = "'.$itemID.'"'),true);
-                            if($response_brand['status'] == true){
+                            if($response_brand['status'] == true && ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $itemID, $global_response_brand['response'][0]['brand_id'] ?? '')){
                                 if($actionID == "deleted"){
                                     if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'delete', $global_user_response['response'][0]['role'])) {
                                     
@@ -6243,7 +6344,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 if($global_user_login == true){
                     $permArr = json_decode($global_response_permission['response'][0]['permission'], true);
                     $roleStr = $global_user_response['response'][0]['role'];
-                    $needPerm = ($action === 'device-iphone-status') ? null : 'connect';
+                    $needPerm = 'connect';
                     if (!canAccessPage($permArr, 'device', $roleStr) || ($needPerm && !hasPermission($permArr, 'device', $needPerm, $roleStr))) {
                         echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -6352,6 +6453,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $d_id = escape_string($_POST['d_id'] ?? '');
                     $brand_id = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
+                    if ($d_id !== '' && !ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $d_id, $brand_id)) {
+                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You do not have access to this device.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if ($d_id !== '' && $brand_id !== '' && function_exists('ppAutoSyncDeviceBalanceVerifications')) {
                         ppAutoSyncDeviceBalanceVerifications($brand_id, $d_id);
                     }
@@ -6489,7 +6594,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             $itemID = escape_string($id);
 
                             $response_brand = json_decode(getData($db_prefix.'balance_verification','WHERE id = "'.$itemID.'"'),true);
-                            if($response_brand['status'] == true){
+                            if($response_brand['status'] == true && ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $response_brand['response'][0]['device_id'] ?? '', $global_response_brand['response'][0]['brand_id'] ?? '')){
                                 if($actionID == "deleted"){
                                     if (hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'device', 'balance_verification_for', $global_user_response['response'][0]['role'])) {
                                     
@@ -6550,7 +6655,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
                     $response_brand = json_decode(getData($db_prefix.'balance_verification','WHERE id = "'.$ItemID.'"'),true);
-                    if($response_brand['status'] == true){
+                    if($response_brand['status'] == true && ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $response_brand['response'][0]['device_id'] ?? '', $global_response_brand['response'][0]['brand_id'] ?? '')){
                         $condition = "id = '".$ItemID."'"; 
                         
                         deleteData($db_prefix.'balance_verification', $condition);
@@ -6592,7 +6697,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         }
 
                         $response = json_decode(getData($db_prefix.'device','WHERE device_id ="'.$d_id.'" AND status ="used"'),true);
-                        if($response['status'] == true){
+                        if($response['status'] == true && ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $d_id, $global_response_brand['response'][0]['brand_id'] ?? '')){
                             $responseCheck = json_decode(getData($db_prefix.'balance_verification','WHERE device_id ="'.$d_id.'" AND sender_key ="'.$sender_key.'" AND type ="'.$payment_type.'"'),true);
                             if($responseCheck['status'] == true){
                                 echo ppAdminAuditJson(['status' => 'false', 'title' => 'Duplicate Entry', 'message' => 'A record with this info already exists.' , 'csrf_token' => $new_csrf_token]);
@@ -6630,7 +6735,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $balance = escape_string($_POST['balance'] ?? '');
 
                     $response_brand = json_decode(getData($db_prefix.'balance_verification','WHERE id = "'.$ItemID.'"'),true);
-                    if($response_brand['status'] == true){
+                    if($response_brand['status'] == true && ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $response_brand['response'][0]['device_id'] ?? '', $global_response_brand['response'][0]['brand_id'] ?? '')){
                         if($balance == ""){
                             $balance = 0;
                         }
@@ -6663,7 +6768,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $ItemID = escape_string($_POST['ItemID'] ?? '');
 
                     $response_brand = json_decode(getData($db_prefix.'balance_verification','WHERE id = "'.$ItemID.'"'),true);
-                    if($response_brand['status'] == true){
+                    if($response_brand['status'] == true && ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $response_brand['response'][0]['device_id'] ?? '', $global_response_brand['response'][0]['brand_id'] ?? '')){
                         echo json_encode(['status' => 'true', 'sender_key' => $response_brand['response'][0]['sender_key'], 'type' => $response_brand['response'][0]['type'], 'current_balance' => money_round($response_brand['response'][0]['current_balance'], 2), 'simslot' => $response_brand['response'][0]['simslot'], 'istatus' => $response_brand['response'][0]['status'], 'csrf_token' => $new_csrf_token]);
                     }else{
                         echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request' , 'csrf_token' => $new_csrf_token]);
@@ -6703,7 +6808,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         }
 
                         $response = json_decode(getData($db_prefix.'balance_verification','WHERE id ="'.$itemID.'"'),true);
-                        if($response['status'] == true){
+                        if($response['status'] == true && ppAuditCanAccessDevice($global_user_response['response'][0], $db_prefix, $response['response'][0]['device_id'] ?? '', $global_response_brand['response'][0]['brand_id'] ?? '')){
                             $responseCheck = json_decode(getData($db_prefix.'balance_verification','WHERE device_id ="'.$response['response'][0]['device_id'].'" AND sender_key ="'.$sender_key.'" AND type ="'.$payment_type.'"'),true);
                             if($responseCheck['status'] == true){
                                 if($responseCheck['response'][0]['id'] == $itemID){
@@ -6747,7 +6852,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $activeBrandId = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
                     $tgStatus    = (($_POST['telegram_alert_status'] ?? 'disabled') === 'enabled') ? 'enabled' : 'disabled';
                     $tgToken     = trim((string)($_POST['telegram_bot_token'] ?? ''));
+                    if ($tgToken === '') $tgToken = trim((string)get_env('telegram_bot_token', $activeBrandId));
                     $tgChatId    = trim((string)($_POST['telegram_chat_id'] ?? ''));
+                    if ($tgChatId === '' && $tgStatus === 'enabled') $tgChatId = trim((string)get_env('telegram_chat_id', $activeBrandId));
                     $tgCompleted = (($_POST['telegram_alert_completed'] ?? '1') === '1') ? '1' : '0';
                     $tgPending   = (($_POST['telegram_alert_pending'] ?? '1') === '1') ? '1' : '0';
                     $tgTwoWay    = (($_POST['telegram_two_way_enabled'] ?? '0') === '1') ? '1' : '0';
@@ -7037,6 +7144,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $slug = escape_string($_POST['slug'] ?? '');
+                    if (!preg_match('/^[a-z0-9][a-z0-9\-]{0,60}$/', $slug)
+                        || !file_exists(__DIR__ . '/../pp-modules/pp-themes/' . $slug . '/class.php')) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Theme', 'message' => 'The selected theme does not exist.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
 
                     $columns = ['theme', 'updated_date'];
                     $values = [$slug, getCurrentDatetime('Y-m-d H:i:s')];
@@ -7067,6 +7179,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     foreach($_POST as $key=>$value){
                         if(in_array($key,['action','csrf_token','analytics_code'], true)) continue;
+                        if (!preg_match('/^[A-Za-z0-9_\-]{1,80}$/', (string)$key)) continue;
 
                         $optionName = $themeSlug.'-'.$key;
 
@@ -7296,6 +7409,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             }
 
             if($action == "transaction-quick-view"){
+                if($global_user_login == true && !canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'transaction', $global_user_response['response'][0]['role'])){
+                    echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                    exit();
+                }
                 if($global_user_login == true){
                     $t_id = escape_string($_POST['t_id'] ?? '');
                     $response_transaction = json_decode(getData($db_prefix.'transaction',' WHERE ref = "'.$t_id.'" AND brand_id ="'.$global_response_brand['response'][0]['brand_id'].'"'),true);
@@ -7572,6 +7689,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "system-settings-update-setting"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!empty($pp_demo_mode)) {
                         echo ppAdminAuditJson(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
@@ -7602,6 +7723,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "system-settings-update-check"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!empty($pp_demo_mode)) {
                         echo json_encode(['status' => "false", 'title' => 'Demo Restriction', 'message' => 'This feature is disabled in the demo version.', 'csrf_token' => $new_csrf_token]);
                     }else{
@@ -7911,6 +8036,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $gateway = escape_string($_POST['gateway'] ?? '');
+                    if (!preg_match('/^[a-z0-9][a-z0-9\-]{0,60}$/', $gateway)) $gateway = '';
 
                     if($gateway == ""){
                         echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
@@ -8213,9 +8339,13 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $percentage_discount = escape_string($_POST['percentage_discount'] ?? '');
 
                         $primary_color = escape_string($_POST['primary_color'] ?? '');
+                        if (!preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $primary_color)) $primary_color = '#000000';
                         $text_color = escape_string($_POST['text_color'] ?? '');
+                        if (!preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $text_color)) $text_color = '#000000';
                         $btn_color = escape_string($_POST['btn_color'] ?? '');
+                        if (!preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $btn_color)) $btn_color = '#000000';
                         $btn_text_color = escape_string($_POST['btn_text_color'] ?? '');
+                        if (!preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $btn_text_color)) $btn_text_color = '#000000';
 
                         $status = escape_string($_POST['status'] ?? '');
                         $currency = escape_string($_POST['currency'] ?? '');
@@ -8290,8 +8420,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 }
 
                                 foreach ($configData as $optionName => $optionValue) {
-
-                                    $response_optionValue = json_decode(getData($db_prefix.'gateways_parameter','WHERE gateway_id = "'.$gateway_id.'" AND brand_id = "'.$global_response_brand['response'][0]['brand_id'].'" AND option_name = "'.$optionName.'"'),true);
+                                    if (!preg_match('/^[A-Za-z0-9_\-]{1,100}$/', (string)$optionName)) continue;
+                                    $response_optionValue = json_decode(getData($db_prefix.'gateways_parameter','WHERE gateway_id = "'.$gateway_id.'" AND brand_id = "'.$global_response_brand['response'][0]['brand_id'].'" AND option_name = "'.escape_string((string)$optionName).'"'),true);
 
                                     if(isset($response_optionValue['response'][0]['value'])){
                                         $columns = ['value', 'updated_date'];
@@ -8343,9 +8473,13 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $percentage_discount = escape_string($_POST['percentage_discount'] ?? '');
 
                     $primary_color = escape_string($_POST['primary_color'] ?? '');
+                        if (!preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $primary_color)) $primary_color = '#000000';
                     $text_color = escape_string($_POST['text_color'] ?? '');
+                        if (!preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $text_color)) $text_color = '#000000';
                     $btn_color = escape_string($_POST['btn_color'] ?? '');
+                        if (!preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $btn_color)) $btn_color = '#000000';
                     $btn_text_color = escape_string($_POST['btn_text_color'] ?? '');
+                        if (!preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $btn_text_color)) $btn_text_color = '#000000';
 
                     $status = escape_string($_POST['status'] ?? '');
                     $currency = escape_string($_POST['currency'] ?? '');
@@ -8395,6 +8529,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         }
 
                         foreach ($configData as $optionName => $optionValue) {
+                            if (!preg_match('/^[A-Za-z0-9_\-]{1,100}$/', (string)$optionName)) continue;
                             $columns = ['brand_id', 'gateway_id', 'option_name', 'value', 'created_date', 'updated_date'];
                             $values = [$global_response_brand['response'][0]['brand_id'], $gateway_id, $optionName, ($optionValue == "") ? '--' : $optionValue, getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
 
@@ -8410,6 +8545,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "addons-create"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'addons', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -8421,6 +8560,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     }
 
                     $addon = escape_string($_POST['addon'] ?? '');
+                    if (!preg_match('/^[a-z0-9][a-z0-9\-]{0,60}$/', $addon)) $addon = '';
 
                     if($addon == ""){
                         echo json_encode(['status' => "false", 'title' => 'Incomplete Information', 'message' => 'Please fill in all required fields before proceeding.', 'csrf_token' => $new_csrf_token]);
@@ -8461,6 +8601,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "addons-list"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'addons', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -8571,6 +8715,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "addons-delete"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'addons', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -8602,6 +8750,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "addons-bulk-action"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'addons', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -8667,6 +8819,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "addon-setting-update"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'addons', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -8703,6 +8859,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
             if($action == "addon-configuration-update"){
                 if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'addons', $global_user_response['response'][0]['role'])) {
                         echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.' , 'csrf_token' => $new_csrf_token]);
                         exit();
@@ -8743,7 +8903,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             }
 
                             foreach ($configData as $optionName => $optionValue) {
-                                $response_optionValue = json_decode(getData($db_prefix.'addon_parameter','WHERE addon_id = "'.$addon_id.'" AND option_name = "'.$optionName.'"'),true);
+                                if (!preg_match('/^[A-Za-z0-9_\-]{1,100}$/', (string)$optionName)) continue;
+                                $response_optionValue = json_decode(getData($db_prefix.'addon_parameter','WHERE addon_id = "'.$addon_id.'" AND option_name = "'.escape_string((string)$optionName).'"'),true);
 
                                 if(isset($response_optionValue['response'][0]['value'])){
                                     $columns = ['value', 'updated_date'];
@@ -8770,7 +8931,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             }
 
             if ($action == "system-update-progress") {
-                if ($global_user_login == true) {
+                if ($global_user_login == true && ($global_user_response['response'][0]['role'] ?? '') === 'admin') {
                     while (ob_get_level() > 0) ob_end_clean();
                     header('Content-Type: application/json');
                     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
@@ -8785,7 +8946,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
             }
 
             if ($action == "process-system-update") {
-                if ($global_user_login == true) {
+                if ($global_user_login == true && ($global_user_response['response'][0]['role'] ?? '') === 'admin') {
                     while (ob_get_level() > 0) ob_end_clean();
                     header('Content-Type: application/json');
                     @set_time_limit(300);
@@ -8955,31 +9116,25 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     if($response_payment_link['status'] == true){
                         $paymentRow = $response_payment_link['response'][0];
 
-                        if($paymentRow['quantity'] == -1 || $paymentRow['quantity'] > 0){
-                            if ($paymentRow['quantity'] > 0) {
-                                $columns = ['quantity'];
-                                $values = [$paymentRow['quantity']-1];
-                                $condition = "ref = '".$paymentRow['ref']."'"; 
-                                
-                                updateData($db_prefix.'payment_link', $columns, $values, $condition);
-                            }
-                        }else{
-                            echo json_encode(['status' => "false", 'title' => 'Product Not Available', 'message' => 'Cannot generate payment link because the product is out of stock.']);
-                            exit();
-                        }
-
                         if($paymentRow['expired_date'] == "--"){
                             $status = $paymentRow['status'];
                         }else{
-                            if (isExpired($paymentRow['expired_date'])) {
-                                $status = 'expired';
-                            } else {
-                                $status = $paymentRow['status'];
-                            }
+                            $status = isExpired($paymentRow['expired_date']) ? 'expired' : $paymentRow['status'];
                         }
-
                         if($status !== "active"){
                             echo json_encode(['status' => "false", 'title' => 'Product Not Active', 'message' => 'This payment link cannot be generated because the product is currently inactive.']);
+                            exit();
+                        }
+                        if($paymentRow['quantity'] > 0){
+                            $db = connectDatabase();
+                            $stmt = $db->prepare("UPDATE {$db_prefix}payment_link SET quantity = quantity - 1 WHERE ref = ? AND quantity > 0");
+                            $stmt->execute([$paymentRow['ref']]);
+                            if ($stmt->rowCount() !== 1) {
+                                echo json_encode(['status' => "false", 'title' => 'Product Not Available', 'message' => 'Cannot generate payment link because the product is out of stock.']);
+                                exit();
+                            }
+                        } elseif ((int)$paymentRow['quantity'] === 0) {
+                            echo json_encode(['status' => "false", 'title' => 'Product Not Available', 'message' => 'Cannot generate payment link because the product is out of stock.']);
                             exit();
                         }
 
@@ -9058,9 +9213,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         ];
                         
                         $product_info = json_decode($paymentRow['product_info'] ?? '{}', true);
+                        if (!empty($product_info['allowed_gateways']) && is_array($product_info['allowed_gateways'])) {
+                            $metadata_array['allowed_gateways'] = $product_info['allowed_gateways'];
+                        }
                         if (isset($product_info['is_temporary']) && $product_info['is_temporary'] == 1) {
                             $metadata_array['is_temporary'] = true;
-                            $metadata_array['allowed_gateways'] = $product_info['allowed_gateways'] ?? [];
                         }
 
                         $metadata = json_encode($metadata_array);
@@ -9071,9 +9228,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         }
                         $currency = $paymentRow['currency'];
 
-                        if (strpos($payment_amount, '$') !== false) {
-                            $payment_amount = str_replace('$', '', $payment_amount);
-                            $currency = 'USDT';
+                        $payment_amount = str_replace('$', '', (string)$payment_amount);
+                        if (!is_numeric($payment_amount) || bccomp(money_sanitize($payment_amount), '0', 2) <= 0) {
+                            echo json_encode(['status' => "false", 'title' => 'Invalid Amount', 'message' => 'Amount must be greater than zero.']);
+                            exit();
                         }
 
                         $payment_id = generateOrderID(27);
@@ -9107,6 +9265,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     $response_brand = json_decode(getData($db_prefix.'brands','WHERE brand_id = :brand_id', '* FROM', $params),true);
                     if($response_brand['status'] == true){
                         $brandRow = $response_brand['response'][0];
+                        if (get_env('payment-link-default-status', $brandRow['brand_id'], 'active') === 'inactive') {
+                            echo json_encode(['status' => "false", 'title' => 'Payment Link Paused', 'message' => 'This payment link is currently turned off by the merchant.']);
+                            exit();
+                        }
 
                         $customer_name   = trim($_POST['full-name'] ?? '');
                         $customer_email  = trim($_POST['email-address'] ?? '');
@@ -9130,9 +9292,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                         $amount = trim($_POST['amount'] ?? '');
                         $currency = (($v = get_env('payment-link-default-currency', $response_brand['response'][0]['brand_id'])) && $v !== '--') ? $v : $brandRow['currency_code'];
 
-                        if (strpos($amount, '$') !== false) {
-                            $amount = str_replace('$', '', $amount);
-                            $currency = 'USDT';
+                        $amount = str_replace('$', '', (string)$amount);
+                        if (!is_numeric($amount) || bccomp(money_sanitize($amount), '0', 2) <= 0) {
+                            echo json_encode(['status' => "false", 'title' => 'Invalid Amount', 'message' => 'Amount must be greater than zero.']);
+                            exit();
                         }
 
                         $payment_id = generateOrderID(27);
@@ -9225,6 +9388,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 if (function_exists('pp_round_gateway_amount')) {
                     [$convertedAmount, $totalProcessingFee, $totalDiscount] = pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee, $totalDiscount);
                 }
+                if (!pp_gateway_allowed_for_txn($response_gateway['response'][0], $response_transaction['response'][0], (string)($response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka'), (string)$convertedAmount)) {
+                    echo json_encode(['status' => 'false', 'title' => 'Gateway Not Available', 'message' => 'This payment method is not available for this order.']);
+                    exit();
+                }
 
                 if ($txnCurrency !== $gatewayCurrency && isset($currencyRates[$gatewayCurrency])) {
                     $rate = $currencyRates[$gatewayCurrency];
@@ -9241,6 +9408,25 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                 if(isset($gateway_info) && $gateway_info['gateway_type'] == "automation"){
                     $verification_method = (!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount';
+                    $ppPostedTrxIdAuto = preg_replace('/\s+/', '', escape_string($_POST['trxid'] ?? ''));
+                    if ($verification_method === 'number_amount' && $ppPostedTrxIdAuto !== ''
+                        && function_exists('pp_validate_mfs_trxid')
+                        && pp_validate_mfs_trxid((string)($gateway_info['sender_key'] ?? ''), $ppPostedTrxIdAuto) === null) {
+                        $verification_method = 'trxid';
+                    }
+
+                    // Checkout-session expiry guard (same as transaction-verify).
+                    $ppAutoExpiryMin = intval(get_env('checkout_expiry_time', $response_transaction['response'][0]['brand_id'] ?? '', '15'));
+                    $ppAutoCreated = $response_transaction['response'][0]['created_date'] ?? '';
+                    if ($ppAutoExpiryMin > 0 && !empty($ppAutoCreated) && ($response_transaction['response'][0]['status'] ?? '') === 'initiated') {
+                        try {
+                            $ppAutoDt = new DateTime($ppAutoCreated, new DateTimeZone('UTC'));
+                            if (time() > ($ppAutoDt->getTimestamp() + (($ppAutoExpiryMin + 2) * 60))) {
+                                echo json_encode(['status' => 'false', 'title' => 'Session Expired', 'message' => 'This checkout session has expired. Please start a new payment.', 'pending' => false]);
+                                exit;
+                            }
+                        } catch (Exception $e) {}
+                    }
 
                     $payment_window_min = isset($options['payment_window']) ? (int)$options['payment_window'] : 0;
                     $validity_condition = "";
@@ -9261,12 +9447,17 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $matched_sms = null;
                     $txnBrandId = (string)($response_transaction['response'][0]['brand_id'] ?? '');
-                    $brandScopeCond = " AND (brand_id = :sms_brand_id OR brand_id = '--' OR brand_id = '')";
+                    $brandScopeCond = " AND brand_id = :sms_brand_id";
                     if ($verification_method === 'number_amount') {
                         $cleanDigits = preg_replace('/\D+/', '', (string)$mobile_number);
-                        $minDigits = ($gateway_info['sender_key'] == 'rocket') ? 3 : 8;
+                        // Rocket SMS only carries the last 3 digits of the sender
+                        // account (e.g. "A/C:***382"), never the full number, so
+                        // Rocket must match on the last 3 digits; every other
+                        // gateway's SMS carries the full number, match last 8.
+                        $ppMatchDigits = (strtolower((string)($gateway_info['sender_key'] ?? '')) === 'rocket') ? 3 : 8;
+                        $minDigits = 8;
                         if (strlen($cleanDigits) >= $minDigits) {
-                            $search_number = '%' . ($gateway_info['sender_key'] == 'rocket' ? substr($cleanDigits, -3) : $cleanDigits) . '%';
+                            $search_number = '%' . substr($cleanDigits, -$ppMatchDigits) . '%';
                             $numValCond = $validity_condition;
                             $numValParams = $validity_params;
                             $txnCreatedTs = strtotime((string)($response_transaction['response'][0]['created_date'] ?? ''));
@@ -9318,6 +9509,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 array_combine($columns, $values), ['initiated', 'pending'], $matched_sms)) {
                                 echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
                                 exit;
+                            }
+                            if ($targetStatus === 'completed' && ($response_transaction['response'][0]['source'] ?? '') === 'invoice' && function_exists('ppSyncInvoicePayment')) {
+                                $ppSyncedTxn = $response_transaction['response'][0];
+                                $ppSyncedTxn['status'] = 'completed';
+                                ppSyncInvoicePayment($ppSyncedTxn);
                             }
                             if ($holdPending) {
                                 if (function_exists('addNotification')) {
@@ -9492,6 +9688,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 if (function_exists('pp_round_gateway_amount')) {
                     [$convertedAmount, $totalProcessingFee, $totalDiscount] = pp_round_gateway_amount($convertedAmount, $gatewayCurrency, $totalProcessingFee, $totalDiscount);
                 }
+                if (!pp_gateway_allowed_for_txn($response_gateway['response'][0], $response_transaction['response'][0], (string)($response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka'), (string)$convertedAmount)) {
+                    echo json_encode(['status' => 'false', 'title' => 'Gateway Not Available', 'message' => 'This payment method is not available for this order.']);
+                    exit();
+                }
 
                                     if ($txnCurrency !== $gatewayCurrency && isset($currencyRates[$gatewayCurrency])) {
                                         $rate = $currencyRates[$gatewayCurrency];
@@ -9530,18 +9730,31 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         if(isset($gateway_info['gateway_type']) && $gateway_info['gateway_type'] == "automation"){
                                             $verification_method = (!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount';
 
-                                            
+                                            // Wrong-number rescue: a format-valid TrxID posted by the
+                                            // customer self-verifies even in number_amount mode, so a
+                                            // payment sent from a different number is not stuck.
+                                            $ppPostedTrxId = preg_replace('/\s+/', '', escape_string($_POST['trxid'] ?? ''));
+                                            if ($verification_method === 'number_amount' && $ppPostedTrxId !== ''
+                                                && function_exists('pp_validate_mfs_trxid')
+                                                && pp_validate_mfs_trxid((string)($gateway_info['sender_key'] ?? ''), $ppPostedTrxId) === null) {
+                                                $verification_method = 'trxid';
+                                            }
+
                                             if ($verification_method === 'number_amount') {
                                                 $mobile_number = trim(escape_string($_POST['mobile_number'] ?? ''));
                                                 $cleanDigits = preg_replace('/\D+/', '', $mobile_number);
-                                                $minDigits = ($gateway_info['sender_key'] === 'rocket') ? 3 : 8;
+                                                // Rocket SMS only carries the last 3 digits
+                                                // ("A/C:***382"); other gateways carry the
+                                                // full number. Match accordingly.
+                                                $ppMatchDigits = (strtolower((string)($gateway_info['sender_key'] ?? '')) === 'rocket') ? 3 : 8;
+                                                $minDigits = 8;
 
                                                 if ($mobile_number === '') {
                                                     echo json_encode(['status' => "false", 'title' => 'Missing Number', 'message' => 'Please enter your mobile number to verify.']);
                                                 } elseif (strlen($cleanDigits) < $minDigits) {
                                                     echo json_encode(['status' => "false", 'title' => 'Invalid Number', 'message' => 'Please enter a valid mobile number (at least '.$minDigits.' digits).']);
                                                 } else {
-                                                    $search_number = '%' . ($gateway_info['sender_key'] === 'rocket' ? substr($cleanDigits, -3) : $cleanDigits) . '%';
+                                                    $search_number = '%' . substr($cleanDigits, -$ppMatchDigits) . '%';
                                                     $txnBrandId = (string)($response_transaction['response'][0]['brand_id'] ?? '');
 
                                                     $params = [
@@ -9564,7 +9777,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         $params[':validity_time'] = date('Y-m-d H:i:s', $minTs);
                                                     }
 
-                                                    $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE sender_key = :sender_key AND type = :type AND number LIKE :number AND status = :status AND (brand_id = :sms_brand_id OR brand_id = '--' OR brand_id = '')".$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
+                                                    $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE sender_key = :sender_key AND type = :type AND number LIKE :number AND status = :status AND brand_id = :sms_brand_id".$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
 
                                                     $matched_sms = null;
                                                     if ($response_sms['status'] == true && !empty($response_sms['response'])) {
@@ -9590,6 +9803,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
                                                             exit;
                                                         }
+                                                        if ($targetStatus === 'completed' && ($response_transaction['response'][0]['source'] ?? '') === 'invoice' && function_exists('ppSyncInvoicePayment')) {
+                                                            $ppSyncedTxn = $response_transaction['response'][0];
+                                                            $ppSyncedTxn['status'] = 'completed';
+                                                            ppSyncInvoicePayment($ppSyncedTxn);
+                                                        }
                                                         if ($holdPending) {
                                                             if (function_exists('addNotification')) {
                                                                 $cleanAmount = floatval($convertedAmount);
@@ -9609,6 +9827,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         }
                                                     } else {
                                                         $txn_id = $response_transaction['response'][0]['id'];
+                                                        if (function_exists('ppAuthThrottle') && !ppAuthThrottle('verify-fail', $transaction_id.'|'.($_SERVER['REMOTE_ADDR'] ?? ''), 10, 900)) {
+                                                            echo json_encode(['status' => "false", 'title' => 'Too Many Attempts', 'message' => 'Too many failed verification attempts. Please wait 15 minutes and try again.']);
+                                                            exit;
+                                                        }
                                                         $vAttempts = (int)($_SESSION['verify_attempt_'.$txn_id] ?? 0);
                                                         if (!pp_gateway_allows_unmatched_pending($response_gateway['response'][0])) {
                                                             echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'We could not find a matching payment for this Mobile Number. Please check and try again.']);
@@ -9621,8 +9843,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             $posted_trxid = trim(escape_string($_POST['trxid'] ?? ''));
                                                             
                                                             if ($posted_trxid !== '' && $posted_trxid !== '--') {
-                                                                $dupCheckParams = [':trx_id' => $posted_trxid];
-                                                                $dupCheck = json_decode(getData($db_prefix.'transaction', 'WHERE trx_id = :trx_id AND status IN ("completed", "pending")', '* FROM', $dupCheckParams), true);
+                                                                $dupCheckParams = [':trx_id' => $posted_trxid, ':self_id' => $response_transaction['response'][0]['id']];
+                                                                $dupCheck = json_decode(getData($db_prefix.'transaction', 'WHERE trx_id = :trx_id AND id <> :self_id AND status IN ("completed", "pending")', '* FROM', $dupCheckParams), true);
                                                                 if ($dupCheck['status'] == true) {
                                                                     echo json_encode(['status' => "false", 'title' => 'Duplicate Transaction ID', 'message' => 'This Transaction ID has already been used.']);
                                                                     exit;
@@ -9632,7 +9854,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             $matched_trxid = ($posted_trxid !== '') ? $posted_trxid : '--';
                                                             $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','sender','trx_id','updated_date'];
                                                             $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $mobile_number, $matched_trxid, getCurrentDatetime('Y-m-d H:i:s')];
-                                                            updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$txn_id.'"');
+                                                            $ppPendingResult = ppMarkPaymentPending($response_transaction['response'][0], array_combine($columns, $values));
+                                                            if ($ppPendingResult !== 'ok') {
+                                                                echo json_encode(['status' => "false", 'title' => $ppPendingResult === 'duplicate' ? 'Duplicate Transaction ID' : 'Payment Already Processed', 'message' => $ppPendingResult === 'duplicate' ? 'This Transaction ID has already been used.' : 'This payment has already been processed. Please refresh the page.']);
+                                                                exit;
+                                                            }
                                                             if (function_exists('addNotification')) {
                                                                 $cleanAmount = floatval($convertedAmount);
                                                                 addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $mobile_number, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
@@ -9651,8 +9877,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     echo json_encode(['status' => "false", 'title' => 'Invalid TrxID', 'message' => $trxFmtErr]);
                                                 } else {
                                                     
-                                                    $params = [':trx_id' => $trxid];
-                                                    $dupCheck = json_decode(getData($db_prefix.'transaction', 'WHERE trx_id = :trx_id', '* FROM', $params), true);
+                                                    $params = [':trx_id' => $trxid, ':self_id' => $response_transaction['response'][0]['id']];
+                                                    $dupCheck = json_decode(getData($db_prefix.'transaction', 'WHERE trx_id = :trx_id AND id <> :self_id AND status IN ("completed", "pending")', '* FROM', $params), true);
                                                     if ($dupCheck['status'] == true) {
                                                         echo json_encode(['status' => "false", 'title' => 'Duplicate Transaction ID', 'message' => 'This Transaction ID already exists. Please provide a different one.']);
                                                     } else {
@@ -9674,7 +9900,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             $params[':validity_time'] = $validity_time;
                                                         }
 
-                                                        $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status AND (brand_id = :sms_brand_id OR brand_id = '--' OR brand_id = '')".$validity_condition, '* FROM', $params), true);
+                                                        $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status AND brand_id = :sms_brand_id".$validity_condition, '* FROM', $params), true);
 
                                                         $matched_sms = null;
                                                         if ($response_sms['status'] == true && !empty($response_sms['response'])) {
@@ -9699,6 +9925,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 array_combine($columns, $values), ['initiated', 'pending'], $matched_sms)) {
                                                                 echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
                                                                 exit;
+                                                            }
+                                                            if ($targetStatus === 'completed' && ($response_transaction['response'][0]['source'] ?? '') === 'invoice' && function_exists('ppSyncInvoicePayment')) {
+                                                                $ppSyncedTxn = $response_transaction['response'][0];
+                                                                $ppSyncedTxn['status'] = 'completed';
+                                                                ppSyncInvoicePayment($ppSyncedTxn);
                                                             }
                                                             if ($holdPending) {
                                                                 if (function_exists('addNotification')) {
@@ -9770,6 +10001,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             echo json_encode(['status' => "true", 'title' => 'Transaction Verified', 'message' => 'The Transaction ID has been successfully verified.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $trxid, 'sender' => $sender_num]);
                                                         } else {
                                                             $txn_id = $response_transaction['response'][0]['id'];
+                                                            if (function_exists('ppAuthThrottle') && !ppAuthThrottle('verify-fail', $transaction_id.'|'.($_SERVER['REMOTE_ADDR'] ?? ''), 10, 900)) {
+                                                                echo json_encode(['status' => "false", 'title' => 'Too Many Attempts', 'message' => 'Too many failed verification attempts. Please wait 15 minutes and try again.']);
+                                                                exit;
+                                                            }
                                                             $vAttempts = (int)($_SESSION['verify_attempt_'.$txn_id] ?? 0);
                                                             if (!pp_gateway_allows_unmatched_pending($response_gateway['response'][0])) {
                                                                 echo json_encode(['status' => "false", 'title' => 'Verification Failed', 'message' => 'We could not find a matching payment for this Transaction ID. Please check and try again.']);
@@ -9781,7 +10016,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 
                                                                 $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','trx_id','updated_date'];
                                                                 $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $trxid, getCurrentDatetime('Y-m-d H:i:s')];
-                                                                updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$txn_id.'"');
+                                                                $ppPendingResult = ppMarkPaymentPending($response_transaction['response'][0], array_combine($columns, $values));
+                                                                if ($ppPendingResult !== 'ok') {
+                                                                    echo json_encode(['status' => "false", 'title' => $ppPendingResult === 'duplicate' ? 'Duplicate Transaction ID' : 'Payment Already Processed', 'message' => $ppPendingResult === 'duplicate' ? 'This Transaction ID has already been used.' : 'This payment has already been processed. Please refresh the page.']);
+                                                                    exit;
+                                                                }
                                                                 if (function_exists('addNotification')) {
                                                                     $cleanAmount = floatval($convertedAmount);
                                                                     addNotification("Payment Pending Review", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $response_gateway['response'][0]['name'] . " | " . $trxid, "warning", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
@@ -9826,7 +10065,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         }
                                                     }
                                                     if ($trxid !== '') {
-                                                        $dupBank = json_decode(getData($db_prefix.'transaction', 'WHERE trx_id = :trx_id', '* FROM', [':trx_id' => $trxid]), true);
+                                                        $dupBank = json_decode(getData($db_prefix.'transaction', 'WHERE trx_id = :trx_id AND id <> :self_id AND status IN ("completed", "pending")', '* FROM', [':trx_id' => $trxid, ':self_id' => $response_transaction['response'][0]['id']]), true);
                                                         if (!empty($dupBank['status'])) {
                                                             echo json_encode(['status' => "false", 'title' => 'Duplicate Transaction ID', 'message' => 'This Transaction ID is already exits. Please provide a different one.']);
                                                             exit();
@@ -9840,7 +10079,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     if ($isBanglaQrAuto) {
                                                         $bqrProvider = trim((string)($options['settlement_provider'] ?? ''));
                                                         if ($bqrProvider === 'ebl_bank') $bqrProvider = 'eastern_bank';
-                                                        $bqrNeedLast4 = (($options['verify_sender_last4'] ?? 'disable') === 'enable');
+                                                        $bqrNeedLast4 = ((($options['require_sender_last4'] ?? $options['verify_sender_last4'] ?? 'disable')) === 'enable');
                                                         $bqrLast4 = preg_replace('/\D+/', '', (string)($_POST['sender_last4'] ?? ''));
                                                         if ($bqrProvider === '' || $bqrProvider === 'any' || $bqrProvider === '--') {
                                                             $response_sms = ['status' => false, 'response' => []];
@@ -9854,7 +10093,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 $valCond = ' AND created_date >= :validity_time';
                                                                 $smsParams[':validity_time'] = date('Y-m-d H:i:s', $minSmsTs);
                                                             }
-                                                            $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE status = :status AND sender_key = :sender_key AND (brand_id = :sms_brand_id OR brand_id = '--' OR brand_id = '')".$valCond.' ORDER BY id DESC', '* FROM', $smsParams), true);
+                                                            $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE status = :status AND sender_key = :sender_key AND brand_id = :sms_brand_id".$valCond.' ORDER BY id DESC', '* FROM', $smsParams), true);
                                                         }
                                                     } else {
                                                         $response_sms = [];
@@ -9870,7 +10109,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             if (!verifyPaymentTolerance($convertedAmount, $smsRow['amount'], $tolerance)) continue;
                                                             if ($isBanglaQrAuto) {
                                                                 if (!empty($bqrNeedLast4)) { $smsDigits = preg_replace('/\D+/', '', (string)($smsRow['number'] ?? '')); if (strlen($smsDigits) < 4 || substr($smsDigits, -4) !== $bqrLast4) continue; }
-                                                                if ($trxid !== '' && strcasecmp((string)($smsRow['trx_id'] ?? ''), $trxid) === 0) {
+                                                                if ($trxid !== '') {
+                                                                    // Supplied TrxID must match the SMS exactly; never fall through to amount-only.
+                                                                    if (strcasecmp((string)($smsRow['trx_id'] ?? ''), $trxid) !== 0) continue;
                                                                     $matched_sms = $smsRow;
                                                                     break;
                                                                 }
@@ -9907,7 +10148,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                     }
 
                                                     if ($matched_sms && !$hasConflict) {
-                                                        $finalTrxId = $trxid !== '' ? $trxid : ($matched_sms['trx_id'] ?? '--');
+                                                        $finalTrxId = ($matched_sms['trx_id'] ?? '--');
                                                         $matchedAcct = function_exists('pp_extract_bank_sms_payer')
                                                             ? pp_extract_bank_sms_payer((string)($matched_sms['message'] ?? ''), (string)($matched_sms['type'] ?? 'Bank'), (string)($matched_sms['number'] ?? '--'))
                                                             : (($matched_sms['type'] ?? '') === 'Bank' ? '--' : ($matched_sms['number'] ?? '--'));
@@ -10010,7 +10251,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         $pendingTrxId = $trxid !== '' ? $trxid : ($reqPrefix . strtoupper(substr(md5($transaction_id . microtime(true)), 0, 8)));
                                                         $columns = ['processing_fee', 'discount_amount', 'local_net_amount', 'local_currency', 'gateway_id', 'sender_key', 'status', 'trx_id', 'trx_slip', 'updated_date'];
                                                         $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $pendingTrxId, $trx_slip_url, getCurrentDatetime('Y-m-d H:i:s')];
-                                                        updateData($db_prefix.'transaction', $columns, $values, 'id ="'.$txnDbId.'"');
+                                                        $ppPendingResult = ppMarkPaymentPending($response_transaction['response'][0], array_combine($columns, $values));
+                                                        if ($ppPendingResult !== 'ok') {
+                                                            echo json_encode(['status' => "false", 'title' => $ppPendingResult === 'duplicate' ? 'Duplicate Transaction ID' : 'Payment Already Processed', 'message' => $ppPendingResult === 'duplicate' ? 'This Transaction ID has already been used.' : 'This payment has already been processed. Please refresh the page.']);
+                                                            exit;
+                                                        }
 
                                                         if (function_exists('addNotification')) {
                                                             $methodName = $response_gateway['response'][0]['name'] ?? ($gateway_info['title'] ?? ($isBanglaQrAuto ? 'BanglaQR' : 'Bank'));
@@ -10057,7 +10302,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             }
                                                             $condition = 'id ="'.$response_transaction['response'][0]['id'].'"'; 
 
-                                                            updateData($db_prefix.'transaction', $columns, $values, $condition);
+                                                            $ppPendingResult = ppMarkPaymentPending($response_transaction['response'][0], array_combine($columns, $values));
+                                                            if ($ppPendingResult !== 'ok') {
+                                                                echo json_encode(['status' => "false", 'title' => $ppPendingResult === 'duplicate' ? 'Duplicate Transaction ID' : 'Payment Already Processed', 'message' => $ppPendingResult === 'duplicate' ? 'This Transaction ID has already been used.' : 'This payment has already been processed. Please refresh the page.']);
+                                                                exit;
+                                                            }
                                                             
                                                             if (function_exists('addNotification')) {
                                                                 $methodName = $gateway_info['name'] ?? 'Manual';
@@ -10124,7 +10373,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             $values = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, 'pending', $trx_slip, getCurrentDatetime('Y-m-d H:i:s')];
                                                             $condition = 'id ="'.$response_transaction['response'][0]['id'].'"'; 
 
-                                                            updateData($db_prefix.'transaction', $columns, $values, $condition);
+                                                            $ppPendingResult = ppMarkPaymentPending($response_transaction['response'][0], array_combine($columns, $values));
+                                                            if ($ppPendingResult !== 'ok') {
+                                                                echo json_encode(['status' => "false", 'title' => $ppPendingResult === 'duplicate' ? 'Duplicate Transaction ID' : 'Payment Already Processed', 'message' => $ppPendingResult === 'duplicate' ? 'This Transaction ID has already been used.' : 'This payment has already been processed. Please refresh the page.']);
+                                                                exit;
+                                                            }
 
                                                             $params = [ ':ref' => $transaction_id, ':status' => 'pending' ];
 

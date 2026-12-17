@@ -7,7 +7,8 @@ if (!defined('Profess0rPay_INIT')) {
     $sgPerm = json_decode($global_response_permission['response'][0]['permission'], true);
     $sgRole = $global_user_response['response'][0]['role'];
 
-    if (!canAccessPage($sgPerm, 'system_settings', $sgRole) || !hasPermission($sgPerm, 'system_settings', 'manage_general', $sgRole)) {
+    // Global settings: admin role only.
+    if ($sgRole !== 'admin' || !canAccessPage($sgPerm, 'system_settings', $sgRole) || !hasPermission($sgPerm, 'system_settings', 'manage_general', $sgRole)) {
         http_response_code(403);
         exit('Access denied. You need permission to perform this action. Please contact the admin.');
     }

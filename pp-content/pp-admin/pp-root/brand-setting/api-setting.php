@@ -25,7 +25,7 @@
     $apiBaseUrl = rtrim($site_url, '/') . '/api';
     $activeBrandId = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
     $webhookSecret = trim((string) get_env('webhook-signing-secret', $activeBrandId));
-    if ($activeBrandId !== '' && ($webhookSecret === '' || $webhookSecret === '--')) {
+    if ($allowEdit && $activeBrandId !== '' && ($webhookSecret === '' || $webhookSecret === '--')) {
         $webhookSecret = bin2hex(random_bytes(32));
         set_env('webhook-signing-secret', $webhookSecret, $activeBrandId);
     }
@@ -269,7 +269,7 @@ echo str_replace(
                     </div>
                     <div class="api-wh-controls">
                         <div class="api-wh-input-wrap">
-                            <input type="password" id="pp-wh-secret-input" readonly value="<?php echo htmlspecialchars($webhookSecret, ENT_QUOTES, 'UTF-8'); ?>" aria-label="Webhook Signing Secret">
+                            <input type="password" id="pp-wh-secret-input" readonly placeholder="<?php echo $allowEdit ? '' : '•••••• (hidden)'; ?>" value="<?php echo $allowEdit ? htmlspecialchars($webhookSecret, ENT_QUOTES, 'UTF-8') : ''; ?>" aria-label="Webhook Signing Secret">
                             <button type="button" class="api-wh-ico-btn" id="pp-wh-secret-toggle" title="Reveal / Hide" aria-label="Toggle visibility">
                                 <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                             </button>

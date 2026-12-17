@@ -31,6 +31,19 @@ if ($response_brands['response'][0]['id'] == 1) {
     exit("You can't edit default brand");
 }
 $brandRow = $response_brands['response'][0];
+
+// Staff must hold brands.edit on the TARGET brand, not just the current one.
+if ($beRole !== 'admin') {
+    $beCallerAid = escape_string((string)($global_user_response['response'][0]['a_id'] ?? ''));
+    $beTargetPerm = json_decode(getData($db_prefix . 'permission', 'WHERE a_id = "' . $beCallerAid . '" AND brand_id = "' . $b_id . '" AND status = "active"'), true);
+    $beTargetPermData = !empty($beTargetPerm['response'][0]['permission'])
+        ? json_decode($beTargetPerm['response'][0]['permission'], true)
+        : null;
+    if (!is_array($beTargetPermData) || !hasPermission($beTargetPermData, 'brands', 'edit', 'staff')) {
+        http_response_code(403);
+        exit('Access denied. You need permission to perform this action. Please contact the admin.');
+    }
+}
 ?>
 <style>
 .bf-head{padding:0 12px}

@@ -102,15 +102,48 @@ class SplitPayTheme
 
     public function renderCheckout($data = [])
     {
-        if (($data['transaction']['status'] ?? '') == 'initiated') {
-            if (isset($_GET['gateway'])) {
-                include __DIR__ . '/../twenty-six/gateway.php';
+        $status = strtolower(trim((string)($data['transaction']['status'] ?? '')));
+        if ($status == 'initiated' || ($status == 'pending' && !isset($_GET['pp_status_check']))) {
+            $file = isset($_GET['gateway'])
+                ? __DIR__ . '/../twenty-six/gateway.php'
+                : __DIR__ . '/checkout.php';
+            if ($status == 'pending') {
+                $this->renderPendingCheckout($file, $data);
             } else {
-                include __DIR__ . '/checkout.php';
+                include $file;
             }
         } else {
             include __DIR__ . '/../twenty-six/checkout-status.php';
         }
+    }
+
+    private function renderPendingCheckout($file, $data)
+    {
+        // Pending: previous submission is still being verified, but the
+        // customer may still pay with another method (backend allows a
+        // gateway switch from pending). Show checkout with a clear note
+        // plus a link to the status page (?pp_status_check=1).
+        if (isset($_GET['cancel']) || isset($_GET['lang'])) {
+            include $file;
+            return;
+        }
+        $statusUrl = function_exists('pp_checkout_address')
+            ? strtok((string) pp_checkout_address(), '?') . '?pp_status_check=1'
+            : '?pp_status_check=1';
+        $banner = '<div role="status" style="position:sticky;top:0;z-index:9998;'
+            . 'background:#fffbeb;color:#92400e;border-bottom:1px solid #fde68a;'
+            . 'padding:10px 16px;font:500 13px/1.5 Inter,system-ui,sans-serif;text-align:center;">'
+            . 'Your previous payment is still <strong>pending verification</strong>. '
+            . 'If you already paid, please wait and do not pay again &mdash; '
+            . '<a href="' . htmlspecialchars($statusUrl, ENT_QUOTES, 'UTF-8') . '" style="color:#92400e;font-weight:700;text-decoration:underline;">check payment status</a>. '
+            . 'If you have not paid yet, you can pay below with any method.'
+            . '</div>';
+        ob_start();
+        include $file;
+        $html = ob_get_clean();
+        $count = 0;
+        $html = preg_replace('/(<body[^>]*>)/i', '$1' . $banner, $html, 1, $count);
+        echo $count ? $html : $banner . $html;
     }
 
     public function renderInvoice($data = [])

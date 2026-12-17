@@ -25,6 +25,8 @@
     $tgWebhookActive = get_env('telegram_webhook_active', $activeBrandId, '0') === '1';
     if ($tgToken === '--') $tgToken = '';
     if ($tgChatId === '--') $tgChatId = '';
+    // View-only staff never receive the real bot token or chat ID.
+    if (!$allowEdit) { $tgToken = ''; $tgChatId = ''; }
 ?>
 
 <style>
@@ -143,7 +145,7 @@
                         <div class="col-md-4">
                             <label class="tg-label" for="tg_bot_token">Bot Token<span class="req">*</span></label>
                             <div class="tg-pw-wrap">
-                                <input type="password" class="form-control" id="tg_bot_token" name="telegram_bot_token" placeholder="123456789:AAH..." value="<?= htmlspecialchars($tgToken, ENT_QUOTES, 'UTF-8') ?>" autocomplete="off">
+                                <input type="password" class="form-control" id="tg_bot_token" name="telegram_bot_token" placeholder="<?= $allowEdit ? '123456789:AAH...' : '•••••• (hidden)' ?>" value="<?= htmlspecialchars($tgToken, ENT_QUOTES, 'UTF-8') ?>" autocomplete="off">
                                 <button type="button" class="tg-pw-toggle" id="tg-toggle-token" aria-label="Toggle token visibility">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                                 </button>
@@ -153,7 +155,7 @@
 
                         <div class="col-md-4">
                             <label class="tg-label" for="tg_chat_id">Authorized Chat ID(s)<span class="req">*</span></label>
-                            <input type="text" class="form-control" id="tg_chat_id" name="telegram_chat_id" placeholder="e.g. 5907731303, -100..." value="<?= htmlspecialchars($tgChatId, ENT_QUOTES, 'UTF-8') ?>" autocomplete="off">
+                            <input type="text" class="form-control" id="tg_chat_id" name="telegram_chat_id" placeholder="<?= $allowEdit ? 'e.g. 5907731303, -100...' : '•••••• (hidden)' ?>" value="<?= htmlspecialchars($tgChatId, ENT_QUOTES, 'UTF-8') ?>" autocomplete="off">
                             <small class="tg-hint">Numeric ID, group ID (<code>-100...</code>), or <code>@channel</code>. Separate multiple admins with commas.</small>
                         </div>
 

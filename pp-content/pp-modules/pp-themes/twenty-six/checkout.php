@@ -4,6 +4,38 @@
         exit('Direct access not allowed');
     }
 
+    // Stored-XSS guard for staff-writable theme/gateway values rendered on
+    // public checkout pages. Colors are validated (not merely escaped,
+    // because they land inside <style>/style="" where HTML-escaping does
+    // not stop a `</style><script>` or `;}` breakout); anything that is
+    // not a plain hex/rgb()/hsl()/named color falls back to a safe default.
+    if (!function_exists('pp_theme_safe_color')) {
+        function pp_theme_safe_color($value, $default = '#2563eb') {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return $default;
+            if (preg_match('/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $v)) return $v;
+            if (preg_match('/^(?:rgb|rgba|hsl|hsla)\(\s*-?[0-9.]+(?:%|deg)?(?:\s*[, ]\s*-?[0-9.]+%?){2}(?:\s*(?:,|\/)\s*[0-9.]+%?)?\s*\)$/i', $v)) return $v;
+            static $named = null;
+            if ($named === null) {
+                $named = array_flip(explode(' ', 'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato transparent turquoise violet wheat white whitesmoke yellow yellowgreen'));
+            }
+            $lower = strtolower($v);
+            return isset($named[$lower]) ? $lower : $default;
+        }
+    }
+    // Background-image URL guard: reject quotes/parens/semicolons/angle
+    // brackets/whitespace/backslashes and non-http(s) schemes so the value
+    // cannot break out of url('...') inside <style> or style="...".
+    if (!function_exists('pp_theme_safe_bg_url')) {
+        function pp_theme_safe_bg_url($value) {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return '';
+            if (preg_match('/[\s\'"()<>;\\\\]/', $v)) return '';
+            if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $v) && !preg_match('#^https?://#i', $v)) return '';
+            return $v;
+        }
+    }
+
     if(isset($_GET['lang'])){
         if($_GET['lang'] !== ""){
             pp_set_lang($_GET['lang']);
@@ -28,7 +60,7 @@
             $params_g = [':gateway_id' => $c_gateway_id];
             $res_g = json_decode(getData($db_prefix.'gateways','WHERE gateway_id = :gateway_id','* FROM',$params_g),true);
             if(!empty($res_g['response'][0])){
-                $c_gateway_color = $res_g['response'][0]['primary_color'] ?? '#e2136e';
+                $c_gateway_color = pp_theme_safe_color($res_g['response'][0]['primary_color'] ?? '', '#e2136e');
                 $c_gateway_logo  = $res_g['response'][0]['logo'] ?? $c_gateway_logo;
                 $c_gateway_slug  = $res_g['response'][0]['slug'] ?? '';
                 if($c_gateway_slug == 'bkash-personal'){
@@ -42,9 +74,9 @@
         if(floor($c_amount) == $c_amount) $c_amount = number_format($c_amount, 0, '.', '');
         $c_currency = $data['transaction']['currency'] ?? 'BDT';
         $c_amountStr = ($c_currency == 'BDT') ? '৳'.$c_amount : $c_amount.' '.$c_currency;
-        $c_shopName = htmlspecialchars($data['brand']['name'] ?? '');
+        $c_shopName = (string)($data['brand']['name'] ?? '');
         if(empty($c_shopName) || strtolower($c_shopName) === 'default')
-            $c_shopName = $data['site_name'] ?? 'Shop';
+            $c_shopName = (string)($data['site_name'] ?? 'Shop');
         $c_invoice = $data['transaction']['ref'];
         $c_favicon = $data['brand']['favicon'] ?? '';
         $c_logo    = $c_gateway_logo ?: ($data['brand']['logo'] ?? '');
@@ -84,8 +116,8 @@
     <?php pp_browser_error_script('checkout'); ?>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title>Invoice Canceled – <?php echo htmlspecialchars($c_shopName); ?></title>
-    <link rel="shortcut icon" href="<?php echo $c_favicon; ?>">
+    <title>Invoice Canceled – <?php echo htmlspecialchars($c_shopName, ENT_QUOTES, 'UTF-8'); ?></title>
+    <link rel="shortcut icon" href="<?php echo htmlspecialchars((string)$c_favicon, ENT_QUOTES, 'UTF-8'); ?>">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anek+Bangla:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -272,10 +304,16 @@
         $trxid = escape_string($_POST['trxid'] ?? '');
         $ref = $data['transaction']['ref'];
 
-        $columns = ['status', 'trx_id', 'updated_date'];
-        $values = ['pending', $trxid, getCurrentDatetime('Y-m-d H:i:s')];
-        $condition = "ref = '".$ref."'";
-        updateData($db_prefix.'transaction', $columns, $values, $condition);
+        // Amount-audit: only initiated/pending, valid TrxID, no duplicate squatting.
+        if ($trxid !== '' && preg_match('/\A[A-Za-z0-9]{6,30}\z/', $trxid)) {
+            $db = connectDatabase();
+            $dup = $db->prepare("SELECT COUNT(*) FROM {$db_prefix}transaction WHERE trx_id = ? AND ref <> ? AND status IN ('pending','completed')");
+            $dup->execute([$trxid, $ref]);
+            if ((int)$dup->fetchColumn() === 0) {
+                $stmt = $db->prepare("UPDATE {$db_prefix}transaction SET status='pending', trx_id=?, updated_date=? WHERE ref=? AND status IN ('initiated','pending')");
+                $stmt->execute([$trxid, getCurrentDatetime('Y-m-d H:i:s'), $ref]);
+            }
+        }
 
         $final_return_url = pp_checkout_address(); 
         echo json_encode(['status' => 'pending', 'redirect' => $final_return_url]);
@@ -330,9 +368,9 @@
                     $row = $items[0];
                     $badgeHtml = pp_gateway_corner_badge($row);
                     ?>
-                    <div class="gateway-card" onclick="location.href='<?php echo $checkout_addr; ?>?gateway=<?php echo $row['gateway_id']; ?>'">
+                    <div class="gateway-card" onclick="location.href='<?php echo htmlspecialchars((string)$checkout_addr, ENT_QUOTES, 'UTF-8'); ?>?gateway=<?php echo htmlspecialchars(urlencode((string)($row['gateway_id'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>'">
                         <?php echo $badgeHtml; ?>
-                        <img src="<?php echo $logo; ?>" alt="<?php echo htmlspecialchars($row['display'] ?? ''); ?>" class="gateway-logo">
+                        <img src="<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)($row['display'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" class="gateway-logo">
                     </div>
                     <?php
                 } else {
@@ -343,9 +381,9 @@
                         if ($b !== '') { $groupBadge = $b; break; }
                     }
                     ?>
-                    <div class="gateway-card" data-bs-toggle="modal" data-bs-target="#<?php echo $modal_id; ?>">
+                    <div class="gateway-card" data-bs-toggle="modal" data-bs-target="#<?php echo htmlspecialchars((string)$modal_id, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo $groupBadge; ?>
-                        <img src="<?php echo $logo; ?>" alt="Gateway" class="gateway-logo">
+                        <img src="<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Gateway" class="gateway-logo">
                     </div>
                     <?php
                 }
@@ -365,7 +403,7 @@
                 if (count($items) > 1) {
                     $modal_id = 'modal-gateway-group-' . md5($logo . $type);
                     ?>
-                    <div class="modal fade modal-invoice" id="<?php echo $modal_id; ?>" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+                    <div class="modal fade modal-invoice" id="<?php echo htmlspecialchars((string)$modal_id, ENT_QUOTES, 'UTF-8'); ?>" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
                         <div class="modal-dialog modal-dialog-centered" style="max-width: 384px;">
                             <div class="modal-content" style="border-radius: 16px; border: none; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);">
                                 <div class="modal-header" style="border-bottom: none; padding: 24px 24px 8px;">
@@ -384,11 +422,11 @@
                                             if (count($parts) > 0) $subtitle = ucwords($parts[0]);
                                         }
                                     ?>
-                                        <div class="gateway-option-card" onclick="location.href='<?php echo $checkout_addr; ?>?gateway=<?php echo $item['gateway_id']; ?>'">
-                                            <img src="<?php echo $logo; ?>" alt="Logo">
+                                        <div class="gateway-option-card" onclick="location.href='<?php echo htmlspecialchars((string)$checkout_addr, ENT_QUOTES, 'UTF-8'); ?>?gateway=<?php echo htmlspecialchars(urlencode((string)($item['gateway_id'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>'">
+                                            <img src="<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo">
                                             <div class="info">
-                                                <div class="title"><?php echo htmlspecialchars($title); ?></div>
-                                                <div class="subtitle"><?php echo htmlspecialchars($subtitle); ?></div>
+                                                <div class="title"><?php echo htmlspecialchars((string)$title, ENT_QUOTES, 'UTF-8'); ?></div>
+                                                <div class="subtitle"><?php echo htmlspecialchars((string)$subtitle, ENT_QUOTES, 'UTF-8'); ?></div>
                                             </div>
                                         </div>
                                     <?php } ?>
@@ -410,8 +448,8 @@
     <meta charset="utf-8">
     <meta name="author" content="Softnio">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title><?php echo $data['lang']['checkout']?> - <?php echo $data['brand']['name'];?></title>
-    <link rel="shortcut icon" href="<?php echo $data['brand']['favicon'];?>">
+    <title><?php echo htmlspecialchars((string)($data['lang']['checkout'] ?? 'Checkout'), ENT_QUOTES, 'UTF-8'); ?> - <?php echo htmlspecialchars((string)($data['brand']['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></title>
+    <link rel="shortcut icon" href="<?php echo htmlspecialchars((string)($data['brand']['favicon'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
     <?php
        echo pp_assets('head');
     ?>
@@ -1019,23 +1057,23 @@
         $seoKey   = trim($data['options']['seo_keywords'] ?? '');
 
         if ($seoTitle !== '' && $seoTitle !== '--') {
-            echo '<title>' . htmlspecialchars($seoTitle) . '</title>' . PHP_EOL;
-            echo '<meta name="title" content="' . htmlspecialchars($seoTitle) . '">' . PHP_EOL;
-            echo '<meta property="og:title" content="' . htmlspecialchars($seoTitle) . '">' . PHP_EOL;
+            echo '<title>' . htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') . '</title>' . PHP_EOL;
+            echo '<meta name="title" content="' . htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
+            echo '<meta property="og:title" content="' . htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         }
 
         if ($seoDesc !== '' && $seoDesc !== '--') {
-            echo '<meta name="description" content="' . htmlspecialchars($seoDesc) . '">' . PHP_EOL;
-            echo '<meta property="og:description" content="' . htmlspecialchars($seoDesc) . '">' . PHP_EOL;
+            echo '<meta name="description" content="' . htmlspecialchars($seoDesc, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
+            echo '<meta property="og:description" content="' . htmlspecialchars($seoDesc, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         }
 
         if ($seoKey !== '' && $seoKey !== '--') {
-            echo '<meta name="keywords" content="' . htmlspecialchars($seoKey) . '">' . PHP_EOL;
+            echo '<meta name="keywords" content="' . htmlspecialchars($seoKey, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         }
 
         $bgStyle = 'background-color:var(--pp-dark-blue-bg, #e8f2fa);';
         if (!empty($data['options']['enable_bg_image']) &&$data['options']['enable_bg_image'] === 'enabled' &&!empty($data['options']['background_image'])) {
-            $bgImage = $data['options']['background_image'];
+            $bgImage = pp_theme_safe_bg_url($data['options']['background_image']);
             $bgStyle = "
                 background-image: url('{$bgImage}');
                 background-size: cover;
@@ -1110,9 +1148,9 @@
         </div>
 
         <div class="brand-row">
-            <img src="<?php echo !empty($data['brand']['favicon']) ? $data['brand']['favicon'] : $data['brand']['logo']; ?>" alt="" class="company-logo">
+            <img src="<?php echo htmlspecialchars((string)(!empty($data['brand']['favicon']) ? $data['brand']['favicon'] : ($data['brand']['logo'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>" alt="" class="company-logo">
             <div class="brand-info">
-                <div class="company-name"><?php echo $data['brand']['name'];?></div>
+                <div class="company-name"><?php echo htmlspecialchars((string)($data['brand']['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                 <div class="view-details" data-bs-toggle="modal" data-bs-target="#modal-invoice-details">View Details</div>
             </div>
         </div>
@@ -1149,11 +1187,11 @@
         <?php } else { ?>
         <div class="tabs-container">
             <?php if ($pp_gateways_mfs['status'] === true && !empty($pp_gateways_mfs['gateway'])) { ?>
-                <div class="btn-tab active" data-tab="mfs"><?php echo str_replace(' ', "\n", $data['lang']['mobile_banking']); ?></div>
+                <div class="btn-tab active" data-tab="mfs"><?php echo str_replace(' ', "\n", htmlspecialchars((string)($data['lang']['mobile_banking'] ?? ''), ENT_QUOTES, 'UTF-8')); ?></div>
             <?php } ?>
 
             <?php if ($pp_gateways_bank['status'] === true && !empty($pp_gateways_bank['gateway'])) { ?>
-                <div class="btn-tab" data-tab="bank"><?php echo str_replace(' ', "\n", $data['lang']['net_banking']); ?></div>
+                <div class="btn-tab" data-tab="bank"><?php echo str_replace(' ', "\n", htmlspecialchars((string)($data['lang']['net_banking'] ?? ''), ENT_QUOTES, 'UTF-8')); ?></div>
             <?php } ?>
 
             <?php if ($pp_gateways_global['status'] === true && !empty($pp_gateways_global['gateway'])) { ?>
@@ -1192,7 +1230,7 @@
                 if (floor($amt) == $amt) {
                     $amt = number_format($amt, 0, '.', '');
                 }
-                echo $amt.' '.$data['transaction']['currency'];
+                echo $amt.' '.htmlspecialchars((string)($data['transaction']['currency'] ?? ''), ENT_QUOTES, 'UTF-8');
                 ?>
             </button>
         </div>
@@ -1222,7 +1260,7 @@
                         <span class="value"><?php 
                             $fee = money_round($data['transaction']['processing_fee'] ?? 0, 2);
                             if(floor($fee) == $fee) $fee = number_format($fee, 0, '.', '');
-                            echo $fee.' '.$data['transaction']['currency'];
+                            echo $fee.' '.htmlspecialchars((string)($data['transaction']['currency'] ?? ''), ENT_QUOTES, 'UTF-8');
                         ?></span>
                     </div>
                     <div class="invoice-detail-row">
@@ -1238,7 +1276,7 @@
                         <span class="value"><?php 
                             $tot = money_round($data['transaction']['amount'] ?? 0, 2);
                             if(floor($tot) == $tot) $tot = number_format($tot, 0, '.', '');
-                            echo $tot.' '.$data['transaction']['currency'];
+                            echo $tot.' '.htmlspecialchars((string)($data['transaction']['currency'] ?? ''), ENT_QUOTES, 'UTF-8');
                         ?></span>
                     </div>
                 </div>
@@ -1376,15 +1414,15 @@
         <div class="modal-dialog modal-dialog-top">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="scrollableLabel"><?php echo $data['lang']['select_language']?></h5> 
+                    <h5 class="modal-title" id="scrollableLabel"><?php echo htmlspecialchars((string)($data['lang']['select_language'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></h5> 
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body"> 
                     <div class="form-group mt-1">
-                        <label for="" class="form-label"><?php echo $data['lang']['language']?> <span class="text-danger">*</span></label>
+                        <label for="" class="form-label"><?php echo htmlspecialchars((string)($data['lang']['language'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> <span class="text-danger">*</span></label>
                         <div class="form-control-wrap">
                             <select class="form-select" id="model-languages" onchange="hitLanguage()">
-                                <option value="" selected><?php echo $data['lang']['select_a_language']?></option>
+                                <option value="" selected><?php echo htmlspecialchars((string)($data['lang']['select_a_language'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></option>
                                 <?php foreach ($data['supported_languages'] ?? [] as $code => $language): ?>
                                     <option value="<?= htmlspecialchars($code) ?>"><?= htmlspecialchars($language) ?></option>
                                 <?php endforeach; ?>
@@ -1393,7 +1431,7 @@
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn me-auto" data-bs-dismiss="modal"><?php echo $data['lang']['close']?></button>
+                    <button type="button" class="btn me-auto" data-bs-dismiss="modal"><?php echo htmlspecialchars((string)($data['lang']['close'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></button>
                 </div>
             </div>
         </div>
