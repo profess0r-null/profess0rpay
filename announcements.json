@@ -1,14 +1,14 @@
 {
   "announcements": [
     {
-      "id": "profess0rpay-v202-app-v203",
+      "id": "profess0rpay-v203-release",
       "type": "info",
       "min_version": "2.0.0",
       "max_version": "2.0.2",
-      "title": "Profess0rPay v2.0.2 & Companion App v2.0.3 Released",
-      "message": "Includes 2-Way Telegram Admin Bot, Janata Bank Auto-Verify, strict anti-replay security fixes, and Companion App v2.0.3 AMOLED Dark Mode.",
+      "title": "Profess0rPay v2.0.3 & Companion App v2.0.3 Released",
+      "message": "Adds Prime Bank Auto-Verify, DGePay & TallyPay SMS, Bangla QR Unique Micro-Amount, Universal SMS Anti-Spoofing & Smart Auto-Update.",
       "url": "system-settings/update",
-      "expires_at": "2027-02-01 00:00:00"
+      "expires_at": "2027-03-01 00:00:00"
     }
   ]
 }

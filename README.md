@@ -136,7 +136,7 @@ Traditional payment gateways take a percentage of every sale, delay settlements,
 
 ---
 
-## 🚀 Core Features (v2.0.2)
+## 🚀 Core Features (v2.0.3)
 
 | Area | Highlights |
 | :--- | :--- |
@@ -211,7 +211,7 @@ flowchart LR
 https://github.com/user-attachments/assets/aae882c3-35c5-4fe1-ab21-ac08f9917115
 
 ### Fresh Install (cPanel / VPS — Under 2 Minutes)
-1. Download **`Profess0rPay-v2.0.2.zip`** from **[GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest)**.
+1. Download **`Profess0rPay-v2.0.3.zip`** from **[GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest)**.
 2. Upload and extract it into your web root (e.g. `public_html`).
 3. Create an empty MySQL/MariaDB database and user with **All Privileges**.
 4. Visit `https://yourdomain.com/` to launch the **4-Step Installer** &mdash; enter your DB credentials and create your owner admin account.
@@ -253,11 +253,11 @@ location / {
 </details>
 
 <details>
-<summary><strong>⬆️ Upgrading from v1.x / v2.0.0 / v2.0.1 to v2.0.2 (Click to expand)</strong></summary>
+<summary><strong>⬆️ Upgrading from v1.x / v2.0.x to v2.0.3 (Click to expand)</strong></summary>
 
 <br />
 
-1. Download **`Profess0rPay-v2.0.2.zip`** from [GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest) &mdash; it is safe for upgrades because `pp-config.php` and `pp-media/` are never overwritten, and the installer automatically locks itself (404) when `pp-config.php` already exists.
+1. Download **`Profess0rPay-v2.0.3.zip`** from [GitHub Releases](https://github.com/profess0r-null/profess0rpay/releases/latest) &mdash; it is safe for upgrades because `pp-config.php` and `pp-media/` are never overwritten, and the installer automatically locks itself (404) when `pp-config.php` already exists.
 2. Extract it over your installation directory &mdash; schema migrations run automatically on load.
 
 </details>
@@ -286,10 +286,12 @@ The official Android Companion App (`v2.0.3+`) lives in its dedicated repository
 | **Full Changelog** | [CHANGELOG.md](CHANGELOG.md) |
 | **Security Policy** | [.github/SECURITY.md](.github/SECURITY.md) |
 | **Contributing Guide** | [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) |
+| **Official Telegram Channel** | [@profess0rpay on Telegram](https://t.me/profess0rpay) |
 | **Direct 1-on-1 Support** | [@profess0rpay_bot on Telegram](https://t.me/profess0rpay_bot) |
 
 ### Release History & Roadmap
-- **v2.0.2 (Current):** **Full 2-Way Interactive Telegram Admin Bot** (Approve/Reject, Payment Details, Proof Slip & `/stats`), built-in **Janata Bank PLC** auto-verify, strict tolerance upper/lower bound fix, universal 2-layer SMS timestamp anti-replay, Bangla QR Last-4 &amp; fail-closed guards, 1-Click SMTP Test Email, auto whole-Taka BDT rounding, deep `Ctrl+K` Command Palette, automatic obsolete-file cleanup &amp; hard-refresh updater, and Bank sender privacy fix.
+- **v2.0.3 (Current):** **Prime Bank Gateway &amp; Auto-Verify**, **DGePay (Bangla &amp; English)** &amp; **TallyPay** SMS parsers, **Bangla QR Unique Micro-Amount** (`+0.15` to `+0.99` anti-conflict), **Universal SMS Date/Time Anti-Spoofing**, **Smart Auto-Update Toggle**, smooth **SortableJS Gateways Reordering**, redesigned Companion App Payment Details, and full audit security hardening.
+- **v2.0.2:** **Full 2-Way Interactive Telegram Admin Bot** (Approve/Reject, Payment Details, Proof Slip & `/stats`), built-in **Janata Bank PLC** auto-verify, strict tolerance upper/lower bound fix, universal 2-layer SMS timestamp anti-replay, Bangla QR Last-4 &amp; fail-closed guards, 1-Click SMTP Test Email, auto whole-Taka BDT rounding, deep `Ctrl+K` Command Palette, automatic obsolete-file cleanup &amp; hard-refresh updater, and Bank sender privacy fix.
 - **v2.0.1:** Global & Per-Gateway Pending Payment Auto-Redirect (custom delay), Redesigned System Requirements page, Companion App v2.0.2 API support (Customer Details + Brand Logo), and critical fixes across all 4 official plugins (WHMCS, WooCommerce, SMM, SDK).
 - **v2.0.0:** Complete Cobalt-Blue UI & Dark Mode overhaul, 4 Official Plugins/SDKs, Android App v2.0.1, Dynamic Bangla QR, Telegram Payment Alerts, HMAC-SHA256 Webhooks, Smart Gateway Rules, Reports PDF/CSV, and full security hardening.
 - **v2.1.0 (Planned):** Webhook Delivery Logs & 1-Click Retry UI, Sandbox/Test Payment Mode, and MFS Account Rotation / Daily Limit Guard.

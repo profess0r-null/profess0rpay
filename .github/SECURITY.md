@@ -7,10 +7,10 @@ Only the latest major release receives active security updates and patches.
 | Version | Status |
 | --- | --- |
 | `2.0.x` | :white_check_mark: Actively supported |
-| `1.3.x` | :warning: Upgrade to `2.0.2` (end of life) |
+| `1.3.x` | :warning: Upgrade to `2.0.3` (end of life) |
 | `< 1.3` | :x: Unsupported |
 
-## Built-In Security Controls (`v2.0.2`)
+## Built-In Security Controls (`v2.0.3`)
 
 - **Strict Payment & SMS Anti-Replay Verification:** Enforces both upper and lower gateway amount tolerance bounds, universal 2-layer SMS timestamp validation (blocking replayed/old SMS across all MFS &amp; Bank formats), strict per-gateway TrxID/digit validation, and Bangla QR fail-closed provider + concurrent checkout conflict guards.
 - **Signed Update & Import Packages:** System ZIP imports verify trusted signing keys, validate normalized extraction paths against traversal, and are restricted strictly to the owner `admin` role.
