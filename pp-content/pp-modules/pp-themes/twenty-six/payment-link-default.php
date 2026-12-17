@@ -4,7 +4,39 @@
         exit('Direct access not allowed');
     }
 
-    $primaryColor = !empty($data['options']['primary_color']) ? $data['options']['primary_color'] : '#2563eb';
+    // Stored-XSS guard for staff-writable theme/gateway values rendered on
+    // public checkout pages. Colors are validated (not merely escaped,
+    // because they land inside <style>/style="" where HTML-escaping does
+    // not stop a `</style><script>` or `;}` breakout); anything that is
+    // not a plain hex/rgb()/hsl()/named color falls back to a safe default.
+    if (!function_exists('pp_theme_safe_color')) {
+        function pp_theme_safe_color($value, $default = '#2563eb') {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return $default;
+            if (preg_match('/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $v)) return $v;
+            if (preg_match('/^(?:rgb|rgba|hsl|hsla)\(\s*-?[0-9.]+(?:%|deg)?(?:\s*[, ]\s*-?[0-9.]+%?){2}(?:\s*(?:,|\/)\s*[0-9.]+%?)?\s*\)$/i', $v)) return $v;
+            static $named = null;
+            if ($named === null) {
+                $named = array_flip(explode(' ', 'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato transparent turquoise violet wheat white whitesmoke yellow yellowgreen'));
+            }
+            $lower = strtolower($v);
+            return isset($named[$lower]) ? $lower : $default;
+        }
+    }
+    // Background-image URL guard: reject quotes/parens/semicolons/angle
+    // brackets/whitespace/backslashes and non-http(s) schemes so the value
+    // cannot break out of url('...') inside <style> or style="...".
+    if (!function_exists('pp_theme_safe_bg_url')) {
+        function pp_theme_safe_bg_url($value) {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return '';
+            if (preg_match('/[\s\'"()<>;\\\\]/', $v)) return '';
+            if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $v) && !preg_match('#^https?://#i', $v)) return '';
+            return $v;
+        }
+    }
+
+    $primaryColor = pp_theme_safe_color($data['options']['primary_color'] ?? ($data['options']['btn_color'] ?? ''), '#2563eb');
     $primaryRgba12 = pp_hexToRgba($primaryColor, 0.12);
     $primaryRgba20 = pp_hexToRgba($primaryColor, 0.20);
     $primaryRgba30 = pp_hexToRgba($primaryColor, 0.30);
@@ -24,7 +56,7 @@
     }
 
     $hasBgImage = (!empty($data['options']['enable_bg_image']) && $data['options']['enable_bg_image'] === 'enabled' && !empty($data['options']['background_image']));
-    $bgImage = $hasBgImage ? $data['options']['background_image'] : '';
+    $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image']) : '';
 ?>
 <!DOCTYPE html>
 <html lang="<?= htmlspecialchars($data['brand']['locale']['language'] ?? ($_SESSION['ui_language'] ?? 'en'), ENT_QUOTES, 'UTF-8') ?>" dir="<?= pp_lang_dir($data['brand']['locale']['language'] ?? null) ?>">
@@ -39,23 +71,23 @@
         $seoKey   = trim($data['options']['seo_keywords'] ?? '');
 
         if ($seoTitle !== '' && $seoTitle !== '--') {
-            echo '<title>' . htmlspecialchars($seoTitle) . '</title>' . PHP_EOL;
-            echo '<meta name="title" content="' . htmlspecialchars($seoTitle) . '">' . PHP_EOL;
-            echo '<meta property="og:title" content="' . htmlspecialchars($seoTitle) . '">' . PHP_EOL;
+            echo '<title>' . htmlspecialchars((string)$seoTitle, ENT_QUOTES, 'UTF-8') . '</title>' . PHP_EOL;
+            echo '<meta name="title" content="' . htmlspecialchars((string)$seoTitle, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
+            echo '<meta property="og:title" content="' . htmlspecialchars((string)$seoTitle, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         } else {
-            echo '<title>' . htmlspecialchars(($data['lang']['payment_link'] ?? 'Payment Link') . ' - ' . $brandName) . '</title>' . PHP_EOL;
+            echo '<title>' . htmlspecialchars(($data['lang']['payment_link'] ?? 'Payment Link') . ' - ' . (string)$brandName, ENT_QUOTES, 'UTF-8') . '</title>' . PHP_EOL;
         }
 
         if ($seoDesc !== '' && $seoDesc !== '--') {
-            echo '<meta name="description" content="' . htmlspecialchars($seoDesc) . '">' . PHP_EOL;
-            echo '<meta property="og:description" content="' . htmlspecialchars($seoDesc) . '">' . PHP_EOL;
+            echo '<meta name="description" content="' . htmlspecialchars((string)$seoDesc, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
+            echo '<meta property="og:description" content="' . htmlspecialchars((string)$seoDesc, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         }
 
         if ($seoKey !== '' && $seoKey !== '--') {
-            echo '<meta name="keywords" content="' . htmlspecialchars($seoKey) . '">' . PHP_EOL;
+            echo '<meta name="keywords" content="' . htmlspecialchars((string)$seoKey, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         }
     ?>
-    <link rel="shortcut icon" href="<?php echo htmlspecialchars($data['brand']['favicon'] ?? ''); ?>">
+    <link rel="shortcut icon" href="<?php echo htmlspecialchars((string)($data['brand']['favicon'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -63,7 +95,7 @@
 
     <style>
         :root {
-            --pl-primary: <?php echo htmlspecialchars($primaryColor); ?>;
+            --pl-primary: <?php echo htmlspecialchars((string)$primaryColor, ENT_QUOTES, 'UTF-8'); ?>;
             --pl-primary-12: <?php echo $primaryRgba12; ?>;
             --pl-primary-20: <?php echo $primaryRgba20; ?>;
             --pl-primary-30: <?php echo $primaryRgba30; ?>;
@@ -454,11 +486,11 @@
         <div class="pl-card">
             <div class="pl-header">
                 <div class="pl-avatar">
-                    <img src="<?php echo htmlspecialchars($displayLogo); ?>" alt="<?php echo htmlspecialchars($brandName); ?>">
+                    <img src="<?php echo htmlspecialchars((string)$displayLogo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)$brandName, ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <div class="pl-merchant-meta">
                     <h1 class="pl-merchant-name">
-                        <span><?php echo htmlspecialchars($brandName); ?></span>
+                        <span><?php echo htmlspecialchars((string)$brandName, ENT_QUOTES, 'UTF-8'); ?></span>
                         <svg class="pl-verified-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#2563eb" aria-label="Verified">
                             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1.25 14.25-3.5-3.5 1.41-1.41 2.09 2.08 4.84-4.83 1.41 1.41-6.25 6.25z"/>
                         </svg>
@@ -473,7 +505,7 @@
             <div class="pl-body">
                 <div class="pl-intro">
                     <h2 class="pl-intro-title">Enter Amount to Pay</h2>
-                    <p class="pl-intro-desc">Fill in the amount in <?php echo htmlspecialchars($currency); ?> to proceed to checkout.</p>
+                    <p class="pl-intro-desc">Fill in the amount in <?php echo htmlspecialchars((string)$currency, ENT_QUOTES, 'UTF-8'); ?> to proceed to checkout.</p>
                 </div>
 
                 <form action="" method="POST" id="form" enctype="multipart/form-data">
@@ -492,7 +524,7 @@
                                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                                 <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                             </svg>
-                            <span id="payButtonText"><?php echo htmlspecialchars($payNowText); ?></span>
+                            <span id="payButtonText"><?php echo htmlspecialchars((string)$payNowText, ENT_QUOTES, 'UTF-8'); ?></span>
                         </button>
                     </div>
                 </form>
@@ -520,7 +552,7 @@
                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
             </svg>
-            <span><?php echo htmlspecialchars($watermarkText); ?></span>
+            <span><?php echo htmlspecialchars((string)$watermarkText, ENT_QUOTES, 'UTF-8'); ?></span>
         </div>
     </div>
 

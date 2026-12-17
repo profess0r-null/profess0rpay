@@ -126,9 +126,9 @@ function ppCommitPayment(
         $identifiers[] = strtoupper($identifier);
     }
     $identifiers = array_values(array_unique($identifiers));
-    if ($sms !== null && (empty($sms['id']) || !in_array(strtoupper((string) ($sms['trx_id'] ?? '')), $identifiers, true))) return false;
+    if ($sms !== null && (empty($sms['id']) || (string) ($sms['brand_id'] ?? '') !== $brand || !in_array(strtoupper((string) ($sms['trx_id'] ?? '')), $identifiers, true))) return false;
     sort($identifiers, SORT_STRING);
-    $validColumns = array_flip(['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','sender_type','status','sender','trx_id','source_info','updated_date']);
+    $validColumns = array_flip(['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','sender_type','status','sender','trx_id','trx_slip','source_info','updated_date']);
     if (array_diff_key($changes, $validColumns)) return false;
 
     $db = connectDatabase();
@@ -138,8 +138,15 @@ function ppCommitPayment(
         $lock = $db->prepare("SELECT status, gateway_id FROM `{$db_prefix}transaction` WHERE id = ? AND brand_id = ? FOR UPDATE");
         $lock->execute([$id, $brand]);
         $current = $lock->fetch(PDO::FETCH_ASSOC);
+        // A pending payment may switch gateway (e.g. Bangla QR slip submitted
+        // with a discount, then the customer pays the full amount via bKash):
+        // the caller recomputes fee/discount/net for the new gateway, and the
+        // SMS claim + consumption below stay atomic, so switching cannot
+        // double-credit. An initiated payment stays bound to its gateway.
+        $gatewaySwitch = $current && in_array($current['status'], ['pending', 'expired'], true)
+            && in_array($current['status'], $allowedStatuses, true);
         if (!$current || !in_array($current['status'], $allowedStatuses, true)
-            || !in_array((string) $current['gateway_id'], ['', '--', $gatewayId], true)) {
+            || (!$gatewaySwitch && !in_array((string) $current['gateway_id'], ['', '--', $gatewayId], true))) {
             $db->rollBack();
             return false;
         }
@@ -160,14 +167,17 @@ function ppCommitPayment(
 
         if ($sms !== null) {
             $consume = $db->prepare("UPDATE `{$db_prefix}sms_data` SET status = 'used', updated_date = ?
-                WHERE id = ? AND trx_id = ? AND sender_key = ? AND type = ? AND status = 'approved'");
-            $consume->execute([getCurrentDatetime(), $sms['id'], $sms['trx_id'], $sms['sender_key'], $sms['type']]);
+                WHERE id = ? AND trx_id = ? AND sender_key = ? AND type = ? AND brand_id = ? AND status = 'approved'");
+            $consume->execute([getCurrentDatetime(), $sms['id'], $sms['trx_id'], $sms['sender_key'], $sms['type'], $brand]);
             if ($consume->rowCount() !== 1) {
                 $db->rollBack();
                 return false;
             }
         }
         $changes['gateway_id'] = $gatewayId;
+        if ($gatewaySwitch && (string) $current['gateway_id'] !== $gatewayId && !array_key_exists('trx_slip', $changes)) {
+            $changes['trx_slip'] = '--';
+        }
         $assignments = implode(', ', array_map(static fn(string $field): string => "`$field` = ?", array_keys($changes)));
         $update = $db->prepare("UPDATE `{$db_prefix}transaction` SET $assignments WHERE id = ? AND brand_id = ? AND status = ?");
         $update->execute([...array_values($changes), $id, $brand, $current['status']]);
@@ -185,6 +195,59 @@ function ppCommitPayment(
         if ($db->inTransaction()) $db->rollBack();
         error_log('Payment settlement could not be committed.');
         return false;
+    }
+}
+
+/**
+ * Atomically move a payment to pending (manual review / unmatched submit).
+ * Replaces check-then-updateData writes that could overwrite a payment a
+ * concurrent request had just completed, or let the same TrxID be attached
+ * to two payments. Returns 'ok', 'duplicate', or 'closed'.
+ */
+function ppMarkPaymentPending(array $payment, array $changes): string
+{
+    global $db_prefix;
+    $id = (int) ($payment['id'] ?? 0);
+    $brand = (string) ($payment['brand_id'] ?? '');
+    if (!$id || $brand === '') return 'closed';
+    $validColumns = array_flip(['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','sender_type','status','sender','trx_id','trx_slip','updated_date']);
+    if (array_diff_key($changes, $validColumns)) return 'closed';
+    $changes['status'] = 'pending';
+    $trxId = strtoupper(trim((string) ($changes['trx_id'] ?? '')));
+    $checkTrx = $trxId !== '' && $trxId !== '--'
+        && !str_starts_with($trxId, 'BQR-REQ-') && !str_starts_with($trxId, 'BNK-REQ-');
+    $db = connectDatabase();
+    try {
+        $db->beginTransaction();
+        $lock = $db->prepare("SELECT status FROM `{$db_prefix}transaction` WHERE id = ? AND brand_id = ? FOR UPDATE");
+        $lock->execute([$id, $brand]);
+        $current = $lock->fetch(PDO::FETCH_ASSOC);
+        if (!$current || !in_array($current['status'], ['initiated', 'pending'], true)) {
+            $db->rollBack();
+            return 'closed';
+        }
+        if ($checkTrx) {
+            $dup = $db->prepare("SELECT 1 FROM `{$db_prefix}transaction`
+                WHERE UPPER(trx_id) = ? AND id <> ? AND status IN ('completed','pending','refunded') LIMIT 1 FOR UPDATE");
+            $dup->execute([$trxId, $id]);
+            if ($dup->fetchColumn()) {
+                $db->rollBack();
+                return 'duplicate';
+            }
+        }
+        $assignments = implode(', ', array_map(static fn(string $field): string => "`$field` = ?", array_keys($changes)));
+        $update = $db->prepare("UPDATE `{$db_prefix}transaction` SET $assignments WHERE id = ? AND brand_id = ? AND status = ?");
+        $update->execute([...array_values($changes), $id, $brand, $current['status']]);
+        if ($update->rowCount() !== 1) {
+            $db->rollBack();
+            return 'closed';
+        }
+        $db->commit();
+        return 'ok';
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        error_log('Payment could not be marked pending.');
+        return 'closed';
     }
 }
 

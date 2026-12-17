@@ -83,7 +83,7 @@
                         <label class="form-label">Device</label>
                         <select class="form-select" name="device">
                             <option value="">All devices</option>
-                            <?php foreach ($smsDevices as $device): ?><option value="<?= $smsEscape($device['device_id']) ?>"><?= $smsEscape($device['name']) ?></option><?php endforeach; ?>
+                            <?php foreach ($smsDevices as $device): ?><option value="<?= $smsEscape($device['device_id']) ?>"><?= $smsEscape($device['name'] ?: $device['device_id']) ?></option><?php endforeach; ?>
                         </select>
                     </div>
                     <div class="mb-3">
@@ -168,14 +168,14 @@
                 <div class="sms-form-grid">
                     <label>Entry method<select name="entry_type" required><option value="automatic">Parse an SMS</option><option value="manual">Enter details manually</option></select></label>
                     <label>Payment method<select name="sender_key" required><option value="">Choose method</option><?php foreach ($smsProviders as $key=>$provider): ?><option value="<?= $smsEscape($key) ?>"><?= $smsEscape($provider['name']) ?></option><?php endforeach; ?></select></label>
-                    <label>Device <small>(optional)</small><select name="device"><option value="">No device</option><?php foreach ($smsDevices as $device): ?><option value="<?= $smsEscape($device['device_id']) ?>"><?= $smsEscape($device['name']) ?></option><?php endforeach; ?></select></label>
+                    <label>Device <small>(optional)</small><select name="device"><option value="">No device</option><?php foreach ($smsDevices as $device): ?><option value="<?= $smsEscape($device['device_id']) ?>"><?= $smsEscape($device['name'] ?: $device['device_id']) ?></option><?php endforeach; ?></select></label>
                     <label>Status<select name="status" required><?php foreach (array_slice($smsLabels,1) as $key=>$label): if ($key==='deleted') continue; ?><option value="<?= $key ?>"><?= $label ?></option><?php endforeach; ?></select></label>
                 </div>
                 <fieldset id="sms-auto-fields"><label>Full SMS message<textarea name="message" rows="6" maxlength="16000" placeholder="Paste the complete payment SMS here."></textarea></label><small>The website extracts the transaction details from this message.</small></fieldset>
                 <fieldset id="sms-manual-fields" hidden disabled><div class="sms-form-grid">
                     <label>Account type<select name="type"><option>Personal</option><option>Merchant</option><option>Agent</option></select></label>
                     <label>Amount <small id="sms-currency">BDT</small><input name="amount" type="number" min="0.00000001" step="any"></label>
-                    <label>Sender number<input name="phone_number" type="text" inputmode="tel" maxlength="20"></label>
+                    <label>Sender number<input name="phone_number" type="text" inputmode="tel" maxlength="20" placeholder="01XXXXXXXXX"></label>
                     <label>Transaction ID<input name="transaction_id" type="text" maxlength="100"></label>
                 </div></fieldset>
             </div>

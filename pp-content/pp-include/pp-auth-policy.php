@@ -91,34 +91,19 @@ function ppDeliverTemporaryLogin(array $account, string $token): void
     $smtpPort = (int) (getenv('PP_RECOVERY_SMTP_PORT') ?: 587);
     $smtpEnc  = $smtpPort === 465 ? 'ssl' : 'tls';
 
-    // Fall back to the Admin Panel's configured Brand SMTP settings when env vars are not set
-    if ($smtpHost === '' && function_exists('getData') && function_exists('get_env')) {
+    // Recovery mail must never transit brand SMTP: brand staff with
+    // brand_settings.edit could point it at their own server and
+    // intercept the owner's sign-in token. Env SMTP or local mail() only.
+    if (function_exists('getData')) {
         global $db_prefix;
         $brandRes = json_decode((string) getData($db_prefix . 'brands', 'ORDER BY id ASC LIMIT 1'), true);
-        if (!empty($brandRes['status']) && !empty($brandRes['response'][0])) {
+        if (!empty($brandRes['response'][0])) {
             $b = $brandRes['response'][0];
-            $bId = $b['brand_id'] ?? '';
             $rawBName = trim((string) ($b['name'] ?? ''));
-            if ($rawBName !== '' && $rawBName !== '--') {
-                $brandName = $rawBName;
-            } elseif (!empty($b['identify_name']) && $b['identify_name'] !== '--') {
-                $brandName = (string) $b['identify_name'];
-            }
+            if ($rawBName !== '' && $rawBName !== '--') $brandName = $rawBName;
+            elseif (!empty($b['identify_name']) && $b['identify_name'] !== '--') $brandName = (string) $b['identify_name'];
             if (!empty($b['support_email_address']) && filter_var($b['support_email_address'], FILTER_VALIDATE_EMAIL)) {
                 $brandSender = (string) $b['support_email_address'];
-            }
-            if ($bId !== '' && get_env('smtp_status', $bId) === 'enabled') {
-                $cfgHost = trim((string) get_env('smtp_host', $bId));
-                if ($cfgHost !== '') {
-                    $smtpHost = $cfgHost;
-                    $smtpUser = (string) get_env('smtp_username', $bId);
-                    $smtpPass = (string) get_env('smtp_password', $bId);
-                    $smtpPort = (int) (get_env('smtp_port', $bId) ?: 587);
-                    $smtpEnc  = strtolower((string) get_env('smtp_encryption', $bId)) === 'ssl' ? 'ssl' : 'tls';
-                    if ($brandSender === '' && filter_var($smtpUser, FILTER_VALIDATE_EMAIL)) {
-                        $brandSender = $smtpUser;
-                    }
-                }
             }
         }
     }

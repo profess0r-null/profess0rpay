@@ -7,7 +7,8 @@ if (!defined('Profess0rPay_INIT')) {
 $ssPerm = json_decode($global_response_permission['response'][0]['permission'], true);
 $ssRole = $global_user_response['response'][0]['role'];
 
-if (!canAccessPage($ssPerm, 'system_settings', $ssRole) || !hasPermission($ssPerm, 'system_settings', 'manage_cron', $ssRole)) {
+// Global settings (incl. the cron secret): admin role only.
+if ($ssRole !== 'admin' || !canAccessPage($ssPerm, 'system_settings', $ssRole) || !hasPermission($ssPerm, 'system_settings', 'manage_cron', $ssRole)) {
     http_response_code(403);
     exit('Access denied. You need permission to perform this action. Please contact the admin.');
 }

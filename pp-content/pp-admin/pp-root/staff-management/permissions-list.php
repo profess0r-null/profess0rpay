@@ -32,6 +32,23 @@ if ($staff_id === null) {
     }
 }
 
+// Target staff must share a brand the caller manages (admin: all brands).
+$smManagedBrandIds = pp_caller_managed_brand_ids($global_user_response['response'][0], $db_prefix);
+if ($smManagedBrandIds !== null) {
+    $smTargetPerms = json_decode(getData($db_prefix . 'permission', 'WHERE a_id = "' . $staff_id . '"'), true);
+    $smSharesManagedBrand = false;
+    foreach (($smTargetPerms['response'] ?? []) as $smTargetPermRow) {
+        if (in_array((string)$smTargetPermRow['brand_id'], $smManagedBrandIds, true)) {
+            $smSharesManagedBrand = true;
+            break;
+        }
+    }
+    if (!$smSharesManagedBrand) {
+        http_response_code(403);
+        exit('Access denied. You need permission to perform this action. Please contact the admin.');
+    }
+}
+
 $staffRow      = $response_staff['response'][0];
 $allowAssign   = hasPermission($smPerm, 'staff', 'assign_brand_to', $smRole);
 $allowEditPerm = hasPermission($smPerm, 'staff', 'edit_permission', $smRole);
@@ -289,6 +306,7 @@ echo str_replace(
                             $response_brand = json_decode(getData($db_prefix . 'brands', ' ORDER BY 1 DESC'), true);
                             if ($response_brand['status'] == true) {
                                 foreach ($response_brand['response'] as $row) {
+                                    if ($smManagedBrandIds !== null && !in_array((string)$row['brand_id'], $smManagedBrandIds, true)) continue;
                                     $response_permission = json_decode(getData($db_prefix . 'permission', ' WHERE a_id = "'.$staffRow['a_id'].'" AND brand_id = "'.$row['brand_id'].'"'), true);
                                     if ($response_permission['status'] != true) {
                                         echo '<option value="'.htmlspecialchars($row['brand_id'], ENT_QUOTES, 'UTF-8').'">'.htmlspecialchars($row['identify_name'], ENT_QUOTES, 'UTF-8').'</option>';

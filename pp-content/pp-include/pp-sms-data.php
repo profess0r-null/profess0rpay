@@ -55,14 +55,14 @@ try {
             $smsPdo->exec("ALTER TABLE $deviceTable ADD COLUMN `brand_id` VARCHAR(20) NOT NULL DEFAULT '--' AFTER `id`, ADD KEY `brand_id` (`brand_id`)");
         }
     } catch (Throwable $ignore) {}
-    $activeBrandId = (string)($global_response_brand['response'][0]['brand_id'] ?? '');
-    $isOwnerAdmin = ($role === 'admin');
-    $brandScopeSql = $isOwnerAdmin
-        ? "(s.brand_id = :scope_brand_id OR s.brand_id = '--' OR s.brand_id = '')"
-        : "s.brand_id = :scope_brand_id";
-    $brandScopeSqlPlain = $isOwnerAdmin
-        ? "(brand_id = :scope_brand_id OR brand_id = '--' OR brand_id = '')"
-        : "brand_id = :scope_brand_id";
+    $activeBrandId = trim((string)($global_response_brand['response'][0]['brand_id'] ?? ''));
+    $hasActiveBrand = $activeBrandId !== '' && $activeBrandId !== '--';
+    // Strict brand scope for staff and owner-admins alike: unbranded legacy
+    // rows ('--'/'') stay invisible until backfilled to their owning brand.
+    // A missing active brand must match nothing, not the unbranded rows.
+    if (!$hasActiveBrand) $activeBrandId = "\x00no-active-brand";
+    $brandScopeSql = "s.brand_id = :scope_brand_id";
+    $brandScopeSqlPlain = "brand_id = :scope_brand_id";
     $query = static function (string $sql, array $params = []) use ($smsPdo): PDOStatement {
         $statement = $smsPdo->prepare($sql);
         foreach ($params as $key=>$value) $statement->bindValue($key, $value, is_int($value)?PDO::PARAM_INT:PDO::PARAM_STR);
@@ -80,6 +80,24 @@ try {
         )->fetch(PDO::FETCH_ASSOC);
         if (!$record) throw new InvalidArgumentException('This SMS record no longer exists or is unavailable.');
         return $record;
+    };
+    // A chosen device must belong to the active brand, either via its own
+    // brand_id or via the companion pairing link (legacy paired devices).
+    $deviceBelongsToBrand = static function (string $deviceId) use ($query, $deviceTable, $db_prefix, $activeBrandId): bool {
+        $linkCheck = $query(
+            "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :link_table LIMIT 1",
+            [':link_table' => $db_prefix . 'companion_review_devices']
+        )->fetchColumn();
+        $linkSql = $linkCheck
+            ? " OR EXISTS (SELECT 1 FROM `{$db_prefix}companion_review_devices` link WHERE link.device_row = d.id AND link.brand_id = :link_brand_id)"
+            : '';
+        $params = [':device' => $deviceId, ':device_brand_id' => $activeBrandId];
+        if ($linkCheck) $params[':link_brand_id'] = $activeBrandId;
+        return (bool) $query(
+            "SELECT d.id FROM $deviceTable d WHERE d.device_id = :device AND d.status = 'used'
+             AND (d.brand_id = :device_brand_id$linkSql) LIMIT 1",
+            $params
+        )->fetchColumn();
     };
     $providers = senderWhitelist();
     $timezone = $global_response_brand['response'][0]['timezone'] ?? 'Asia/Dhaka';
@@ -155,7 +173,14 @@ try {
         foreach ($ids as &$id) { if (!is_scalar($id)) throw new InvalidArgumentException('Invalid record selection.'); $id=$requireId((string)$id); } unset($id);
         $ids=array_values(array_unique($ids)); sort($ids);
         $smsPdo->beginTransaction();
-        foreach ($ids as $id) $find($id,true);
+        foreach ($ids as $id) {
+            $record = $find($id,true);
+            // A used SMS already settled a payment; it must never be
+            // re-statused, recycled or deleted back into circulation.
+            if ($record['status'] === 'used') {
+                throw new InvalidArgumentException('Used SMS records cannot be changed or deleted. Deselect them and try again.');
+            }
+        }
         $params=[]; $keys=[];
         foreach ($ids as $i=>$id) { $keys[]=':id'.$i; $params[':id'.$i]=$id; }
         $in=implode(',',$keys);
@@ -172,16 +197,22 @@ try {
     } elseif ($action === 'sms-data-create' || $action === 'sms-data-edit') {
         $editing=$action==='sms-data-edit';
         $id=$editing?$requireId($smsInput('itemid')):0;
+        if (!$editing && !$hasActiveBrand) {
+            throw new InvalidArgumentException('Select a brand before creating SMS data.');
+        }
         $smsPdo->beginTransaction();
         $old=$editing?$find($id,true):null;
+        if ($editing && $old['status'] === 'used') {
+            throw new InvalidArgumentException('Used SMS records cannot be edited.');
+        }
         $entry=$editing?$old['entry_type']:$smsInput('entry_type');
         $provider=$smsInput('sender_key'); $status=$smsInput('status'); $device=$smsInput('device');
         if (!in_array($entry,['automatic','manual'],true)) throw new InvalidArgumentException('Choose an entry method.');
         if (!isset($providers[$provider])) throw new InvalidArgumentException('Choose a supported payment method.');
         if (!in_array($status,$smsActiveStatuses,true)) throw new InvalidArgumentException('Choose a valid status.');
         if ($device==='--') $device='';
-        if ($device!=='' && (!$editing || $device!==$old['device_id'])) {
-            if (!$query("SELECT id FROM $deviceTable WHERE device_id=:device AND status='used' LIMIT 1",[':device'=>$device])->fetchColumn()) throw new InvalidArgumentException('Choose an available device.');
+        if ($device!=='' && !$deviceBelongsToBrand($device)) {
+            throw new InvalidArgumentException('Choose a device that belongs to the active brand.');
         }
         $message=$entry==='automatic'?$smsInput('message'):($old['message'] ?? '--');
         if ($entry==='automatic') {
@@ -197,13 +228,40 @@ try {
         if (!in_array($type,['Personal','Merchant','Agent'],true)) throw new InvalidArgumentException('Choose a valid account type.');
         if (!preg_match('/^\d{1,12}(?:\.\d{1,8})?$/D',$amount) || (float)$amount<=0) throw new InvalidArgumentException('Enter a positive amount with up to 8 decimal places.');
         if ($number==='' || strlen($number)>20 || $trx==='' || strlen($trx)>100) throw new InvalidArgumentException('Enter a valid sender number and transaction ID.');
-        $duplicate=$query("SELECT id FROM $table WHERE sender_key=:provider AND trx_id=:trx AND id != :id AND status != 'deleted' LIMIT 1 FOR UPDATE",[':provider'=>$provider,':trx'=>$trx,':id'=>$id])->fetchColumn();
+        if ($entry==='manual') {
+            // Hand-typed evidence gets the same format checks checkout applies.
+            $trx=strtoupper(trim($trx));
+            if (function_exists('pp_validate_mfs_trxid') && ($trxError=pp_validate_mfs_trxid($provider,$trx)) !== null) {
+                throw new InvalidArgumentException($trxError);
+            }
+            if (($providers[$provider]['currency'] ?? '') === 'BDT') {
+                $digits=preg_replace('/[\s\-()]+/','',$number);
+                if (str_starts_with($digits,'+880')) $digits='0'.substr($digits,4);
+                elseif (str_starts_with($digits,'880')) $digits='0'.substr($digits,3);
+                if (!preg_match('/^01[3-9]\d{8}$/D',$digits)) {
+                    throw new InvalidArgumentException('Enter an 11-digit sender number (01XXXXXXXXX).');
+                }
+                $number=$digits;
+            }
+        }
+        if ($editing && $old['status'] === 'approved') {
+            // Approved rows are live payment evidence: their identity fields
+            // are frozen until the row is moved out of Approved first.
+            $identityChanged = $provider !== $old['sender_key']
+                || $trx !== (string)$old['trx_id']
+                || $number !== (string)$old['number']
+                || bccomp(money_sanitize($amount), money_sanitize((string)$old['amount']), 8) !== 0;
+            if ($identityChanged) {
+                throw new InvalidArgumentException('An approved SMS cannot have its payment method, amount, sender number or transaction ID changed. Move it to Awaiting review first, or delete and recreate it.');
+            }
+        }
+        $duplicate=$query("SELECT id FROM $table WHERE sender_key=:provider AND trx_id=:trx AND brand_id=:scope_brand_id AND id != :id AND status != 'deleted' LIMIT 1 FOR UPDATE",[':provider'=>$provider,':trx'=>$trx,':scope_brand_id'=>$activeBrandId,':id'=>$id])->fetchColumn();
         if ($duplicate) throw new InvalidArgumentException('This payment method already has a record with that transaction ID.');
         $now=getCurrentDatetime('Y-m-d H:i:s');
         $values=['device_id'=>$device===''?'--':$device,'sender_key'=>$provider,'number'=>$number,'amount'=>money_sanitize($amount),
             'currency'=>$providers[$provider]['currency'],'trx_id'=>$trx,'balance'=>$balance,'message'=>$message,'type'=>$type,
             'entry_type'=>$entry,'status'=>$status,'updated_date'=>$now];
-        if (!$editing) { $values['brand_id']=$activeBrandId !== '' ? $activeBrandId : '--'; $values['source']='web'; $values['created_date']=$now; }
+        if (!$editing) { $values['brand_id']=$activeBrandId; $values['source']='web'; $values['created_date']=$now; }
         $params=[]; foreach ($values as $key=>$value) $params[':'.$key]=$value;
         if ($editing) {
             $sets=implode(',',array_map(static fn($key)=>"`$key`=:$key",array_keys($values)));

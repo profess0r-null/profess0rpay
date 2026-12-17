@@ -12,10 +12,12 @@
         exit('Access denied. You need permission to perform this action. Please contact the admin.');
     }
 
-    $canGeneral = hasPermission($ssPerm, 'system_settings', 'manage_general', $ssRole);
-    $canCron    = hasPermission($ssPerm, 'system_settings', 'manage_cron', $ssRole);
-    $canUpdate  = hasPermission($ssPerm, 'system_settings', 'manage_update', $ssRole);
-    $canImport  = hasPermission($ssPerm, 'system_settings', 'manage_import', $ssRole);
+    // Global settings cards: admin role only.
+    $ssIsAdmin  = $ssRole === 'admin';
+    $canGeneral = $ssIsAdmin && hasPermission($ssPerm, 'system_settings', 'manage_general', $ssRole);
+    $canCron    = $ssIsAdmin && hasPermission($ssPerm, 'system_settings', 'manage_cron', $ssRole);
+    $canUpdate  = $ssIsAdmin && hasPermission($ssPerm, 'system_settings', 'manage_update', $ssRole);
+    $canImport  = $ssIsAdmin && hasPermission($ssPerm, 'system_settings', 'manage_import', $ssRole);
 ?>
 <style>
 #ss-hub-wrap{width:100%;max-width:none;padding:0 12px 32px;font-family:inherit}

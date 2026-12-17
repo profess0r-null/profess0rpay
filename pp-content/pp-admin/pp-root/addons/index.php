@@ -7,7 +7,8 @@ if (!defined('Profess0rPay_INIT')) {
 $adPerm = json_decode($global_response_permission['response'][0]['permission'], true);
 $adRole = $global_user_response['response'][0]['role'];
 
-if (!canAccessPage($adPerm, 'addons', $adRole)) {
+// Add-ons are global: admin role only.
+if ($adRole !== 'admin' || !canAccessPage($adPerm, 'addons', $adRole)) {
     http_response_code(403);
     exit('Access denied. You need permission to perform this action. Please contact the admin.');
 }

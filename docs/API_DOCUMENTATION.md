@@ -225,8 +225,7 @@ Every outgoing webhook from Profess0rPay includes cryptographic verification hea
 | Header | Description |
 |---|---|
 | `X-PP-Timestamp` | Unix timestamp when the webhook was signed (reject if older than 5 minutes). |
-| `X-PP-Signature` | `sha256=<HMAC_HEX>` computed as `HMAC-SHA256("<X-PP-Timestamp>.<RAW_BODY>", YOUR_API_KEY)`. |
-| `mh-piprapay-api-key` | Your brand API key (for legacy plugin compatibility). |
+| `X-PP-Signature` | `sha256=<HMAC_HEX>` computed as `HMAC-SHA256("<X-PP-Timestamp>.<RAW_BODY>", YOUR_WEBHOOK_SIGNING_SECRET) — the per-brand Webhook Signing Secret shown in Admin → Brand Settings → API Settings (NOT your API key)`. |
 
 ### Webhook Best Practices
 1. **Verify the HMAC signature:** Validate `X-PP-Signature` using `hash_equals()` and reject stale timestamps (> 300 seconds).
@@ -238,7 +237,8 @@ Every outgoing webhook from Profess0rPay includes cryptographic verification hea
 
 ```php
 <?php
-$apiKey = 'YOUR_API_KEY';
+$webhookSecret = 'YOUR_WEBHOOK_SIGNING_SECRET'; // Admin -> Brand Settings -> API Settings
+$apiKey = 'YOUR_API_KEY'; // only for the verify-payment call below
 $rawInput = file_get_contents('php://input');
 
 // 1. Verify HMAC-SHA256 signature & timestamp
@@ -250,7 +250,7 @@ if ($timestamp === '' || !ctype_digit($timestamp) || abs(time() - (int) $timesta
     exit('Invalid timestamp');
 }
 
-$expected = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $rawInput, $apiKey);
+$expected = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $rawInput, $webhookSecret);
 if (!hash_equals($expected, $signature)) {
     http_response_code(401);
     exit('Invalid signature');

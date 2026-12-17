@@ -4,6 +4,38 @@ if (!defined('Profess0rPay_INIT')) {
     exit('Direct access not allowed');
 }
 
+    // Stored-XSS guard for staff-writable theme/gateway values rendered on
+    // public checkout pages. Colors are validated (not merely escaped,
+    // because they land inside <style>/style="" where HTML-escaping does
+    // not stop a `</style><script>` or `;}` breakout); anything that is
+    // not a plain hex/rgb()/hsl()/named color falls back to a safe default.
+    if (!function_exists('pp_theme_safe_color')) {
+        function pp_theme_safe_color($value, $default = '#2563eb') {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return $default;
+            if (preg_match('/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $v)) return $v;
+            if (preg_match('/^(?:rgb|rgba|hsl|hsla)\(\s*-?[0-9.]+(?:%|deg)?(?:\s*[, ]\s*-?[0-9.]+%?){2}(?:\s*(?:,|\/)\s*[0-9.]+%?)?\s*\)$/i', $v)) return $v;
+            static $named = null;
+            if ($named === null) {
+                $named = array_flip(explode(' ', 'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato transparent turquoise violet wheat white whitesmoke yellow yellowgreen'));
+            }
+            $lower = strtolower($v);
+            return isset($named[$lower]) ? $lower : $default;
+        }
+    }
+    // Background-image URL guard: reject quotes/parens/semicolons/angle
+    // brackets/whitespace/backslashes and non-http(s) schemes so the value
+    // cannot break out of url('...') inside <style> or style="...".
+    if (!function_exists('pp_theme_safe_bg_url')) {
+        function pp_theme_safe_bg_url($value) {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return '';
+            if (preg_match('/[\s\'"()<>;\\\\]/', $v)) return '';
+            if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $v) && !preg_match('#^https?://#i', $v)) return '';
+            return $v;
+        }
+    }
+
 if (isset($_GET['lang'])) {
     if ($_GET['lang'] !== '') {
         pp_set_lang($_GET['lang']);
@@ -45,10 +77,15 @@ if (isset($_POST['action-v2']) && $_POST['action-v2'] == 'force-pending-status')
     $trxid = escape_string($_POST['trxid'] ?? '');
     $ref = $data['transaction']['ref'];
 
-    $columns = ['status', 'trx_id', 'updated_date'];
-    $values = ['pending', $trxid, getCurrentDatetime('Y-m-d H:i:s')];
-    $condition = "ref = '" . $ref . "'";
-    updateData($db_prefix . 'transaction', $columns, $values, $condition);
+    if ($trxid !== '' && preg_match('/\A[A-Za-z0-9]{6,30}\z/', $trxid)) {
+        $db = connectDatabase();
+        $dup = $db->prepare("SELECT COUNT(*) FROM {$db_prefix}transaction WHERE trx_id = ? AND ref <> ? AND status IN ('pending','completed')");
+        $dup->execute([$trxid, $ref]);
+        if ((int)$dup->fetchColumn() === 0) {
+            $stmt = $db->prepare("UPDATE {$db_prefix}transaction SET status='pending', trx_id=?, updated_date=? WHERE ref=? AND status IN ('initiated','pending')");
+            $stmt->execute([$trxid, getCurrentDatetime('Y-m-d H:i:s'), $ref]);
+        }
+    }
 
     $final_return_url = pp_checkout_address();
     echo json_encode(['status' => 'pending', 'redirect' => $final_return_url]);
@@ -209,13 +246,13 @@ if ($expiryMin > 0 && !empty($data['transaction']['created_date'])) {
     }
 }
 
-$accent = !empty($data['options']['primary_color']) ? $data['options']['primary_color'] : '#2563eb';
-$btnText = !empty($data['options']['text_color']) ? $data['options']['text_color'] : '#ffffff';
+$accent = pp_theme_safe_color($data['options']['primary_color'] ?? ($data['options']['btn_color'] ?? ''), '#2563eb');
+$btnText = pp_theme_safe_color($data['options']['text_color'] ?? ($data['options']['btn_text_color'] ?? ''), '#ffffff');
 $seoTitle = trim((string)($data['options']['seo_title'] ?? ''));
 $seoDesc  = trim((string)($data['options']['seo_description'] ?? ''));
 $seoKey   = trim((string)($data['options']['seo_keywords'] ?? ''));
 $hasBgImage = (!empty($data['options']['enable_bg_image']) && $data['options']['enable_bg_image'] === 'enabled' && !empty($data['options']['background_image']));
-$bgImage = $hasBgImage ? $data['options']['background_image'] : '';
+$bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image']) : '';
 ?>
 <!DOCTYPE html>
 <html lang="en">

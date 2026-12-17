@@ -4,12 +4,44 @@
         exit('Direct access not allowed');
     }
 
+    // Stored-XSS guard for staff-writable theme/gateway values rendered on
+    // public checkout pages. Colors are validated (not merely escaped,
+    // because they land inside <style>/style="" where HTML-escaping does
+    // not stop a `</style><script>` or `;}` breakout); anything that is
+    // not a plain hex/rgb()/hsl()/named color falls back to a safe default.
+    if (!function_exists('pp_theme_safe_color')) {
+        function pp_theme_safe_color($value, $default = '#2563eb') {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return $default;
+            if (preg_match('/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $v)) return $v;
+            if (preg_match('/^(?:rgb|rgba|hsl|hsla)\(\s*-?[0-9.]+(?:%|deg)?(?:\s*[, ]\s*-?[0-9.]+%?){2}(?:\s*(?:,|\/)\s*[0-9.]+%?)?\s*\)$/i', $v)) return $v;
+            static $named = null;
+            if ($named === null) {
+                $named = array_flip(explode(' ', 'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato transparent turquoise violet wheat white whitesmoke yellow yellowgreen'));
+            }
+            $lower = strtolower($v);
+            return isset($named[$lower]) ? $lower : $default;
+        }
+    }
+    // Background-image URL guard: reject quotes/parens/semicolons/angle
+    // brackets/whitespace/backslashes and non-http(s) schemes so the value
+    // cannot break out of url('...') inside <style> or style="...".
+    if (!function_exists('pp_theme_safe_bg_url')) {
+        function pp_theme_safe_bg_url($value) {
+            $v = trim((string)($value ?? ''));
+            if ($v === '' || $v === '--') return '';
+            if (preg_match('/[\s\'"()<>;\\\\]/', $v)) return '';
+            if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $v) && !preg_match('#^https?://#i', $v)) return '';
+            return $v;
+        }
+    }
+
     if(isset($_GET['lang'])){
         if($_GET['lang'] !== ""){
             pp_set_lang($_GET['lang']);
 ?>
             <script>
-                location.href = '<?php echo pp_checkout_address().'?gateway='.urlencode($_GET['gateway']);?>';
+                location.href = <?php echo json_encode(pp_checkout_address().'?gateway='.urlencode((string)($_GET['gateway'] ?? '')), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
             </script>
 <?php
             exit();
@@ -22,6 +54,16 @@
         if($gateway_info['status'] == false){
             http_response_code(403);
             exit('Direct access not allowed');
+        }
+        if (isset($gateway_info['gateway']) && is_array($gateway_info['gateway'])) {
+            $gateway_info['gateway']['primary_color'] = pp_theme_safe_color($gateway_info['gateway']['primary_color'] ?? '', '#2563eb');
+            $gateway_info['gateway']['text_color'] = pp_theme_safe_color($gateway_info['gateway']['text_color'] ?? '', '#ffffff');
+            if (isset($gateway_info['gateway']['btn_color'])) {
+                $gateway_info['gateway']['btn_color'] = pp_theme_safe_color($gateway_info['gateway']['btn_color'], '#2563eb');
+            }
+            if (isset($gateway_info['gateway']['btn_text_color'])) {
+                $gateway_info['gateway']['btn_text_color'] = pp_theme_safe_color($gateway_info['gateway']['btn_text_color'], '#ffffff');
+            }
         }
     }else{
         http_response_code(403);
@@ -169,8 +211,8 @@
     <meta charset="utf-8">
     <meta name="author" content="Softnio">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title><?php echo $data['lang']['checkout']?> - <?php echo $data['brand']['name'];?></title>
-    <link rel="shortcut icon" href="<?php echo $data['brand']['favicon'];?>">
+    <title><?php echo htmlspecialchars((string)($data['lang']['checkout'] ?? 'Checkout'), ENT_QUOTES, 'UTF-8'); ?> - <?php echo htmlspecialchars((string)($data['brand']['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></title>
+    <link rel="shortcut icon" href="<?php echo htmlspecialchars((string)($data['brand']['favicon'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
     <?php
        echo pp_assets('head');
     ?>
@@ -343,23 +385,23 @@
         $seoKey   = trim($data['options']['seo_keywords'] ?? '');
 
         if ($seoTitle !== '' && $seoTitle !== '--') {
-            echo '<title>' . htmlspecialchars($seoTitle) . '</title>' . PHP_EOL;
-            echo '<meta name="title" content="' . htmlspecialchars($seoTitle) . '">' . PHP_EOL;
-            echo '<meta property="og:title" content="' . htmlspecialchars($seoTitle) . '">' . PHP_EOL;
+            echo '<title>' . htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') . '</title>' . PHP_EOL;
+            echo '<meta name="title" content="' . htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
+            echo '<meta property="og:title" content="' . htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         }
 
         if ($seoDesc !== '' && $seoDesc !== '--') {
-            echo '<meta name="description" content="' . htmlspecialchars($seoDesc) . '">' . PHP_EOL;
-            echo '<meta property="og:description" content="' . htmlspecialchars($seoDesc) . '">' . PHP_EOL;
+            echo '<meta name="description" content="' . htmlspecialchars($seoDesc, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
+            echo '<meta property="og:description" content="' . htmlspecialchars($seoDesc, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         }
 
         if ($seoKey !== '' && $seoKey !== '--') {
-            echo '<meta name="keywords" content="' . htmlspecialchars($seoKey) . '">' . PHP_EOL;
+            echo '<meta name="keywords" content="' . htmlspecialchars($seoKey, ENT_QUOTES, 'UTF-8') . '">' . PHP_EOL;
         }
 
         $bgStyle = 'background-color:var(--pp-dark-soft, #f8f9fa);';
         if (!empty($data['options']['enable_bg_image']) &&$data['options']['enable_bg_image'] === 'enabled' &&!empty($data['options']['background_image'])) {
-            $bgImage = $data['options']['background_image'];
+            $bgImage = pp_theme_safe_bg_url($data['options']['background_image']);
             $bgStyle = "
                 background-image: url('{$bgImage}');
                 background-size: cover;
@@ -371,7 +413,7 @@
     ?>
     <link rel="stylesheet" href="<?= htmlspecialchars(pp_site_address(), ENT_QUOTES, 'UTF-8') ?>assets/css/pp-dark-mode.css?v=1">
 </head>
-<body style="<?= $bgStyle ?>; font-family: 'Anek Bangla', 'Inter', sans-serif;" loading="lazy">
+<body style="<?= htmlspecialchars($bgStyle, ENT_QUOTES, 'UTF-8') ?>; font-family: 'Anek Bangla', 'Inter', sans-serif;" loading="lazy">
     <?php
         $isApiRedirectGw = (($gateway_info['gateway']['gateway_type'] ?? '') === 'api')
             && !in_array($gateway_info['gateway']['slug'] ?? '', ['binance-personal', 'bybit-personal', 'nowpayments'], true);
@@ -617,7 +659,7 @@
                     $g_logo = pp_site_address() . 'assets/images/bkash.png';
                 }
                 ?>
-                <img src="<?php echo $g_logo;?>" alt="" class="company-logo" style="margin-bottom: 20px;">
+                <img src="<?php echo htmlspecialchars((string)$g_logo, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="company-logo" style="margin-bottom: 20px;">
             </center>
             <?php endif; ?>
 
@@ -625,7 +667,7 @@
                 pp_gateway_render($_GET['gateway'] ?? '', $data);
             ?>
 
-            <center class="footer-branding" style="margin-top: 14px; font-size: 12px; color: var(--pp-dark-muted, #888);"><?php echo $data['options']['watermark_text'];?></center>
+            <center class="footer-branding" style="margin-top: 14px; font-size: 12px; color: var(--pp-dark-muted, #888);"><?php echo htmlspecialchars((string)($data['options']['watermark_text'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></center>
         </div>
 
     <?php endif; ?>
@@ -634,20 +676,20 @@
         <div class="modal-dialog modal-dialog-top">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="scrollableLabel"><?php echo $data['lang']['select_language']?></h5> 
+                    <h5 class="modal-title" id="scrollableLabel"><?php echo htmlspecialchars((string)($data['lang']['select_language'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></h5> 
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body"> 
                     <div class="form-group mt-1">
-                        <label for="" class="form-label"><?php echo $data['lang']['language']?> <span class="text-danger">*</span></label>
+                        <label for="" class="form-label"><?php echo htmlspecialchars((string)($data['lang']['language'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> <span class="text-danger">*</span></label>
                         <div class="form-control-wrap">
                             <select class="form-select" id="model-languages" onchange="hitLanguage()">
-                                <option value="" selected><?php echo $data['lang']['select_a_language']?></option>
+                                <option value="" selected><?php echo htmlspecialchars((string)($data['lang']['select_a_language'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></option>
                                 <?php
                                     foreach ($gateway_info['supported_languages'] ?? [] as $code => $language) {
                                 ?>
-                                            <option value="<?= htmlspecialchars($code) ?>">
-                                                <?= htmlspecialchars($language) ?>
+                                            <option value="<?= htmlspecialchars((string)$code, ENT_QUOTES, 'UTF-8') ?>">
+                                                <?= htmlspecialchars((string)$language, ENT_QUOTES, 'UTF-8') ?>
                                             </option>
                                 <?php
                                     }
@@ -657,7 +699,7 @@
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn me-auto" data-bs-dismiss="modal"><?php echo $data['lang']['close']?></button>
+                    <button type="button" class="btn me-auto" data-bs-dismiss="modal"><?php echo htmlspecialchars((string)($data['lang']['close'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></button>
                 </div>
             </div>
         </div>
@@ -669,13 +711,13 @@
 
     <script data-cfasync="false">
         var ppLang = {
-            copied:        '<?php echo addslashes($data['lang']['copied_successfully'])?>',
-            copiedDesc:    '<?php echo addslashes($data['lang']['copy_content_copied'])?>',
-            copyFailed:    '<?php echo addslashes($data['lang']['copy_failed'])?>',
-            copyFailedDesc:'<?php echo addslashes($data['lang']['copy_failed_text'])?>',
-            noContent:     '<?php echo addslashes($data['lang']['copy_no_content'])?>',
-            somethingWrong:'<?php echo addslashes($data['lang']['something_wrong'])?>',
-            supportText:   '<?php echo addslashes($data['lang']['support_contact_text'])?>',
+            copied:        <?php echo json_encode((string)($data['lang']['copied_successfully'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+            copiedDesc:    <?php echo json_encode((string)($data['lang']['copy_content_copied'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+            copyFailed:    <?php echo json_encode((string)($data['lang']['copy_failed'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+            copyFailedDesc:<?php echo json_encode((string)($data['lang']['copy_failed_text'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+            noContent:     <?php echo json_encode((string)($data['lang']['copy_no_content'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+            somethingWrong:<?php echo json_encode((string)($data['lang']['something_wrong'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+            supportText:   <?php echo json_encode((string)($data['lang']['support_contact_text'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
         };
 
         function failed(title, message){
@@ -689,7 +731,7 @@
         }
 
         function success(){
-            location.href = "<?php echo pp_checkout_address();?>";
+            location.href = <?php echo json_encode((string)pp_checkout_address(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
         }
 
         document.addEventListener('DOMContentLoaded', function() {
@@ -735,7 +777,7 @@
             var language = document.querySelector("#model-languages").value;
 
             if(language !== ""){
-                location.href = '<?php echo pp_checkout_address().'?gateway='.urlencode($_GET['gateway']);?>&lang='+language;
+                location.href = <?php echo json_encode(pp_checkout_address().'?gateway='.urlencode((string)($_GET['gateway'] ?? '')).'&lang=', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>+language;
             }
         }
 
@@ -909,7 +951,7 @@
                 if (window.history.length > 1) {
                     location.replace('<?php echo htmlspecialchars(strtok((string)pp_checkout_address(), '?'), ENT_QUOTES, 'UTF-8'); ?>');
                 } else {
-                    location.replace('<?php echo pp_checkout_address();?>');
+                    location.replace(<?php echo json_encode((string)pp_checkout_address(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>);
                 }
                 return;
             }
@@ -929,7 +971,7 @@
                 
                 if (timeLeft <= 0) {
                     clearInterval(interval);
-                    location.href = '<?php echo pp_checkout_address();?>';
+                    location.href = <?php echo json_encode((string)pp_checkout_address(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
                 }
             }, 1000);
         }
