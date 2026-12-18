@@ -136,8 +136,8 @@ if (!defined('Profess0rPay_INIT')) {
 .su-btn.primary{background:#2563eb;border-color:#2563eb;color:#fff;box-shadow:0 1px 3px rgba(37,99,235,.28)}
 .su-btn.primary:hover{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 
-#su-workspace .su-hero-card{background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:12px;padding:20px 22px;height:100%;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 2px rgba(0,0,0,.04)}
-#su-workspace .su-hero-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+#su-workspace .su-hero-card{background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:12px;padding:15px 18px;height:100%;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+#su-workspace .su-hero-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 #su-workspace .su-hero-kicker{display:flex;align-items:center;gap:10px}
 #su-workspace .su-icon-tile{width:36px;height:36px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex:none;border:1px solid transparent}
 #su-workspace .su-icon-tile svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -150,7 +150,7 @@ if (!defined('Profess0rPay_INIT')) {
 #su-workspace .su-ver-num.cobalt{color:var(--pp-dark-blue, #2563eb)}
 #su-workspace .su-ver-num.green{color:var(--pp-dark-green, #059669)}
 #su-workspace .su-ver-num.muted{color:var(--pp-dark-muted, #71717a);font-size:24px}
-#su-workspace .su-hero-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+#su-workspace .su-hero-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 
 #su-workspace .su-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:9999px;font-size:12px;font-weight:600;border:1px solid transparent;line-height:1.4;white-space:nowrap;flex-shrink:0}
 #su-workspace .su-pill.dot::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -160,13 +160,13 @@ if (!defined('Profess0rPay_INIT')) {
 #su-workspace .su-pill.rose{background:var(--pp-dark-red-bg, #fff1f2);border-color:var(--pp-dark-red-line, #fecdd3);color:var(--pp-dark-red, #dc2626)}
 #su-workspace .su-pill.zinc{background:var(--pp-dark-soft, #f4f4f5);border-color:var(--pp-dark-line, #e4e4e7);color:var(--pp-dark-muted, #52525b)}
 
-#su-workspace .su-card{background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);margin-bottom:18px;overflow:hidden}
-#su-workspace .su-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:15px 22px;border-bottom:1px solid var(--pp-dark-line, #f1f5f9)}
-#su-workspace .su-card-title{font-size:15.5px;font-weight:600;color:var(--pp-dark-ink, #09090b);margin:0;display:flex;align-items:center;gap:9px}
-#su-workspace .su-card-body{padding:20px 22px}
+#su-workspace .su-card{background:var(--pp-dark-surface, #fff);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);margin-bottom:14px;overflow:hidden}
+#su-workspace .su-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--pp-dark-line, #f1f5f9)}
+#su-workspace .su-card-title{font-size:15px;font-weight:600;color:var(--pp-dark-ink, #09090b);margin:0;display:flex;align-items:center;gap:9px}
+#su-workspace .su-card-body{padding:14px 18px}
 #su-workspace .su-alert{background:var(--pp-dark-red-bg, #fff1f2);border:1px solid var(--pp-dark-red-line, #fecdd3);border-radius:12px;padding:16px 20px;margin-bottom:18px;color:var(--pp-dark-red, #9f1239)}
 #su-workspace .su-alert-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--pp-dark-red, #dc2626);margin:0 0 6px}
-#su-workspace .su-release-box{background:var(--pp-dark-soft, #fafafa);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;padding:18px 20px;max-height:280px;overflow-y:auto;overflow-x:hidden;margin-bottom:18px;font-size:14px;color:var(--pp-dark-ink, #27272a);overflow-wrap:anywhere;word-break:break-word}
+#su-workspace .su-release-box{background:var(--pp-dark-soft, #fafafa);border:1px solid var(--pp-dark-line, #e4e4e7);border-radius:10px;padding:14px 16px;max-height:185px;overflow-y:auto;overflow-x:hidden;margin-bottom:14px;font-size:13.5px;color:var(--pp-dark-ink, #27272a);overflow-wrap:anywhere;word-break:break-word}
 #su-workspace .su-code{padding:1px 6px;border-radius:5px;background:var(--pp-dark-soft, #f4f4f5);border:1px solid var(--pp-dark-line, #e4e4e7);font-size:12.5px;color:var(--pp-dark-ink, #18181b);word-break:break-all;overflow-wrap:anywhere}
 #su-workspace .su-md-h4{font-size:14px;font-weight:700;color:var(--pp-dark-blue, #2563eb);margin:12px 0 6px}
 #su-workspace .su-md-ul{margin:0 0 8px;padding-left:18px}
@@ -395,7 +395,7 @@ if (!defined('Profess0rPay_INIT')) {
                                         <div style="font-size:12px;color:var(--pp-dark-muted,#64748b);line-height:1.35;">Re-install to repair core files or pull the latest hotfix build.</div>
                                     </div>
                                 </div>
-                                <button type="button" class="su-btn subtle" style="height:36px;padding:0 14px;font-size:13px;" id="btnRunUpdate" data-bs-toggle="modal" data-bs-target="#modal-confirm-update">
+                                <button type="button" class="su-btn primary" style="height:36px;padding:0 16px;font-size:13px;" id="btnRunUpdate" data-bs-toggle="modal" data-bs-target="#modal-confirm-update">
                                     <svg style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
                                     Re-install v<?= htmlspecialchars($latestVer) ?>
                                 </button>
