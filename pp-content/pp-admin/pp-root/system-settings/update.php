@@ -384,10 +384,28 @@ if (!defined('Profess0rPay_INIT')) {
 
                     <div id="update-action-container">
                         <?php $isForceReinstall = version_compare($currentVersion, $latestVer, '=='); ?>
-                        <button type="button" class="su-btn primary" style="height:40px;padding:0 18px;" id="btnRunUpdate" data-bs-toggle="modal" data-bs-target="#modal-confirm-update">
-                            <svg viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/></svg>
-                            <?= $isForceReinstall ? 'Re-install v' . htmlspecialchars($latestVer) . ' (Force)' : 'Download & Install v' . htmlspecialchars($latestVer) ?>
-                        </button>
+                        <?php if ($isForceReinstall): ?>
+                            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 14px;border-radius:11px;background:var(--pp-dark-soft,#f8fafc);border:1px solid var(--pp-dark-line,#e4e4e7);">
+                                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                                    <span style="width:28px;height:28px;border-radius:8px;background:var(--pp-dark-green-bg,#ecfdf5);border:1px solid var(--pp-dark-green-line,#bbf7d0);color:var(--pp-dark-green,#059669);display:inline-flex;align-items:center;justify-content:center;flex:none;">
+                                        <svg style="width:15px;height:15px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                                    </span>
+                                    <div style="min-width:0;">
+                                        <div style="font-size:13.5px;font-weight:600;color:var(--pp-dark-ink,#0f172a);line-height:1.3;">You're up to date on v<?= htmlspecialchars($latestVer) ?></div>
+                                        <div style="font-size:12px;color:var(--pp-dark-muted,#64748b);line-height:1.35;">Re-install to repair core files or pull the latest hotfix build.</div>
+                                    </div>
+                                </div>
+                                <button type="button" class="su-btn subtle" style="height:36px;padding:0 14px;font-size:13px;" id="btnRunUpdate" data-bs-toggle="modal" data-bs-target="#modal-confirm-update">
+                                    <svg style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                                    Re-install v<?= htmlspecialchars($latestVer) ?>
+                                </button>
+                            </div>
+                        <?php else: ?>
+                            <button type="button" class="su-btn primary" style="height:40px;padding:0 18px;" id="btnRunUpdate" data-bs-toggle="modal" data-bs-target="#modal-confirm-update">
+                                <svg viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/></svg>
+                                Download &amp; Install v<?= htmlspecialchars($latestVer) ?>
+                            </button>
+                        <?php endif; ?>
                     </div>
 
                     <div id="update-progress-container" class="su-progress-wrap" style="display:none;">
