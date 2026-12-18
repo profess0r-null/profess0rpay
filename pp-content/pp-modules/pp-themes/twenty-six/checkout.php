@@ -1394,6 +1394,42 @@
                         <div class="text-center py-3 text-muted small">No support channels configured yet.</div>
                     <?php endif; ?>
 
+                    <?php
+                        $tsBrandFaqs = [];
+                        $tsFaqBid = $data['transaction']['brand_id'] ?? ($data['brand']['brand_id'] ?? ($data['brand']['id'] ?? ''));
+                        if (!empty($tsFaqBid) && function_exists('getData')) {
+                            global $db_prefix;
+                            $tsFaqRes = json_decode(getData($db_prefix . 'faq', 'WHERE brand_id = :bid AND status = :st ORDER BY id ASC', '* FROM', [':bid' => $tsFaqBid, ':st' => 'active']), true);
+                            if (!empty($tsFaqRes['status']) && !empty($tsFaqRes['response']) && is_array($tsFaqRes['response'])) {
+                                $tsBrandFaqs = $tsFaqRes['response'];
+                            }
+                        }
+                    ?>
+                    <?php if (!empty($tsBrandFaqs)): ?>
+                        <style>
+                            .ts-faq-sec{margin-top:14px;padding-top:12px;border-top:1px solid var(--pp-dark-line,#e2e8f0)}
+                            .ts-faq-title{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--pp-dark-muted,#64748b);margin-bottom:8px}
+                            .ts-faq-list{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto}
+                            .ts-faq-item{border:1px solid var(--pp-dark-line,#e2e8f0);border-radius:10px;background:var(--pp-dark-soft,#f8fafc);overflow:hidden}
+                            .ts-faq-item summary{list-style:none;cursor:pointer;padding:9px 12px;font-size:13px;font-weight:600;color:var(--pp-dark-ink,#0f172a);display:flex;align-items:center;justify-content:space-between;gap:8px}
+                            .ts-faq-item summary::-webkit-details-marker{display:none}
+                            .ts-faq-item summary::after{content:'+';font-size:15px;font-weight:600;color:var(--pp-dark-muted,#64748b);flex-shrink:0}
+                            .ts-faq-item[open] summary::after{content:'−';color:#2563eb}
+                            .ts-faq-body{padding:0 12px 10px;font-size:12.5px;color:var(--pp-dark-muted,#475569);line-height:1.55}
+                        </style>
+                        <div class="ts-faq-sec">
+                            <div class="ts-faq-title">Frequently Asked Questions</div>
+                            <div class="ts-faq-list">
+                                <?php foreach ($tsBrandFaqs as $fq): ?>
+                                    <details class="ts-faq-item">
+                                        <summary><?php echo htmlspecialchars((string)($fq['title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></summary>
+                                        <div class="ts-faq-body"><?php echo nl2br(htmlspecialchars((string)($fq['description'] ?? ''), ENT_QUOTES, 'UTF-8')); ?></div>
+                                    </details>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
                     <div class="support-inv-box">
                         <div class="support-inv-meta">
                             <small>Invoice ID</small>

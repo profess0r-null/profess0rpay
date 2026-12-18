@@ -5996,24 +5996,24 @@
                     </div>
                 </div>
                 <style>
-                    .pp-legal-backdrop{position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+                    .pp-legal-backdrop{position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
                     .pp-legal-backdrop.open{display:flex;animation:ppLegalFade .2s ease-out}
                     @keyframes ppLegalFade{from{opacity:0}to{opacity:1}}
                     @keyframes ppLegalPop{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
-                    .pp-legal-dialog{width:100%;max-width:420px;background:var(--pp-dark-card,#ffffff);color:var(--pp-dark-ink,#0f172a);border:1px solid var(--pp-dark-line,rgba(15,23,42,.08));border-radius:20px;box-shadow:0 28px 60px rgba(15,23,42,.32);overflow:hidden;font-family:\'Inter\',\'Anek Bangla\',sans-serif;text-align:left;animation:ppLegalPop .24s cubic-bezier(.22,1,.36,1)}
-                    .pp-legal-head{position:relative;display:flex;align-items:center;gap:12px;padding:18px 20px 16px;background:linear-gradient(135deg,'.$primaryColor.',color-mix(in srgb, '.$primaryColor.' 72%, #0f172a));color:#ffffff}
-                    .pp-legal-ico{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+                    .pp-legal-dialog{width:100%;max-width:420px;max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;background:var(--pp-dark-card,#ffffff);color:var(--pp-dark-ink,#0f172a);border:1px solid var(--pp-dark-line,rgba(15,23,42,.08));border-radius:20px;box-shadow:0 28px 60px rgba(15,23,42,.32);overflow:hidden;font-family:\'Inter\',\'Anek Bangla\',sans-serif;text-align:left;animation:ppLegalPop .24s cubic-bezier(.22,1,.36,1)}
+                    .pp-legal-head{position:relative;display:flex;align-items:center;gap:12px;padding:16px 18px 14px;flex-shrink:0;background:linear-gradient(135deg,'.$primaryColor.',color-mix(in srgb, '.$primaryColor.' 72%, #0f172a));color:#ffffff}
+                    .pp-legal-ico{width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;flex-shrink:0}
                     .pp-legal-head-text{flex:1;min-width:0}
-                    .pp-legal-title{margin:0;font-size:16px;font-weight:700;letter-spacing:-.01em;color:#ffffff}
+                    .pp-legal-title{margin:0;font-size:15.5px;font-weight:700;letter-spacing:-.01em;color:#ffffff}
                     .pp-legal-sub{margin:2px 0 0;font-size:12px;color:rgba(255,255,255,.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
                     .pp-legal-close{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);width:32px;height:32px;border-radius:10px;font-size:19px;line-height:1;color:#ffffff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease;flex-shrink:0}
                     .pp-legal-close:hover{background:rgba(255,255,255,.28)}
-                    .pp-legal-body{padding:16px 18px;max-height:56vh;overflow-y:auto;display:flex;flex-direction:column;gap:9px}
+                    .pp-legal-body{padding:14px 16px;flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:9px}
                     .pp-legal-item{display:flex;align-items:flex-start;gap:11px;padding:10px 12px;border-radius:12px;background:var(--pp-dark-soft,#f8fafc);border:1px solid var(--pp-dark-line,#e2e8f0)}
                     .pp-legal-num{width:22px;height:22px;border-radius:7px;background:color-mix(in srgb, '.$primaryColor.' 14%, transparent);color:'.$primaryColor.';font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
                     .pp-legal-item-txt{font-size:12.5px;line-height:1.5;color:var(--pp-dark-ink,#334155)}
                     .pp-legal-item-txt strong{display:block;font-size:12.5px;font-weight:700;color:var(--pp-dark-ink,#0f172a);margin-bottom:1px}
-                    .pp-legal-foot{padding:12px 18px 15px;border-top:1px solid var(--pp-dark-line,#eef2f7);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--pp-dark-card,#ffffff)}
+                    .pp-legal-foot{padding:12px 16px 14px;flex-shrink:0;border-top:1px solid var(--pp-dark-line,#eef2f7);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--pp-dark-card,#ffffff)}
                     .pp-legal-safe{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--pp-dark-muted,#64748b)}
                     .pp-legal-btn{border:none;border-radius:10px;padding:9px 20px;font-size:13px;font-weight:700;color:#fff;background:'.$primaryColor.';cursor:pointer;box-shadow:0 6px 14px color-mix(in srgb, '.$primaryColor.' 28%, transparent);transition:transform .15s ease,filter .15s ease}
                     .pp-legal-btn:hover{filter:brightness(1.06);transform:translateY(-1px)}
@@ -6043,6 +6043,9 @@
                 <script data-cfasync="false">
                 document.addEventListener("DOMContentLoaded", function() {
                     const legalModal = document.getElementById("pp-legal-modal");
+                    if (legalModal && legalModal.parentNode !== document.body) {
+                        document.body.appendChild(legalModal);
+                    }
                     const legalTitle = document.getElementById("pp-legal-title");
                     const legalSub = document.getElementById("pp-legal-sub");
                     const legalBody = document.getElementById("pp-legal-body");
@@ -6133,16 +6136,25 @@
 
                 if ($bkashBrandedHeader) {
                     echo '
+                    <style>
+                        .zini-cancel-ico { width: 48px; height: 48px; margin-bottom: 8px; }
+                        .zini-cancel-msg { color: #ffffff; font-size: 20px; font-weight: 500; line-height: 1.3; font-family: \'Inter\', \'Anek Bangla\', sans-serif; }
+                        @media (max-width: 576px) {
+                            #zini-step-cancel .zini-step1-body { min-height: 175px; padding: 24px 18px; }
+                            .zini-cancel-ico { width: 36px; height: 36px; margin-bottom: 6px; }
+                            .zini-cancel-msg { font-size: 16px; line-height: 1.35; }
+                        }
+                    </style>
                     <div id="zini-step-cancel" class="d-none" style="display:flex; flex-direction:column; flex:1;">
                         <div class="zini-pink-body zini-step1-body">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 8px;">
+                            <svg class="zini-cancel-ico" xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M18 11V6a1.5 1.5 0 0 0-3 0"/>
                                 <path d="M15 10V4.5a1.5 1.5 0 0 0-3 0V10"/>
                                 <path d="M12 10.5V5.5a1.5 1.5 0 0 0-3 0V11"/>
                                 <path d="M9 11.5V8a1.5 1.5 0 0 0-3 0v7a6.5 6.5 0 0 0 6.5 6.5h.5a6.5 6.5 0 0 0 6.5-6.5v-2.5a1.5 1.5 0 0 0-3 0V14"/>
                                 <path d="M16.5 14a4 4 0 0 0-3.2 1.8"/>
                             </svg>
-                            <div style="color: #ffffff; font-size: 20px; font-weight: 500; line-height: 1.3; font-family: \'Inter\', \'Anek Bangla\', sans-serif;">
+                            <div class="zini-cancel-msg">
                                 Are you sure you want to cancel<br>this payment?
                             </div>
                         </div>

@@ -129,10 +129,51 @@
             --tblr-font-serif: Georgia, Times New Roman, times, serif;
             --tblr-font-comic: Comic Sans MS, Comic Sans, Chalkboard SE, Comic Neue, sans-serif, cursive;
         }
-        @supports (scrollbar-gutter: stable) {
-            
-            html { scrollbar-gutter: stable; }
-            body, body.modal-open { padding-right: 0 !important; }
+        html {
+            overflow-y: scroll;
+            scrollbar-gutter: stable;
+        }
+        body, body.modal-open { padding-right: 0 !important; }
+        /* Smooth, zero-shake SPA tab transitions & uniform workspace width */
+        .root-print {
+            transition: opacity .15s cubic-bezier(.16, 1, .3, 1);
+        }
+        .root-print.pp-nav-loading {
+            opacity: .55;
+            pointer-events: none;
+        }
+        .root-print.pp-nav-swapping {
+            opacity: 0 !important;
+            transition: none !important;
+        }
+        .root-print > [id$="-workspace"] {
+            width: 100% !important;
+            max-width: none !important;
+            margin-inline: 0 !important;
+            padding-top: 0 !important;
+        }
+        #ppNavProgress {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2.5px;
+            z-index: 2050;
+            pointer-events: none;
+            background: linear-gradient(90deg, #0151f9, #3b82f6, #06b6d4);
+            transform-origin: left center;
+            transform: scaleX(0);
+            opacity: 0;
+            transition: transform .28s cubic-bezier(.22, 1, .36, 1), opacity .18s ease;
+        }
+        #ppNavProgress.is-active {
+            opacity: 1;
+            transform: scaleX(.72);
+        }
+        #ppNavProgress.is-done {
+            opacity: 0;
+            transform: scaleX(1);
+            transition: transform .14s ease-out, opacity .22s ease .12s;
         }
         
         .admin-sticky-header {
@@ -4187,9 +4228,29 @@
             }
         }
 
-        function showProgress() {}
+        function _ppEnsureProgressBar() {
+            var el = document.getElementById('ppNavProgress');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'ppNavProgress';
+                document.body.appendChild(el);
+            }
+            return el;
+        }
+        function showProgress() {
+            var el = _ppEnsureProgressBar();
+            el.classList.remove('is-done');
+            el.style.transform = '';
+            void el.offsetWidth;
+            el.classList.add('is-active');
+        }
 
-        function hideProgress() {}
+        function hideProgress() {
+            var el = document.getElementById('ppNavProgress');
+            if (!el) return;
+            el.classList.remove('is-active');
+            el.classList.add('is-done');
+        }
 
         function set_brand(brand_id){
             var csrf_token_default = $('input[name="csrf_token_default"]').val();
@@ -4347,12 +4408,26 @@
             });
         }
 
+        let __ppNavAbort = null;
+        let __ppDimTimer = null;
+
         function load_content(page, url, nav_id, fromPopState = false) {
             const cleanPath = getAdminPath(url);
             const queryParams = getQueryParams(url);
-            if (typeof window.__ppNoticeSyncScope === 'function') {
-                window.__ppNoticeSyncScope(cleanPath, nav_id);
+
+            if (__ppNavAbort) {
+                try { __ppNavAbort.abort(); } catch (e) {}
             }
+            __ppNavAbort = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+            const currentAbort = __ppNavAbort;
+
+            const rootEl = document.querySelector('.root-print');
+            if (__ppDimTimer) clearTimeout(__ppDimTimer);
+            __ppDimTimer = setTimeout(() => {
+                if (rootEl && __ppNavAbort === currentAbort) {
+                    rootEl.classList.add('pp-nav-loading');
+                }
+            }, 90);
 
             showProgress();
             
@@ -4373,6 +4448,7 @@
 
             fetch('<?php echo $site_url ?>', {
                 method: 'POST',
+                signal: currentAbort ? currentAbort.signal : undefined,
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
                 },
@@ -4383,12 +4459,25 @@
             })
             .then(res => res.text())
             .then(html => {
+                if (__ppNavAbort !== currentAbort) return;
+                if (__ppDimTimer) { clearTimeout(__ppDimTimer); __ppDimTimer = null; }
+
                 // Clean up all page-scoped delegated listeners from the previous SPA view so stale modal/form handlers never fire across pages
                 $(document).off('.adPage .aePage .apiPage .bfCreate .bfEdit .brPage .curPage .custPage .dashPage .domPage .faqPage .gcbPage .gsPage .gwPage .invFormPage .invPage .myAcctPage .plCreate .plEdit .plPage .ppColMenu .smtpPage .suPage .suhPage .sysGenPage .thPage .tsPage .txPage .txePage');
                 $('.modal-backdrop').remove();
                 document.body.classList.remove('modal-open');
                 document.body.style.removeProperty('padding-right');
                 document.body.style.removeProperty('overflow');
+
+                // Hide during synchronous DOM + Choices/HugeRTE initialization to eliminate layout shake
+                if (rootEl) {
+                    rootEl.classList.remove('pp-nav-loading');
+                    rootEl.classList.add('pp-nav-swapping');
+                }
+
+                if (typeof window.__ppNoticeSyncScope === 'function') {
+                    window.__ppNoticeSyncScope(cleanPath, nav_id);
+                }
 
                 $('.root-print').html(html);
 
@@ -4404,6 +4493,17 @@
                 initTags();
                 if (typeof window.ppInitImageEditors === 'function') window.ppInitImageEditors(document);
 
+                if (window.scrollY > 0) {
+                    window.scrollTo({ top: 0, behavior: 'instant' });
+                }
+
+                requestAnimationFrame(() => {
+                    if (rootEl) {
+                        void rootEl.offsetHeight;
+                        rootEl.classList.remove('pp-nav-swapping');
+                    }
+                });
+
                 hideProgress();
                 
                 if (!fromPopState) {
@@ -4415,6 +4515,9 @@
                 }
             })
             .catch(error => {
+                if (error && error.name === 'AbortError') return;
+                if (__ppDimTimer) { clearTimeout(__ppDimTimer); __ppDimTimer = null; }
+                if (rootEl) rootEl.classList.remove('pp-nav-loading', 'pp-nav-swapping');
                 hideProgress();
                 console.error('Error:', error);
             });

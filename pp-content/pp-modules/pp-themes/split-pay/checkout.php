@@ -728,6 +728,19 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
         .sp-support-item.tg { background: #eff6ff; color: #1d4ed8; }
         .sp-support-item.em { background: #fffbeb; color: #b45309; }
         .sp-support-item small { display: block; font-size: 12px; font-weight: 400; opacity: .8; }
+        .sp-faq-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
+        .sp-faq-heading { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #64748b; margin-bottom: 8px; }
+        .sp-faq-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+        .sp-faq-item { border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; overflow: hidden; }
+        .sp-faq-item summary { list-style: none; cursor: pointer; padding: 9px 12px; font-size: 13px; font-weight: 600; color: #0f172a; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .sp-faq-item summary::-webkit-details-marker { display: none; }
+        .sp-faq-item summary::after { content: '+'; font-size: 15px; font-weight: 600; color: #64748b; flex-shrink: 0; }
+        .sp-faq-item[open] summary::after { content: '−'; color: #2563eb; }
+        .sp-faq-body { padding: 0 12px 10px; font-size: 12.5px; color: #475569; line-height: 1.55; }
+        [data-bs-theme="dark"] .sp-faq-sec { border-top-color: #27272a; }
+        [data-bs-theme="dark"] .sp-faq-item { background: #18181b; border-color: #27272a; }
+        [data-bs-theme="dark"] .sp-faq-item summary { color: #f4f4f5; }
+        [data-bs-theme="dark"] .sp-faq-body { color: #a1a1aa; }
         .sp-lang-item {
             width: 100%; display: flex; align-items: center; justify-content: space-between;
             padding: 11px 14px; border-radius: 9px; border: 1px solid var(--sp-line-soft);
@@ -995,6 +1008,29 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
                 <a class="sp-support-item em" href="mailto:<?= htmlspecialchars($support['email'], ENT_QUOTES, 'UTF-8') ?>?subject=<?= rawurlencode('Payment Help - ' . $txRef) ?>">
                     <div>Email<small><?= htmlspecialchars($support['email'], ENT_QUOTES, 'UTF-8') ?></small></div>
                 </a>
+            <?php endif; ?>
+            <?php
+                $spBrandFaqs = [];
+                if (!empty($brandId) && function_exists('getData')) {
+                    global $db_prefix;
+                    $faqRes = json_decode(getData($db_prefix . 'faq', 'WHERE brand_id = :bid AND status = :st ORDER BY id ASC', '* FROM', [':bid' => $brandId, ':st' => 'active']), true);
+                    if (!empty($faqRes['status']) && !empty($faqRes['response']) && is_array($faqRes['response'])) {
+                        $spBrandFaqs = $faqRes['response'];
+                    }
+                }
+            ?>
+            <?php if (!empty($spBrandFaqs)): ?>
+                <div class="sp-faq-sec">
+                    <div class="sp-faq-heading"><?= ($curLangCode === 'bn') ? 'সাধারণ প্রশ্নোত্তর (FAQ)' : 'Frequently Asked Questions' ?></div>
+                    <div class="sp-faq-list">
+                        <?php foreach ($spBrandFaqs as $fq): ?>
+                            <details class="sp-faq-item">
+                                <summary><?= htmlspecialchars((string)($fq['title'] ?? ''), ENT_QUOTES, 'UTF-8') ?></summary>
+                                <div class="sp-faq-body"><?= nl2br(htmlspecialchars((string)($fq['description'] ?? ''), ENT_QUOTES, 'UTF-8')) ?></div>
+                            </details>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
             <?php endif; ?>
             <p style="font-size:12px;color:#64748b;margin-top:10px;text-align:center;">Reference: <strong><?= htmlspecialchars($txRef, ENT_QUOTES, 'UTF-8') ?></strong></p>
         </div>
