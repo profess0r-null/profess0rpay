@@ -72,7 +72,7 @@
                 if (preg_match('/^location:\s*https:\/\/github\.com\/profess0r-null\/profess0rpay-app\/releases\/tag\/(v?[0-9]+(?:\.[0-9]+){1,3})/im', $hdr, $m)) {
                     $tag = trim($m[1]);
                     $ver = ltrim($tag, 'vV');
-                    $directUrl = 'https://github.com/profess0r-null/profess0rpay-app/releases/download/' . $tag . '/Profess0rPay-Companion-v' . $ver . '.apk';
+                    $directUrl = 'https://github.com/profess0r-null/profess0rpay-app/releases/download/' . $tag . '/Profess0rPay-v' . $ver . '.apk';
                     $appRel = ['url' => $directUrl, 'tag' => $tag, 'size' => '', 'direct' => true];
                 }
             }
