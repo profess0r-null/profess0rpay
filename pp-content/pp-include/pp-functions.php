@@ -1273,6 +1273,12 @@
                     'pattern'  => '/You have received payment Tk ([\d,.]+) from (\d+)\.(?:\s*Ref[:\-]?\s*(\S+))? Fee Tk ([\d,.]+)\. Balance Tk ([\d,.]+)\. TrxID ([A-Z0-9]+) at ([\d\/:\s]+)/i',
                     'map'      => ['amount', 'sender', 'ref', 'fee', 'balance', 'trxid', 'datetime']
                 ],
+                [
+                    'type'     => 'Merchant',
+                    'priority' => 78,
+                    'pattern'  => '/\AYou have received payment(?: of)? Tk\.?\s*([\d,.]+)\.(?:\s*Ref[:\-]?\s*(\S+)\.)?\s*Fee Tk\.?\s*([\d,.]+)\.\s*Balance Tk\.?\s*([\d,.]+)\.\s*TrxID\s+([A-Z0-9]+)(?:\s+at\s+([\d\/:\s]+))?(?:\s*[.!])?\z/i',
+                    'map'      => ['amount', 'ref', 'fee', 'balance', 'trxid', 'datetime']
+                ],
                 
                 [
                     'type'     => 'Personal',
