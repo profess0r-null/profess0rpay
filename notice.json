@@ -1,11 +1,11 @@
 {
-  "active": active,
-  "id": "v204-hotfix-update",
+  "active": true,
+  "id": "v203-web-app-update",
   "type": "info",
   "scope": "dashboard",
-  "badge": "UPDATE",
-  "title": "Profess0rPay v2.0.3 Update Available",
-  "message": "bKash Merchant, PayStation direct gateways, Binance/Bybit fix & UI updates. Click Update Now and Re-install v2.0.3.",
+  "badge": "NEW UPDATE",
+  "title": "Profess0rPay v2.0.3 (Web & Android App) Released",
+  "message": "Includes bKash Merchant TrxID & Unique Amount auto-verify, PayStation direct gateways, Binance/Bybit fix, plus faster & more reliable Android App SMS sync.",
   "cta_text": "Update Now",
   "cta_action": "system-update",
   "dismissible": true
