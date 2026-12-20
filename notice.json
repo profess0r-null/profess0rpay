@@ -1,6 +1,6 @@
 {
-  "active": false,
-  "id": "v203-hotfix-update",
+  "active": active,
+  "id": "v204-hotfix-update",
   "type": "info",
   "scope": "dashboard",
   "badge": "UPDATE",
