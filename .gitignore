@@ -3,8 +3,6 @@
 /install/install.lock
 .env
 .env.*
-
-# Logs & archives
 /error_log
 *.log
 *.zip
@@ -13,14 +11,10 @@
 *.rar
 *.bak
 *.apk
-
-# Editor & OS files
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Temporary & runtime upload directories
 pp-content/tmp/*
 !pp-content/tmp/.gitkeep
 pp-media/storage/*
