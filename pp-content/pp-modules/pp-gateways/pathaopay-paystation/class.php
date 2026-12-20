@@ -7,7 +7,7 @@
         {
             return [
                 'title'        => 'Pathao Pay (PayStation)',
-                'logo'         => 'assets/logo.jpg',
+                'logo'         => 'assets/logo.png',
                 'currency'     => 'BDT',
                 'tab'          => 'mfs',
                 'gateway_type' => 'api',
