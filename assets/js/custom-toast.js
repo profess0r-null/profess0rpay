@@ -64,11 +64,15 @@
         const titleLower = (title || '').toLowerCase();
         const titleClean = titleLower.replace(/[!.:]+/g, '').trim();
         const descLower = (description || '').toLowerCase();
-        const isError = type === 'error'
+        const svgLower = (svg || '').toLowerCase();
+        const hasRedSvg = svgLower.includes('#d63939') || svgLower.includes('#dc2626') || svgLower.includes('#ef4444');
+        const hasWarnSvg = svgLower.includes('#f59e0b') || svgLower.includes('#eab308') || svgLower.includes('#d97706');
+        const isError = type === 'error' || hasRedSvg
             || titleLower.includes('error') || titleLower.includes('fail') || titleLower.includes('wrong') || titleLower.includes('denied') || titleLower.includes('invalid')
-            || descLower.includes('failed') || descLower.includes('invalid');
+            || titleLower.includes('missing') || titleLower.includes('duplicate') || titleLower.includes('locked') || titleLower.includes('blocked') || titleLower.includes('too many')
+            || descLower.includes('failed') || descLower.includes('invalid') || descLower.includes('could not');
         const isWarning = !isError && (
-            type === 'warning' || titleLower.includes('warning') || titleLower.includes('required') || titleLower.includes('expired')
+            type === 'warning' || hasWarnSvg || titleLower.includes('warning') || titleLower.includes('required') || titleLower.includes('expired') || titleLower.includes('waiting') || titleLower.includes('pending')
         );
 
         let iconColor = '#10b981';

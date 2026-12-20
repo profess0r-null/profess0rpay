@@ -191,10 +191,6 @@
 
                         $moreinfo = [
                             [
-                                'label' => 'Invoice Number',
-                                'value' => $verified_order_id
-                            ],
-                            [
                                 'label' => 'Payer Mobile Number',
                                 'value' => $payer_mobile_no
                             ],
@@ -207,7 +203,18 @@
                         $finalTrxId = $verified_trx_id !== '' ? $verified_trx_id : $verified_order_id;
                         pp_set_transaction_status($data['transaction']['ref'], 'completed', $data['gateway']['gateway_id'], $finalTrxId, $moreinfo);
 
-                        echo '<script>location.href='.json_encode(pp_checkout_address($data['transaction']['ref']), JSON_HEX_TAG).';</script>';
+                        $returnUrl = '';
+                    foreach ([$data['transaction']['raw_return_url'] ?? '', $data['transaction']['return_url'] ?? ''] as $candUrl) {
+                        $candUrl = trim((string) $candUrl);
+                        if ($candUrl !== '' && $candUrl !== '--' && preg_match('#^https?://#i', $candUrl)) {
+                            $returnUrl = $candUrl;
+                            break;
+                        }
+                    }
+                        $nextUrl = ($returnUrl !== '' && $returnUrl !== '--' && preg_match('#^https?://#i', $returnUrl))
+                            ? $returnUrl
+                            : pp_checkout_address($data['transaction']['ref']);
+                        echo '<script>location.replace(' . json_encode($nextUrl, JSON_HEX_TAG) . ');</script>';
                     }else{
                         echo '<div class="alert alert-danger" role="alert">'.htmlspecialchars((string) $responseData, ENT_QUOTES, 'UTF-8').'</div><style>.loading-123412341234{display: none;}</style>';
                     }

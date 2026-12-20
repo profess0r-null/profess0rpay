@@ -84,31 +84,30 @@
 
         private function calc_usdt($data)
         {
+            $conversion_rate = floatval($data['options']['conversion_rate'] ?? 0);
+            $txnCurrency     = strtoupper(trim((string)($data['transaction']['currency'] ?? '')));
+            $baseAmt         = floatval($data['transaction']['amount'] ?? 0);
+            $fee             = floatval($data['transaction']['processing_fee'] ?? 0);
+            $discount        = floatval($data['transaction']['discount_amount'] ?? 0);
+            $txnTotal        = max(0, $baseAmt + $fee - $discount);
+
+            if ($txnCurrency === 'USDT' || $txnCurrency === 'USD') {
+                return round($txnTotal, 2);
+            }
+
+            // Always honor the gateway's own conversion_rate first so Brand/System
+            // pp_currency rates do not silently override the gateway setting.
+            if ($conversion_rate > 0 && $txnTotal > 0) {
+                return round($txnTotal / $conversion_rate, 2);
+            }
+
             $local_amount   = floatval($data['transaction']['local_net_amount'] ?? 0);
             $local_currency = strtoupper(trim((string)($data['transaction']['local_currency'] ?? '')));
             if ($local_amount > 0 && ($local_currency === 'USDT' || $local_currency === 'USD')) {
                 return round($local_amount, 2);
             }
-            if ($local_amount <= 0) {
-                $baseAmt  = floatval($data['transaction']['amount'] ?? 0);
-                $fee      = floatval($data['transaction']['processing_fee'] ?? 0);
-                $discount = floatval($data['transaction']['discount_amount'] ?? 0);
-                $local_amount = max(0, $baseAmt + $fee - $discount);
-            }
-            $conversion_rate = floatval($data['options']['conversion_rate'] ?? 0);
-            $txnCurrency     = strtoupper(trim((string)($data['transaction']['currency'] ?? '')));
 
-            if ($txnCurrency === 'USDT' || $txnCurrency === 'USD') {
-                return round($local_amount, 2);
-            }
-
-            if ($conversion_rate > 0) {
-                $usdt = $local_amount / $conversion_rate;
-            } else {
-                $usdt = $local_amount;
-            }
-
-            return round($usdt, 2);
+            return round($txnTotal, 2);
         }
 
         function process_payment($data = [])

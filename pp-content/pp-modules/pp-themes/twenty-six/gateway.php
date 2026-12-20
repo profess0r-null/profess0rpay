@@ -107,6 +107,19 @@
         $pp_gw_return_url = rtrim((string)pp_site_address(), '/') . '/';
     }
 
+    if (in_array($gateway_info['gateway']['slug'] ?? '', ['bkash-paystation', 'nagad-paystation', 'rocket-paystation', 'upay-paystation', 'pathaopay-paystation', 'tap-paystation'], true) && !isset($_GET['pp_callback']) && ($_GET['preview_loader'] ?? '') !== '1' && !$pp_gw_is_expired) {
+        ob_start();
+        pp_gateway_render($_GET['gateway'] ?? '', $data);
+        $ppDirectOut = ob_get_clean();
+        if (preg_match('/location\.replace\(("(?:[^"\\\\]|\\\\.)*")\)/', $ppDirectOut, $m)) {
+            $ppTargetUrl = json_decode($m[1], true);
+            if (is_string($ppTargetUrl) && preg_match('#^https?://#i', $ppTargetUrl)) {
+                header('Location: ' . $ppTargetUrl, true, 302);
+                exit;
+            }
+        }
+    }
+
     if ($pp_gw_is_expired) {
         $expRef = htmlspecialchars((string)($data['transaction']['ref'] ?? ''), ENT_QUOTES, 'UTF-8');
         $expBrand = htmlspecialchars((string)($data['brand']['name'] ?? 'Merchant'), ENT_QUOTES, 'UTF-8');

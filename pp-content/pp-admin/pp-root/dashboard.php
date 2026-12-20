@@ -889,6 +889,110 @@
 
 <div class="page-header d-print-none" aria-label="Page header">
     <div class="container-xl" style="max-width: none;">
+        <?php
+            $ppDashAnnounce = null;
+            try {
+                $pdoAnn = connectDatabase();
+                $stmtAnn = $pdoAnn->prepare("
+                    SELECT n.id, n.title, n.message, n.type, n.created_at, COALESCE(m.category, 'system') AS category, COALESCE(m.target, '') AS target
+                    FROM `{$db_prefix}notifications` n
+                    LEFT JOIN `{$db_prefix}notification_meta` m ON m.notification_id = n.id
+                    WHERE m.category = 'system' OR n.title LIKE '%Announcement%'
+                    ORDER BY n.id DESC
+                    LIMIT 1
+                ");
+                $stmtAnn->execute();
+                $rowAnn = $stmtAnn->fetch(PDO::FETCH_ASSOC);
+                if ($rowAnn) {
+                    $ppDashAnnounce = [
+                        'id'         => (int) $rowAnn['id'],
+                        'title'      => (string) $rowAnn['title'],
+                        'message'    => (string) $rowAnn['message'],
+                        'type'       => (string) ($rowAnn['type'] ?: 'info'),
+                        'category'   => (string) ($rowAnn['category'] ?: 'system'),
+                        'target'     => (string) ($rowAnn['target'] ?? ''),
+                        'created_at' => (string) ($rowAnn['created_at'] ?? ''),
+                        'is_read'    => true,
+                    ];
+                }
+            } catch (Throwable $ignore) {}
+        ?>
+        <?php if ($ppDashAnnounce): ?>
+        <style>
+            #pp-dash-announce {
+                position: relative;
+                display: none;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                padding: 10px 14px;
+                margin-bottom: 14px;
+                border-radius: 10px;
+                background: var(--pp-dark-surface, #ffffff);
+                border: 1px solid var(--pp-dark-line, #e2e8f0);
+                box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+            }
+            .pp-da-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+            .pp-da-ico { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: rgba(37, 99, 235, .10); color: #2563eb; flex-shrink: 0; }
+            .pp-da-text { min-width: 0; flex: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+            .pp-da-badge { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #2563eb; background: rgba(37, 99, 235, .10); padding: 2px 7px; border-radius: 999px; flex-shrink: 0; }
+            .pp-da-title { font-size: 13.5px; font-weight: 600; color: var(--pp-dark-ink, #0f172a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+            .pp-da-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+            @media (max-width: 640px) {
+                #pp-dash-announce { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+                .pp-da-main { align-items: flex-start; padding-right: 32px; }
+                .pp-da-text { flex-direction: column; align-items: flex-start; gap: 5px; }
+                .pp-da-title { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.4; font-size: 13.5px; }
+                .pp-da-actions { width: 100%; }
+                #pp-dash-announce-read { width: 100%; height: 34px !important; }
+                #pp-dash-announce-close { position: absolute; top: 10px; right: 10px; }
+            }
+        </style>
+        <div id="pp-dash-announce" data-announce-id="<?= (int)$ppDashAnnounce['id'] ?>">
+            <div class="pp-da-main">
+                <span class="pp-da-ico">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                </span>
+                <div class="pp-da-text">
+                    <span class="pp-da-badge">Announcement</span>
+                    <span class="pp-da-title"><?= htmlspecialchars($ppDashAnnounce['title'], ENT_QUOTES, 'UTF-8') ?></span>
+                </div>
+            </div>
+            <div class="pp-da-actions">
+                <button type="button" id="pp-dash-announce-read" class="btn btn-sm" style="height:30px;padding:0 12px;border-radius:7px;background:#2563eb;color:#fff;border:none;font-size:12.5px;font-weight:600;cursor:pointer;">Read More</button>
+                <button type="button" id="pp-dash-announce-close" aria-label="Dismiss announcement" style="width:28px;height:28px;border-radius:7px;border:1px solid var(--pp-dark-line,#e2e8f0);background:transparent;color:var(--pp-dark-muted,#64748b);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;line-height:1;">&times;</button>
+            </div>
+        </div>
+        <script>
+        (function(){
+            var bar = document.getElementById('pp-dash-announce');
+            if (!bar) return;
+            var id = bar.getAttribute('data-announce-id');
+            var key = 'pp_announce_dismissed_' + id;
+            try { if (localStorage.getItem(key) === '1') return; } catch (_) {}
+            bar.style.display = 'flex';
+            var payload = <?= json_encode($ppDashAnnounce, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+            var readBtn = document.getElementById('pp-dash-announce-read');
+            var closeBtn = document.getElementById('pp-dash-announce-close');
+            if (readBtn) {
+                readBtn.addEventListener('click', function(){
+                    if (typeof window.ppOpenNotificationDetail === 'function') {
+                        window.ppOpenNotificationDetail(payload);
+                    } else {
+                        var bell = document.getElementById('nc-bell-trigger');
+                        if (bell) bell.click();
+                    }
+                });
+            }
+            if (closeBtn) {
+                closeBtn.addEventListener('click', function(){
+                    bar.style.display = 'none';
+                    try { localStorage.setItem(key, '1'); } catch (_) {}
+                });
+            }
+        })();
+        </script>
+        <?php endif; ?>
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Overview &middot; <?= htmlspecialchars($todayLabel, ENT_QUOTES, 'UTF-8') ?></div>

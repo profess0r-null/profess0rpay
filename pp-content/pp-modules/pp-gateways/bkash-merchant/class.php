@@ -86,6 +86,19 @@
 
         public function instructions($data)
         {
+            $payAmount = (string)($data['transaction']['local_net_amount'] ?? '0');
+            $gatewayId = (string)($data['gateway']['gateway_id'] ?? ($data['options']['gateway_id'] ?? ''));
+            if (function_exists('pp_resolve_bkash_merchant_unique_amount')) {
+                $resolved = pp_resolve_bkash_merchant_unique_amount(
+                    $data['transaction'] ?? [],
+                    $gatewayId,
+                    $this->info(),
+                    $data['options'] ?? [],
+                    (float)$payAmount
+                );
+                $payAmount = number_format($resolved, 2, '.', '');
+            }
+
             return [
                 [
                     'icon' => '',
@@ -119,9 +132,9 @@
                     'icon' => '',
                     'text' => '5',
                     'copy' => true,
-                    'value' => $data['transaction']['local_net_amount'],
+                    'value' => $payAmount,
                     'vars' => [
-                        '{amount}' => $data['transaction']['local_net_amount'],
+                        '{amount}' => $payAmount,
                         '{currency}' => $data['transaction']['local_currency']
                     ]
                 ],

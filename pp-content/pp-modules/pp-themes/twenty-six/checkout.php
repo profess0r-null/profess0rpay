@@ -270,6 +270,68 @@
         }, 1000);
  </script>
     <?php endif; ?>
+    <style>
+        #pp-top-progress {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4.5px;
+            z-index: 99999;
+            pointer-events: none;
+            opacity: 0;
+            background: rgba(37, 99, 235, 0.12);
+            transition: opacity 0.15s ease;
+        }
+        #pp-top-progress.is-active { opacity: 1; }
+        #pp-top-progress-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #2563eb, #3b82f6, #60a5fa);
+            box-shadow: 0 0 8px rgba(37, 99, 235, 0.45);
+            transition: width 3.8s cubic-bezier(0.1, 0.65, 0.25, 1);
+        }
+        #pp-top-progress.is-active #pp-top-progress-bar {
+            width: 88%;
+        }
+    </style>
+    <div id="pp-top-progress" aria-hidden="true"><div id="pp-top-progress-bar"></div></div>
+    <script>
+    (function () {
+        var busy = false;
+        var barWrap = document.getElementById('pp-top-progress');
+        var bar = document.getElementById('pp-top-progress-bar');
+
+        function resetBar() {
+            busy = false;
+            if (barWrap) barWrap.classList.remove('is-active');
+            if (bar) {
+                bar.style.transition = 'none';
+                bar.style.width = '0%';
+                void bar.offsetWidth;
+                bar.style.transition = '';
+            }
+        }
+
+        window.addEventListener('pageshow', function (e) {
+            if (e.persisted) resetBar();
+        });
+
+        window.ppGoGateway = function (url, slug, isApi) {
+            if (busy) return;
+            busy = true;
+            if (isApi && barWrap) barWrap.classList.add('is-active');
+            if (slug === 'bkash-paystation' && !document.querySelector('link[rel="preconnect"][href="https://payment.bkash.com"]')) {
+                var pc = document.createElement('link');
+                pc.rel = 'preconnect';
+                pc.href = 'https://payment.bkash.com';
+                pc.crossOrigin = 'anonymous';
+                document.head.appendChild(pc);
+            }
+            window.location.href = url;
+        };
+    })();
+    </script>
 </body>
 </html>
 <?php
@@ -358,17 +420,30 @@
             if (empty($gateways)) return;
 
             $grouped = [];
+            $groupLogos = [];
             foreach ($gateways as $row) {
-                $logo = (isset($row['slug']) && strpos(strtolower($row['slug']), 'bkash') !== false) ? rtrim($site_addr, '/') . '/assets/images/bkash.png?v='.(file_exists(__DIR__.'/../../../../assets/images/bkash.png') ? filemtime(__DIR__.'/../../../../assets/images/bkash.png') : time()) : $row['logo'];
-                $grouped[$logo][] = $row;
+                $slugLower = strtolower((string)($row['slug'] ?? ''));
+                $logo = (strpos($slugLower, 'bkash') !== false) ? rtrim($site_addr, '/') . '/assets/images/bkash.png?v='.(file_exists(__DIR__.'/../../../../assets/images/bkash.png') ? filemtime(__DIR__.'/../../../../assets/images/bkash.png') : time()) : $row['logo'];
+                $gKey = $logo;
+                foreach (['bkash', 'nagad', 'rocket', 'upay', 'cellfin', 'mcash', 'tap'] as $mfsPrefix) {
+                    if (strpos($slugLower, $mfsPrefix) === 0) {
+                        $gKey = 'mfs:' . $mfsPrefix;
+                        break;
+                    }
+                }
+                if (!isset($groupLogos[$gKey])) {
+                    $groupLogos[$gKey] = $logo;
+                }
+                $grouped[$gKey][] = $row;
             }
 
-            foreach ($grouped as $logo => $items) {
+            foreach ($grouped as $gKey => $items) {
+                $logo = $groupLogos[$gKey];
                 if (count($items) == 1) {
                     $row = $items[0];
                     $badgeHtml = pp_gateway_corner_badge($row);
                     ?>
-                    <div class="gateway-card" onclick="location.href='<?php echo htmlspecialchars((string)$checkout_addr, ENT_QUOTES, 'UTF-8'); ?>?gateway=<?php echo htmlspecialchars(urlencode((string)($row['gateway_id'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>'">
+                    <div class="gateway-card" onclick="ppGoGateway('<?php echo htmlspecialchars((string)$checkout_addr, ENT_QUOTES, 'UTF-8'); ?>?gateway=<?php echo htmlspecialchars(urlencode((string)($row['gateway_id'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars((string)($row['slug'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>', <?php echo (($row['gateway_type'] ?? '') === 'api') ? 'true' : 'false'; ?>)">
                         <?php echo $badgeHtml; ?>
                         <img src="<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)($row['display'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" class="gateway-logo">
                     </div>
@@ -394,12 +469,25 @@
             if (empty($gateways)) return;
 
             $grouped = [];
+            $groupLogos = [];
             foreach ($gateways as $row) {
-                $logo = (isset($row['slug']) && strpos(strtolower($row['slug']), 'bkash') !== false) ? rtrim($site_addr, '/') . '/assets/images/bkash.png?v='.(file_exists(__DIR__.'/../../../../assets/images/bkash.png') ? filemtime(__DIR__.'/../../../../assets/images/bkash.png') : time()) : $row['logo'];
-                $grouped[$logo][] = $row;
+                $slugLower = strtolower((string)($row['slug'] ?? ''));
+                $logo = (strpos($slugLower, 'bkash') !== false) ? rtrim($site_addr, '/') . '/assets/images/bkash.png?v='.(file_exists(__DIR__.'/../../../../assets/images/bkash.png') ? filemtime(__DIR__.'/../../../../assets/images/bkash.png') : time()) : $row['logo'];
+                $gKey = $logo;
+                foreach (['bkash', 'nagad', 'rocket', 'upay', 'cellfin', 'mcash', 'tap'] as $mfsPrefix) {
+                    if (strpos($slugLower, $mfsPrefix) === 0) {
+                        $gKey = 'mfs:' . $mfsPrefix;
+                        break;
+                    }
+                }
+                if (!isset($groupLogos[$gKey])) {
+                    $groupLogos[$gKey] = $logo;
+                }
+                $grouped[$gKey][] = $row;
             }
 
-            foreach ($grouped as $logo => $items) {
+            foreach ($grouped as $gKey => $items) {
+                $logo = $groupLogos[$gKey];
                 if (count($items) > 1) {
                     $modal_id = 'modal-gateway-group-' . md5($logo . $type);
                     ?>
@@ -422,7 +510,7 @@
                                             if (count($parts) > 0) $subtitle = ucwords($parts[0]);
                                         }
                                     ?>
-                                        <div class="gateway-option-card" onclick="location.href='<?php echo htmlspecialchars((string)$checkout_addr, ENT_QUOTES, 'UTF-8'); ?>?gateway=<?php echo htmlspecialchars(urlencode((string)($item['gateway_id'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>'">
+                                        <div class="gateway-option-card" onclick="ppGoGateway('<?php echo htmlspecialchars((string)$checkout_addr, ENT_QUOTES, 'UTF-8'); ?>?gateway=<?php echo htmlspecialchars(urlencode((string)($item['gateway_id'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars((string)($item['slug'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>', <?php echo (($item['gateway_type'] ?? '') === 'api') ? 'true' : 'false'; ?>)">
                                             <img src="<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo">
                                             <div class="info">
                                                 <div class="title"><?php echo htmlspecialchars((string)$title, ENT_QUOTES, 'UTF-8'); ?></div>
@@ -1745,5 +1833,67 @@
     })();
     </script>
     <?php endif; ?>
+    <style>
+        #pp-top-progress {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4.5px;
+            z-index: 99999;
+            pointer-events: none;
+            opacity: 0;
+            background: rgba(37, 99, 235, 0.12);
+            transition: opacity 0.15s ease;
+        }
+        #pp-top-progress.is-active { opacity: 1; }
+        #pp-top-progress-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #2563eb, #3b82f6, #60a5fa);
+            box-shadow: 0 0 8px rgba(37, 99, 235, 0.45);
+            transition: width 3.8s cubic-bezier(0.1, 0.65, 0.25, 1);
+        }
+        #pp-top-progress.is-active #pp-top-progress-bar {
+            width: 88%;
+        }
+    </style>
+    <div id="pp-top-progress" aria-hidden="true"><div id="pp-top-progress-bar"></div></div>
+    <script>
+    (function () {
+        var busy = false;
+        var barWrap = document.getElementById('pp-top-progress');
+        var bar = document.getElementById('pp-top-progress-bar');
+
+        function resetBar() {
+            busy = false;
+            if (barWrap) barWrap.classList.remove('is-active');
+            if (bar) {
+                bar.style.transition = 'none';
+                bar.style.width = '0%';
+                void bar.offsetWidth;
+                bar.style.transition = '';
+            }
+        }
+
+        window.addEventListener('pageshow', function (e) {
+            if (e.persisted) resetBar();
+        });
+
+        window.ppGoGateway = function (url, slug, isApi) {
+            if (busy) return;
+            busy = true;
+            if (isApi && barWrap) barWrap.classList.add('is-active');
+            if (slug === 'bkash-paystation' && !document.querySelector('link[rel="preconnect"][href="https://payment.bkash.com"]')) {
+                var pc = document.createElement('link');
+                pc.rel = 'preconnect';
+                pc.href = 'https://payment.bkash.com';
+                pc.crossOrigin = 'anonymous';
+                document.head.appendChild(pc);
+            }
+            window.location.href = url;
+        };
+    })();
+    </script>
 </body>
 </html>

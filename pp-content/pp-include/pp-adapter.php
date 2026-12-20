@@ -8463,8 +8463,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 }
 
                                 foreach ($_FILES as $key => $file) {
-                                    
-                                    if (empty($file['name'])) continue;
+                                    if ($key === 'gateway_logo' || empty($file['name'])) continue;
 
                                     $max_file_size = 5 * 1024 * 1024; 
                                     
@@ -9489,9 +9488,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
 
                 if(isset($gateway_info) && $gateway_info['gateway_type'] == "automation"){
-                    $verification_method = (!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount';
+                    $verification_method = function_exists('pp_bkash_merchant_effective_verify_method')
+                        ? pp_bkash_merchant_effective_verify_method($gateway_info, $options)
+                        : ((!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount');
                     $ppPostedTrxIdAuto = preg_replace('/\s+/', '', escape_string($_POST['trxid'] ?? ''));
-                    if ($verification_method === 'number_amount' && $ppPostedTrxIdAuto !== ''
+                    if (in_array($verification_method, ['number_amount', 'auto_amount'], true) && $ppPostedTrxIdAuto !== ''
                         && function_exists('pp_validate_mfs_trxid')
                         && pp_validate_mfs_trxid((string)($gateway_info['sender_key'] ?? ''), $ppPostedTrxIdAuto) === null) {
                         $verification_method = 'trxid';
@@ -9529,7 +9530,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                     $matched_sms = null;
                     $txnBrandId = (string)($response_transaction['response'][0]['brand_id'] ?? '');
-                    $brandScopeCond = " AND brand_id = :sms_brand_id";
+                    $smsHasBrand = function_exists('pp_sms_table_has_brand_id') ? pp_sms_table_has_brand_id() : true;
+                    $brandScopeCond = $smsHasBrand ? " AND brand_id = :sms_brand_id" : "";
+                    $brandScopeParam = $smsHasBrand ? [':sms_brand_id' => $txnBrandId] : [];
                     if ($verification_method === 'number_amount') {
                         $cleanDigits = preg_replace('/\D+/', '', (string)$mobile_number);
                         // Rocket SMS only carries the last 3 digits of the sender
@@ -9552,7 +9555,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 $numValCond = " AND created_date >= :validity_time";
                                 $numValParams[':validity_time'] = date('Y-m-d H:i:s', $minTs);
                             }
-                            $params = array_merge([ ':sender_key' => $gateway_info['sender_key'], ':type' => $gateway_info['sender_type'], ':number' => $search_number, ':status' => 'approved', ':sms_brand_id' => $txnBrandId ], $numValParams);
+                            $params = array_merge([ ':sender_key' => $gateway_info['sender_key'], ':type' => $gateway_info['sender_type'], ':number' => $search_number, ':status' => 'approved' ], $brandScopeParam, $numValParams);
                             $response_pending_SMSTransaction = json_decode(getData($db_prefix.'sms_data','WHERE sender_key = :sender_key AND type = :type AND number LIKE :number AND status = :status'.$brandScopeCond.$numValCond.' ORDER BY id DESC', '* FROM', $params), true);
 
                             if($response_pending_SMSTransaction['status'] == true && !empty($response_pending_SMSTransaction['response'])){
@@ -9567,7 +9570,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                     } elseif ($verification_method === 'trxid') {
                         $input_trxid = preg_replace('/\s+/', '', escape_string($_POST['trxid'] ?? ''));
                         if (!empty($input_trxid)) {
-                            $params = array_merge([ ':sender_key' => $gateway_info['sender_key'], ':type' => $gateway_info['sender_type'], ':trx_id' => $input_trxid, ':status' => 'approved', ':sms_brand_id' => $txnBrandId ], $validity_params);
+                            $params = array_merge([ ':sender_key' => $gateway_info['sender_key'], ':type' => $gateway_info['sender_type'], ':trx_id' => $input_trxid, ':status' => 'approved' ], $brandScopeParam, $validity_params);
                             $response_sms = json_decode(getData($db_prefix.'sms_data', 'WHERE sender_key = :sender_key AND type = :type AND trx_id = :trx_id AND status = :status'.$brandScopeCond.$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
 
                             if ($response_sms['status'] == true && !empty($response_sms['response'])) {
@@ -9579,14 +9582,49 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 }
                             }
                         }
+                    } elseif ($verification_method === 'auto_amount'
+                        && function_exists('pp_is_bkash_merchant_gateway')
+                        && pp_is_bkash_merchant_gateway($gateway_info)) {
+                        $txnMetaBM = json_decode((string)($response_transaction['response'][0]['metadata'] ?? ''), true);
+                        $expectedUniqueAmt = (is_array($txnMetaBM) && !empty($txnMetaBM['_bkash_m_unique_amount']) && ($txnMetaBM['_bkash_m_unique_gw'] ?? '') === $gateway_id)
+                            ? (float)$txnMetaBM['_bkash_m_unique_amount']
+                            : (float)$convertedAmount;
+                        $bmValCond = $validity_condition;
+                        $bmValParams = $validity_params;
+                        $txnCreatedTs = strtotime((string)($response_transaction['response'][0]['created_date'] ?? ''));
+                        if ($txnCreatedTs) {
+                            $minTs = $txnCreatedTs - 120;
+                            if (!empty($bmValParams[':validity_time'])) {
+                                $existingTs = strtotime((string)$bmValParams[':validity_time']);
+                                if ($existingTs && $existingTs > $minTs) $minTs = $existingTs;
+                            }
+                            $bmValCond = " AND created_date >= :validity_time";
+                            $bmValParams[':validity_time'] = date('Y-m-d H:i:s', $minTs);
+                        }
+                        $params = array_merge([ ':sender_key' => 'bkash', ':type' => 'Merchant', ':status' => 'approved' ], $brandScopeParam, $bmValParams);
+                        $response_sms = json_decode(getData($db_prefix.'sms_data', 'WHERE sender_key = :sender_key AND type = :type AND status = :status'.$brandScopeCond.$bmValCond.' ORDER BY id DESC', '* FROM', $params), true);
+                        if ($response_sms['status'] == true && !empty($response_sms['response'])) {
+                            foreach ($response_sms['response'] as $sms) {
+                                if (abs((float)$sms['amount'] - $expectedUniqueAmt) < 0.01) {
+                                    $matched_sms = $sms;
+                                    if ($mobile_number === '' || $mobile_number === '--') {
+                                        $mobile_number = $sms['number'] ?? '--';
+                                    }
+                                    break;
+                                }
+                            }
+                        }
                     }
 
                     if ($matched_sms) {
                             $trxid = $matched_sms['trx_id'];
                             $holdPending = pp_gateway_should_hold_pending($response_gateway['response'][0], (string)$convertedAmount);
                             $targetStatus = $holdPending ? 'pending' : 'completed';
+                            $bmAutoLocalAmt = ($verification_method === 'auto_amount' && isset($expectedUniqueAmt))
+                                ? money_sanitize((string)$expectedUniqueAmt)
+                                : money_sanitize($convertedAmount);
                             $columns = ['processing_fee', 'discount_amount', 'local_net_amount', 'local_currency', 'gateway_id', 'sender_key',  'status', 'sender', 'trx_id', 'updated_date'];
-                            $values = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], $targetStatus, $mobile_number, $trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                            $values = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), $bmAutoLocalAmt, $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], $targetStatus, $mobile_number, $trxid, getCurrentDatetime('Y-m-d H:i:s')];
                             if (!ppCommitPayment($response_transaction['response'][0], $response_gateway['response'][0],
                                 array_combine($columns, $values), ['initiated', 'pending'], $matched_sms)) {
                                 echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
@@ -9810,13 +9848,15 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                         $all_transactions = [];
 
                                         if(isset($gateway_info['gateway_type']) && $gateway_info['gateway_type'] == "automation"){
-                                            $verification_method = (!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount';
+                                            $verification_method = function_exists('pp_bkash_merchant_effective_verify_method')
+                                                ? pp_bkash_merchant_effective_verify_method($gateway_info, $options)
+                                                : ((!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount');
 
                                             // Wrong-number rescue: a format-valid TrxID posted by the
                                             // customer self-verifies even in number_amount mode, so a
                                             // payment sent from a different number is not stuck.
                                             $ppPostedTrxId = preg_replace('/\s+/', '', escape_string($_POST['trxid'] ?? ''));
-                                            if ($verification_method === 'number_amount' && $ppPostedTrxId !== ''
+                                            if (in_array($verification_method, ['number_amount', 'auto_amount'], true) && $ppPostedTrxId !== ''
                                                 && function_exists('pp_validate_mfs_trxid')
                                                 && pp_validate_mfs_trxid((string)($gateway_info['sender_key'] ?? ''), $ppPostedTrxId) === null) {
                                                 $verification_method = 'trxid';
@@ -9905,6 +9945,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 addNotification("Payment Successful", "$cleanAmount " . $response_gateway['response'][0]['currency'] . " | " . $methodName . " | " . $identifier, "success", ['brand_id' => $response_gateway['response'][0]['brand_id'] ?? '', 'tx_ref' => $transaction_id]);
                                                             }
 
+                                                            if (function_exists('pp_dispatch_verified_ipn_and_email')) {
+                                                                pp_dispatch_verified_ipn_and_email($transaction_id, $response_gateway['response'][0], $response_brand['response'][0] ?? $global_response_brand['response'][0] ?? [], $mobile_number, $matched_trxid);
+                                                            }
                                                             echo json_encode(['status' => "true", 'title' => 'Payment Verified', 'message' => 'Your payment has been successfully verified.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $matched_trxid, 'sender' => $mobile_number]);
                                                         }
                                                     } else {
@@ -9950,6 +9993,114 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                 }
 
                                             
+                                            } elseif ($verification_method === 'auto_amount'
+                                                && function_exists('pp_is_bkash_merchant_gateway')
+                                                && pp_is_bkash_merchant_gateway($gateway_info)) {
+                                                $postedPhone = trim(escape_string($_POST['mobile_number'] ?? ''));
+                                                $cleanPhoneDigits = preg_replace('/\D+/', '', $postedPhone);
+                                                if ($postedPhone !== '' && strlen($cleanPhoneDigits) < 8) {
+                                                    echo json_encode(['status' => "false", 'title' => 'Invalid Number', 'message' => 'Please enter a valid mobile number (at least 8 digits).']);
+                                                    exit;
+                                                }
+                                                $txnBrandId = (string)($response_transaction['response'][0]['brand_id'] ?? '');
+                                                $txnMetaBM = json_decode((string)($response_transaction['response'][0]['metadata'] ?? ''), true);
+                                                $expectedUniqueAmt = (is_array($txnMetaBM) && !empty($txnMetaBM['_bkash_m_unique_amount']) && ($txnMetaBM['_bkash_m_unique_gw'] ?? '') === $gateway_id)
+                                                    ? (float)$txnMetaBM['_bkash_m_unique_amount']
+                                                    : (float)$convertedAmount;
+                                                $sms_validity = get_env('sms_data_validity', $txnBrandId, '1');
+                                                $minTs = ($sms_validity > 0) ? strtotime("-{$sms_validity} hours") : 0;
+                                                $txnCreatedTs = strtotime((string)($response_transaction['response'][0]['created_date'] ?? ''));
+                                                if ($txnCreatedTs && ($txnCreatedTs - 120) > $minTs) {
+                                                    $minTs = $txnCreatedTs - 120;
+                                                }
+                                                $smsHasBrand = function_exists('pp_sms_table_has_brand_id') ? pp_sms_table_has_brand_id() : true;
+                                                $params = [
+                                                    ':sender_key' => 'bkash',
+                                                    ':type'       => 'Merchant',
+                                                    ':status'     => 'approved',
+                                                ];
+                                                $brandCond = '';
+                                                if ($smsHasBrand) {
+                                                    $brandCond = ' AND brand_id = :sms_brand_id';
+                                                    $params[':sms_brand_id'] = $txnBrandId;
+                                                }
+                                                $validity_condition = '';
+                                                if ($minTs > 0) {
+                                                    $validity_condition = ' AND created_date >= :validity_time';
+                                                    $params[':validity_time'] = date('Y-m-d H:i:s', $minTs);
+                                                }
+                                                $response_sms = json_decode(getData($db_prefix.'sms_data', "WHERE sender_key = :sender_key AND type = :type AND status = :status".$brandCond.$validity_condition.' ORDER BY id DESC', '* FROM', $params), true);
+                                                $matched_sms = null;
+                                                if ($response_sms['status'] == true && !empty($response_sms['response'])) {
+                                                    foreach ($response_sms['response'] as $sms) {
+                                                        if (abs((float)$sms['amount'] - $expectedUniqueAmt) < 0.01) {
+                                                            $matched_sms = $sms;
+                                                            break;
+                                                        }
+                                                    }
+                                                }
+                                                if ($matched_sms) {
+                                                    $matched_trxid = $matched_sms['trx_id'] ?? '--';
+                                                    $sender_num = ($postedPhone !== '') ? $postedPhone : ($matched_sms['number'] ?? '--');
+                                                    $holdPending = pp_gateway_should_hold_pending($response_gateway['response'][0], (string)$convertedAmount);
+                                                    $targetStatus = $holdPending ? 'pending' : 'completed';
+                                                    $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','sender','trx_id','updated_date'];
+                                                    $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize((string)$expectedUniqueAmt), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], $targetStatus, $sender_num, $matched_trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                                                    if (!ppCommitPayment($response_transaction['response'][0], $response_gateway['response'][0],
+                                                        array_combine($columns, $values), ['initiated', 'pending'], $matched_sms)) {
+                                                        echo json_encode(['status' => 'false', 'title' => 'Verification Failed', 'message' => 'This SMS was already used or payment verification could not be committed.']);
+                                                        exit;
+                                                    }
+                                                    if ($targetStatus === 'completed' && ($response_transaction['response'][0]['source'] ?? '') === 'invoice' && function_exists('ppSyncInvoicePayment')) {
+                                                        $ppSyncedTxn = $response_transaction['response'][0];
+                                                        $ppSyncedTxn['status'] = 'completed';
+                                                        ppSyncInvoicePayment($ppSyncedTxn);
+                                                    }
+                                                    if ($holdPending) {
+                                                        if (function_exists('addNotification')) {
+                                                            addNotification("Payment Pending Review", floatval($convertedAmount) . " " . $response_gateway['response'][0]['currency'] . " | " . ($response_gateway['response'][0]['name'] ?? 'bKash Merchant') . " | " . $matched_trxid, "warning", ['brand_id' => $txnBrandId, 'tx_ref' => $transaction_id]);
+                                                        }
+                                                        echo json_encode(['status' => "pending", 'title' => 'Payment Pending Review', 'message' => 'Your payment has been received and held for manual review.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $matched_trxid, 'sender' => $sender_num]);
+                                                    } else {
+                                                        if (function_exists('addNotification')) {
+                                                            addNotification("Payment Successful", floatval($convertedAmount) . " " . $response_gateway['response'][0]['currency'] . " | " . ($response_gateway['response'][0]['name'] ?? 'bKash Merchant') . " | " . $matched_trxid, "success", ['brand_id' => $txnBrandId, 'tx_ref' => $transaction_id]);
+                                                        }
+                                                        if (function_exists('pp_dispatch_verified_ipn_and_email')) {
+                                                            pp_dispatch_verified_ipn_and_email($transaction_id, $response_gateway['response'][0], $response_brand['response'][0] ?? $global_response_brand['response'][0] ?? [], $sender_num, $matched_trxid);
+                                                        }
+                                                        echo json_encode(['status' => "true", 'title' => 'Payment Verified', 'message' => 'Your bKash Merchant payment has been automatically verified.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $matched_trxid, 'sender' => $sender_num]);
+                                                    }
+                                                } else {
+                                                    $txn_id = $response_transaction['response'][0]['id'];
+                                                    if (function_exists('ppAuthThrottle') && !ppAuthThrottle('verify-fail', $transaction_id.'|'.($_SERVER['REMOTE_ADDR'] ?? ''), 10, 900)) {
+                                                        echo json_encode(['status' => "false", 'title' => 'Too Many Attempts', 'message' => 'Too many failed verification attempts. Please wait 15 minutes and try again.']);
+                                                        exit;
+                                                    }
+                                                    $vAttempts = (int)($_SESSION['verify_attempt_'.$txn_id] ?? 0);
+                                                    $bmAmtMsg = 'Please pay exactly ' . number_format($expectedUniqueAmt, 2, '.', '') . ' ' . $response_gateway['response'][0]['currency'] . ' and try again in a few seconds.';
+                                                    if (!pp_gateway_allows_unmatched_pending($response_gateway['response'][0])) {
+                                                        echo json_encode(['status' => "false", 'title' => 'Waiting for Payment', 'message' => $bmAmtMsg]);
+                                                    } elseif ($vAttempts < 2) {
+                                                        $_SESSION['verify_attempt_'.$txn_id] = $vAttempts + 1;
+                                                        echo json_encode(['status' => "false", 'title' => 'Waiting for Payment', 'message' => $bmAmtMsg]);
+                                                    } else {
+                                                        unset($_SESSION['verify_attempt_'.$txn_id]);
+                                                        $senderForPending = ($postedPhone !== '') ? $postedPhone : '--';
+                                                        $postedTrxForPending = trim(escape_string($_POST['trxid'] ?? ''));
+                                                        $trxForPending = ($postedTrxForPending !== '' && $postedTrxForPending !== '--') ? $postedTrxForPending : '--';
+                                                        $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','sender','trx_id','updated_date'];
+                                                        $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize((string)$expectedUniqueAmt), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $senderForPending, $trxForPending, getCurrentDatetime('Y-m-d H:i:s')];
+                                                        $ppPendingResult = ppMarkPaymentPending($response_transaction['response'][0], array_combine($columns, $values));
+                                                        if ($ppPendingResult !== 'ok') {
+                                                            echo json_encode(['status' => "false", 'title' => 'Payment Already Processed', 'message' => 'This payment has already been processed. Please refresh the page.']);
+                                                            exit;
+                                                        }
+                                                        if (function_exists('addNotification')) {
+                                                            addNotification("Payment Pending Review", floatval($expectedUniqueAmt) . " " . $response_gateway['response'][0]['currency'] . " | " . ($response_gateway['response'][0]['name'] ?? 'bKash Merchant') . " | " . $senderForPending, "warning", ['brand_id' => $txnBrandId, 'tx_ref' => $transaction_id]);
+                                                        }
+                                                        echo json_encode(['status' => "pending", 'title' => 'Payment Submitted', 'message' => 'Your payment is under review. Please wait for confirmation.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id]);
+                                                    }
+                                                }
                                             } else {
                                                 $trxid = preg_replace('/\s+/', '', escape_string($_POST['trxid'] ?? ''));
 
@@ -10096,8 +10247,14 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                             } else {
                                                                 unset($_SESSION['verify_attempt_'.$txn_id]);
                                                                 
-                                                                $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','trx_id','updated_date'];
-                                                                $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                                                                $pendingTrxPhone = trim(escape_string($_POST['mobile_number'] ?? ''));
+                                                                if ($pendingTrxPhone !== '') {
+                                                                    $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','sender','trx_id','updated_date'];
+                                                                    $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $pendingTrxPhone, $trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                                                                } else {
+                                                                    $columns = ['processing_fee','discount_amount','local_net_amount','local_currency','gateway_id','sender_key','status','trx_id','updated_date'];
+                                                                    $values  = [money_sanitize($totalProcessingFee), money_sanitize($totalDiscount), money_sanitize($convertedAmount), $response_gateway['response'][0]['currency'], $gateway_id, $gateway_info['sender_key'], 'pending', $trxid, getCurrentDatetime('Y-m-d H:i:s')];
+                                                                }
                                                                 $ppPendingResult = ppMarkPaymentPending($response_transaction['response'][0], array_combine($columns, $values));
                                                                 if ($ppPendingResult !== 'ok') {
                                                                     echo json_encode(['status' => "false", 'title' => $ppPendingResult === 'duplicate' ? 'Duplicate Transaction ID' : 'Payment Already Processed', 'message' => $ppPendingResult === 'duplicate' ? 'This Transaction ID has already been used.' : 'This payment has already been processed. Please refresh the page.']);

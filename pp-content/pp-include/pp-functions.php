@@ -1270,20 +1270,28 @@
                 [
                     'type'     => 'Merchant',
                     'priority' => 80,
-                    'pattern'  => '/You have received payment Tk ([\d,.]+) from (\d+)\.(?:\s*Ref[:\-]?\s*(\S+))? Fee Tk ([\d,.]+)\. Balance Tk ([\d,.]+)\. TrxID ([A-Z0-9]+) at ([\d\/:\s]+)/i',
+                    'pattern'  => '/You have received payment\.?\s+(?:of\s+)?Tk\.?\s*([\d,]+(?:\.\d{1,2})?)\s+from\s+(\d+)\.(?:\s*Ref[:\-]?\s*(.+?))?\s*Fee Tk\.?\s*([\d,]+(?:\.\d{1,2})?)\.\s*Balance Tk\.?\s*([\d,]+(?:\.\d{1,2})?)\.\s*TrxID[:\s]+([A-Z0-9]+)(?:\s+at\s+([\d\/:\s]+))?/i',
                     'map'      => ['amount', 'sender', 'ref', 'fee', 'balance', 'trxid', 'datetime']
                 ],
                 [
                     'type'     => 'Merchant',
                     'priority' => 78,
-                    'pattern'  => '/\AYou have received payment(?: of)? Tk\.?\s*([\d,.]+)\.(?:\s*Ref[:\-]?\s*(\S+)\.)?\s*Fee Tk\.?\s*([\d,.]+)\.\s*Balance Tk\.?\s*([\d,.]+)\.\s*TrxID\s+([A-Z0-9]+)(?:\s+at\s+([\d\/:\s]+))?(?:\s*[.!])?\z/i',
-                    'map'      => ['amount', 'ref', 'fee', 'balance', 'trxid', 'datetime']
+                    'pattern'  => '/You have received payment(?: of)? Tk\.?\s*([\d,]+(?:\.\d{1,2})?)\.?\s*(?:Ref[:\-]?\s*(.+?)\.\s*)?Fee Tk\.?\s*([\d,]+(?:\.\d{1,2})?)\.\s*Balance Tk\.?\s*([\d,]+(?:\.\d{1,2})?)\.\s*TrxID[:\s]+([A-Z0-9]+)(?:\s+at\s+([\d\/:\s]+))?/i',
+                    'map'      => ['amount', 'ref', 'fee', 'balance', 'trxid', 'datetime'],
+                    'default_sender' => '--'
                 ],
                 
                 [
+                    'type'     => 'Merchant',
+                    'priority' => 72,
+                    'pattern'  => '/received\s+payment.*?Tk\.?\s*([\d,]+(?:\.\d{1,2})?)(?:.*?from\s*(\d+))?.*?TrxID[:\s]+([A-Z0-9]+)/i',
+                    'map'      => ['amount', 'sender', 'trxid'],
+                    'default_sender' => '--'
+                ],
+                [
                     'type'     => 'Personal',
                     'priority' => 70,
-                    'pattern'  => '/(?:received|Cash In|payment).*?Tk\s*([\d,.]+).*?from\s*(\d+).*?TrxID\s*([A-Z0-9]+)/i',
+                    'pattern'  => '/(?:received|Cash In)(?!\s+payment).*?Tk\.?\s*([\d,]+(?:\.\d{1,2})?).*?from\s*(\d+).*?TrxID[:\s]+([A-Z0-9]+)/i',
                     'map'      => ['amount', 'sender', 'trxid']
                 ],
             ],
@@ -1320,7 +1328,7 @@
                 [
                     'type'     => 'Personal',
                     'priority' => 100,
-                    'pattern'  => '/Tk([\d,.]+) received from A\/C:([*\d]+) Fee:Tk([\d,.]+)\, Your A\/C Balance: Tk([\d,.]+) TxnId:([A-Z0-9]+)(?: Date:([\w\-:\s]+))?/i',
+                    'pattern'  => '/Tk(?:\.\s+|\s+)?([\d,]+(?:\.\d{1,2})?)\s+received\s+from\s+(?:[A-Za-z0-9\s]+\s+)?A\/C\s*[:#]?\s*([*\d]+)(?:\s+through\s+[A-Za-z0-9\s]+)?[.,]?\s*Fee\s*:\s*Tk(?:\.\s+|\s+)?([\d,.]*\d)[.,]?\s*(?:Your\s+A\/C\s+Balance|NetBal)\s*:\s*Tk(?:\.\s+|\s+)?([\d,]+(?:\.\d{1,2})?)[.,]?\s*T(?:xn|rx)I[dD]\s*:\s*([A-Z0-9]+)(?:\s*(?:Date\s*:|at)\s*([0-9]{1,2}[-\/][A-Za-z0-9]{2,3}[-\/][0-9]{2,4}\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\s*[AP]M)?))?/i',
                     'map'      => ['amount', 'sender', 'fee', 'balance', 'trxid', 'datetime']
                 ],
                 
@@ -1333,14 +1341,20 @@
                 [
                     'type'     => 'Personal',
                     'priority' => 90,
-                    'pattern'  => '/Cash in Tk([\d,.]+) from ([*\d]+) is successful\. Fee Tk([\d,.]+)\. Balance Tk([\d,.]+)\. TxnId:([A-Z0-9]+)(?: Date:([\w\-:\s]+))?/i',
+                    'pattern'  => '/Cash in Tk\.?\s*([\d,.]+) from ([*\d]+) is successful\. Fee Tk\.?\s*([\d,.]+)\. Balance Tk\.?\s*([\d,.]+)\. TxnId:\s*([A-Z0-9]+)(?: Date:\s*([\w\-:\s]+))?/i',
                     'map'      => ['amount', 'sender', 'fee', 'balance', 'trxid', 'datetime']
+                ],
+                [
+                    'type'     => 'Personal',
+                    'priority' => 85,
+                    'pattern'  => '/Tk\.?\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+)?received\s+from\s+(?:[A-Za-z0-9\s]+\s+)?(?:A\/C\s*[:#]?\s*)?([*\d]+).*?T(?:xn|rx)I[dD]\s*:\s*([A-Z0-9]+)/i',
+                    'map'      => ['amount', 'sender', 'trxid']
                 ],
                 
                 [
                     'type'     => 'Personal',
                     'priority' => 80,
-                    'pattern'  => '/(?:received|Cash in).*?Tk\s*([\d,.]+).*?(?:from|A\/C:).*?([*\d]+).*?T(?:xn|rx)I[dD]:.*?([A-Z0-9]+)/i',
+                    'pattern'  => '/(?:received|Cash in).*?Tk\.?\s*([\d,.]+).*?(?:from|A\/C:)\s*([*\d]+).*?T(?:xn|rx)I[dD]\s*:\s*([A-Z0-9]+)/i',
                     'map'      => ['amount', 'sender', 'trxid']
                 ],
                 [
@@ -1643,6 +1657,8 @@
                 if (isset($format['review_reason'])) {
                     $data['sender'] = '--';
                     $data['review_reason'] = $format['review_reason'];
+                } elseif (isset($format['default_sender']) && (!isset($data['sender']) || $data['sender'] === '' || $data['sender'] === null)) {
+                    $data['sender'] = $format['default_sender'];
                 }
 
                 
@@ -2073,6 +2089,200 @@
             }
         } catch (Throwable $e) {
             return $baseAmount;
+        }
+    }
+
+    function pp_sms_table_has_brand_id(): bool {
+        global $db_prefix;
+        static $has = null;
+        if ($has !== null) return $has;
+        try {
+            $db = connectDatabase();
+            $st = $db->query("SHOW COLUMNS FROM `{$db_prefix}sms_data` LIKE 'brand_id'");
+            $has = ($st && $st->fetch() !== false);
+        } catch (Throwable $e) {
+            $has = false;
+        }
+        return $has;
+    }
+
+    function pp_is_bkash_merchant_gateway(array $gatewayInfo): bool {
+        return strtolower(trim((string)($gatewayInfo['sender_key'] ?? ''))) === 'bkash'
+            && strtolower(trim((string)($gatewayInfo['sender_type'] ?? ''))) === 'merchant';
+    }
+
+    function pp_bkash_merchant_effective_verify_method(array $gatewayInfo, array $options): string {
+        $raw = trim((string)($options['verification_method'] ?? ''));
+        if (pp_is_bkash_merchant_gateway($gatewayInfo)) {
+            if ($raw === '' || $raw === '--') {
+                return 'trxid';
+            }
+            if ($raw === 'number_amount' || $raw === 'auto_amount') {
+                return 'auto_amount';
+            }
+            return 'trxid';
+        }
+        return ($raw !== '' && $raw !== '--') ? $raw : 'number_amount';
+    }
+
+    function pp_resolve_bkash_merchant_unique_amount(array $txn, string $gatewayId, array $gatewayInfo, array $options, float $baseAmount): float {
+        global $db_prefix;
+        if (!pp_is_bkash_merchant_gateway($gatewayInfo)) return $baseAmount;
+        if (pp_bkash_merchant_effective_verify_method($gatewayInfo, $options) !== 'auto_amount') return $baseAmount;
+
+        $txnId = (int)($txn['id'] ?? 0);
+        $txnRef = trim((string)($txn['ref'] ?? ''));
+        $brandId = trim((string)($txn['brand_id'] ?? ($txn['brandId'] ?? '')));
+        if ($brandId === '' || $gatewayId === '') return $baseAmount;
+
+        $baseTaka = (int)ceil($baseAmount - 0.0001);
+        if ($baseTaka < 1) $baseTaka = 1;
+        $baseStr = number_format($baseAmount, 2, '.', '');
+
+        $inMeta = $txn['metadata'] ?? null;
+        if (is_string($inMeta)) {
+            $inMeta = json_decode($inMeta, true);
+        }
+        if (is_array($inMeta) && !empty($inMeta['_bkash_m_unique_amount'])
+            && ($inMeta['_bkash_m_unique_gw'] ?? '') === $gatewayId
+            && ($inMeta['_bkash_m_unique_base'] ?? '') === $baseStr) {
+            $savedVal = (float)$inMeta['_bkash_m_unique_amount'];
+            if ($savedVal >= $baseTaka && ($savedVal - $baseTaka) <= 50) {
+                return $savedVal;
+            }
+        }
+
+        try {
+            $db = connectDatabase();
+            if ($txnId <= 0 && $txnRef !== '') {
+                $idStmt = $db->prepare("SELECT id FROM `{$db_prefix}transaction` WHERE ref = ? AND brand_id = ? LIMIT 1");
+                $idStmt->execute([$txnRef, $brandId]);
+                $txnId = (int)$idStmt->fetchColumn();
+            }
+            if ($txnId <= 0) return $baseAmount;
+
+            $lockKey = hash('sha256', 'bkash-m-uniq:' . $db_prefix . ':' . $brandId . ':' . $gatewayId);
+            $lockStmt = $db->prepare('SELECT GET_LOCK(?, 3)');
+            $lockStmt->execute([$lockKey]);
+            $locked = ((int)$lockStmt->fetchColumn() === 1);
+
+            try {
+                $selfStmt = $db->prepare("SELECT metadata FROM `{$db_prefix}transaction` WHERE id = ? LIMIT 1");
+                $selfStmt->execute([$txnId]);
+                $freshMetaRaw = $selfStmt->fetchColumn();
+                $meta = is_string($freshMetaRaw) ? json_decode($freshMetaRaw, true) : [];
+                if (!is_array($meta)) $meta = [];
+
+                if (!empty($meta['_bkash_m_unique_amount'])
+                    && ($meta['_bkash_m_unique_gw'] ?? '') === $gatewayId
+                    && ($meta['_bkash_m_unique_base'] ?? '') === $baseStr) {
+                    $savedVal = (float)$meta['_bkash_m_unique_amount'];
+                    if ($savedVal >= $baseTaka && ($savedVal - $baseTaka) <= 50) {
+                        return $savedVal;
+                    }
+                }
+
+                $winMin = isset($options['payment_window']) ? (int)$options['payment_window'] : 15;
+                $winSec = max(5, min(60, $winMin)) * 60;
+                $cutoff = gmdate('Y-m-d H:i:s', time() - $winSec);
+                $stmt = $db->prepare("SELECT id, amount, local_net_amount, gateway_id, metadata FROM `{$db_prefix}transaction`
+                    WHERE brand_id = ? AND id <> ? AND status = 'initiated' AND updated_date >= ?");
+                $stmt->execute([$brandId, $txnId, $cutoff]);
+                $usedTaka = [];
+                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    $rMeta = json_decode((string)($row['metadata'] ?? ''), true);
+                    if (is_array($rMeta) && !empty($rMeta['_bkash_m_unique_amount'])
+                        && ($rMeta['_bkash_m_unique_gw'] ?? '') === $gatewayId) {
+                        $usedTaka[(int)round((float)$rMeta['_bkash_m_unique_amount'])] = true;
+                    } elseif ((string)($row['gateway_id'] ?? '') === $gatewayId) {
+                        $rawNet = (string)($row['local_net_amount'] ?? '');
+                        $rAmt = ($rawNet !== '' && $rawNet !== '--') ? (float)$rawNet : (float)($row['amount'] ?? 0);
+                        if ($rAmt > 0) $usedTaka[(int)round($rAmt)] = true;
+                    }
+                }
+
+                $chosenTaka = $baseTaka;
+                for ($off = 0; $off <= 200; $off++) {
+                    if (!isset($usedTaka[$baseTaka + $off])) {
+                        $chosenTaka = $baseTaka + $off;
+                        break;
+                    }
+                }
+
+                $chosenStr = number_format((float)$chosenTaka, 2, '.', '');
+                $meta['_bkash_m_unique_amount'] = $chosenStr;
+                $meta['_bkash_m_unique_gw'] = $gatewayId;
+                $meta['_bkash_m_unique_base'] = $baseStr;
+
+                $upd = $db->prepare("UPDATE `{$db_prefix}transaction` SET metadata = ?, updated_date = ? WHERE id = ?");
+                $upd->execute([json_encode($meta, JSON_UNESCAPED_UNICODE), getCurrentDatetime('Y-m-d H:i:s'), $txnId]);
+
+                return (float)$chosenStr;
+            } finally {
+                if ($locked) {
+                    $rel = $db->prepare('SELECT RELEASE_LOCK(?)');
+                    $rel->execute([$lockKey]);
+                }
+            }
+        } catch (Throwable $e) {
+            return $baseAmount;
+        }
+    }
+
+    function pp_dispatch_verified_ipn_and_email(string $transactionId, array $gatewayRow, array $brandRow, string $sender, string $trxId): void {
+        global $db_prefix;
+        $refreshed = json_decode(getData($db_prefix . 'transaction', 'WHERE ref = "' . escape_string($transactionId) . '"'), true);
+        if (empty($refreshed['status']) || empty($refreshed['response'][0])) {
+            return;
+        }
+        $txnRow = $refreshed['response'][0];
+        $metadata = json_decode((string)($txnRow['metadata'] ?? ''), true);
+        if (!is_array($metadata)) {
+            $metadata = [];
+        }
+        $tz = (!empty($brandRow['timezone']) && $brandRow['timezone'] !== '--') ? $brandRow['timezone'] : 'Asia/Dhaka';
+        $ipnData = [
+            'customer_name'    => $txnRow['c_name'] ?? '',
+            'customer_email'   => $txnRow['c_email'] ?? '',
+            'customer_number'  => $txnRow['c_number'] ?? '',
+            'payment_method'   => $gatewayRow['name'] ?? '',
+            'amount'           => $txnRow['amount'] ?? '',
+            'fee'              => $txnRow['processing_fee'] ?? '0',
+            'refund_amount'    => $txnRow['refund_amount'] ?? '0',
+            'total'            => $txnRow['total'] ?? '',
+            'currency'         => $txnRow['currency'] ?? '',
+            'discount_amount'  => $txnRow['discount_amount'] ?? '0',
+            'local_net_amount' => $txnRow['local_net_amount'] ?? '',
+            'local_currency'   => $txnRow['local_currency'] ?? '',
+            'metadata'         => $metadata,
+            'sender'           => $sender,
+            'transaction_id'   => $trxId,
+            'status'           => $txnRow['status'] ?? '',
+            'date'             => convertUTCtoUserTZ($txnRow['created_date'] ?? '', $tz, 'M d, Y h:i A'),
+        ];
+        if (function_exists('sendCustomerEmailReceipt')) {
+            sendCustomerEmailReceipt($ipnData, $brandRow);
+        }
+        $webhookUrl = (string)($txnRow['webhook_url'] ?? '');
+        if ($webhookUrl !== '' && $webhookUrl !== '--' && function_exists('sendIPNMulti')) {
+            $payload = json_encode($ipnData, JSON_UNESCAPED_UNICODE);
+            $jobId = rand();
+            $jobs = [[
+                'id'      => $jobId,
+                'url'     => $webhookUrl,
+                'payload' => json_decode((string)$payload, true),
+            ]];
+            $results = sendIPNMulti($jobs);
+            $code = (int)($results[$jobId] ?? 0);
+            $delivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($code) : ($code >= 200 && $code < 300);
+            if (!$delivered) {
+                $nowStr = getCurrentDatetime('Y-m-d H:i:s');
+                insertData(
+                    $db_prefix . 'webhook_log',
+                    ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'],
+                    [rand(), $brandRow['brand_id'] ?? ($txnRow['brand_id'] ?? ''), $payload, $webhookUrl, $nowStr, $nowStr]
+                );
+            }
         }
     }
 
@@ -4496,7 +4706,27 @@
                 $personalNumber = $data['options']['mobile_number'] ?? '';
                 $mobileLength = (strpos(strtolower($slug), 'rocket') !== false) ? 12 : 11;
                 
-                $verification_method = (!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount';
+                $bmGatewayInfoForCheckout = [
+                    'sender_key' => (strpos(strtolower($slug), 'bkash') !== false) ? 'bkash' : '',
+                    'sender_type' => ($appType === 'merchant') ? 'Merchant' : ucfirst($appType),
+                ];
+                $verification_method = function_exists('pp_bkash_merchant_effective_verify_method')
+                    ? pp_bkash_merchant_effective_verify_method($bmGatewayInfoForCheckout, $options)
+                    : ((!empty($options['verification_method']) && $options['verification_method'] !== '--') ? $options['verification_method'] : 'number_amount');
+
+                $bmPayableAmount = (float)($data['transaction']['local_net_amount'] ?? 0);
+                if ($verification_method === 'auto_amount' && function_exists('pp_resolve_bkash_merchant_unique_amount')) {
+                    $bmPayableAmount = pp_resolve_bkash_merchant_unique_amount(
+                        $data['transaction'] ?? [],
+                        (string)($data['gateway']['gateway_id'] ?? ''),
+                        $bmGatewayInfoForCheckout,
+                        $options,
+                        $bmPayableAmount
+                    );
+                    $amount = money_round($bmPayableAmount, 2).' '.$data['transaction']['local_currency'];
+                    $bmAmtClean = (floor($bmPayableAmount) == $bmPayableAmount) ? number_format($bmPayableAmount, 0, '.', '') : number_format($bmPayableAmount, 2, '.', '');
+                    $step3text = 'কপি করা ' . $numberTextBn . ' নম্বর পেস্ট করুন এবং ঠিক <strong>৳' . $bmAmtClean . '</strong> ' . $step2action . ' করুন।';
+                }
 
                 $cartIconSVG = $bkashBrandedHeader
                     ? '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="3 4.5 19.5 17" fill="none"><polygon points="4.6,9.2 17.4,9.2 15.8,15.8 6.8,15.8" fill="#f4e4d1"/><path d="M21 6.5h-2.8l-2.3 9.3H6.7L4.4 9.2h11.3" stroke="#9c6114" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8.6" cy="19.1" r="1.25" fill="#9c6114"/><circle cx="14.9" cy="19.1" r="1.25" fill="#9c6114"/></svg>'
@@ -5670,8 +5900,12 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="zini-total-amount" style="font-family: \'Inter\', sans-serif !important; font-weight: 500 !important;">
-                            <span style="margin-right: 3px; font-weight: 500 !important; font-size: 0.88em !important;">৳</span>'.(floor((float)money_round($data['transaction']['local_net_amount'], 2)) == (float)money_round($data['transaction']['local_net_amount'], 2) ? number_format((float)money_round($data['transaction']['local_net_amount'], 2), 0, '.', '') : money_round($data['transaction']['local_net_amount'], 2)).'
+                        ';
+                        $bmHeaderAmtVal = (isset($verification_method) && $verification_method === 'auto_amount' && isset($bmPayableAmount))
+                            ? (float)$bmPayableAmount
+                            : (float)money_round($data['transaction']['local_net_amount'], 2);
+                        echo '<div class="zini-total-amount" style="font-family: \'Inter\', sans-serif !important; font-weight: 500 !important;">
+                            <span style="margin-right: 3px; font-weight: 500 !important; font-size: 0.88em !important;">৳</span>'.(floor($bmHeaderAmtVal) == $bmHeaderAmtVal ? number_format($bmHeaderAmtVal, 0, '.', '') : money_round($bmHeaderAmtVal, 2)).'
                         </div>
                     </div>
                     ';
@@ -5683,7 +5917,7 @@
                     ';
 
 
-                if ($verification_method === 'number_amount') {
+                if ($verification_method === 'number_amount' || $verification_method === 'auto_amount') {
                     
                     echo '
                     <div id="zini-step1">
@@ -6151,7 +6385,7 @@
                             .zini-cancel-msg { font-size: 16px; line-height: 1.35; }
                         }
                     </style>
-                    <div id="zini-step-cancel" class="d-none" style="display:flex; flex-direction:column; flex:1;">
+                    <div id="zini-step-cancel" class="d-none">
                         <div class="zini-pink-body zini-step1-body">
                             <svg class="zini-cancel-ico" xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M18 11V6a1.5 1.5 0 0 0-3 0"/>
@@ -6193,12 +6427,14 @@
                             bkashCancelInstant = !!instant;
                             prevVisibleEls = [];
                             const onStep1 = !!(step1El && !step1El.classList.contains("d-none") && getComputedStyle(step1El).display !== "none");
-                            if (card && onStep1) {
-                                step1CardHeight = card.getBoundingClientRect().height;
+                            const liveCardH = card ? card.getBoundingClientRect().height : 0;
+                            if (card && onStep1 && liveCardH > 0) {
+                                step1CardHeight = liveCardH;
                             }
+                            const targetCancelH = step1CardHeight > 0 ? step1CardHeight : 0;
                             if (card) {
-                                if (step1CardHeight > 0) {
-                                    card.style.height = step1CardHeight + "px";
+                                if (targetCancelH > 0) {
+                                    card.style.height = targetCancelH + "px";
                                 } else {
                                     card.style.removeProperty("height");
                                 }
@@ -6212,16 +6448,20 @@
                             const cancelBody = cancelStep.querySelector(".zini-pink-body");
                             if (cancelBody) {
                                 cancelBody.style.padding = "24px 32px";
-                                cancelBody.style.minHeight = step1CardHeight > 0 ? "0" : "260px";
+                                cancelBody.style.minHeight = targetCancelH > 0 ? "0" : "356px";
                                 cancelBody.style.flex = "1";
                             }
                             prevVisibleEls.forEach(function(el) { el.classList.add("d-none"); });
+                            cancelStep.style.display = "flex";
+                            cancelStep.style.flexDirection = "column";
+                            cancelStep.style.flex = "1";
                             cancelStep.classList.remove("d-none");
                             try { window.scrollTo(0, 0); } catch (e) {}
                         };
 
                         window.dismissBkashCancel = function() {
                             cancelStep.classList.add("d-none");
+                            cancelStep.style.removeProperty("display");
                             prevVisibleEls.forEach(function(el) { el.classList.remove("d-none"); });
                             prevVisibleEls = [];
                             if (card) card.style.removeProperty("height");
@@ -6240,7 +6480,10 @@
                 }
                 
                 if (!empty($data['options']['qr_code'])) {
-                    $qrNetAmt = (floor((float)money_round($data['transaction']['local_net_amount'], 2)) == (float)money_round($data['transaction']['local_net_amount'], 2)) ? number_format((float)money_round($data['transaction']['local_net_amount'], 2), 0, '.', '') : money_round($data['transaction']['local_net_amount'], 2);
+                    $qrAmtSource = (isset($verification_method) && $verification_method === 'auto_amount' && isset($bmPayableAmount))
+                        ? (float)$bmPayableAmount
+                        : (float)money_round($data['transaction']['local_net_amount'], 2);
+                    $qrNetAmt = (floor($qrAmtSource) == $qrAmtSource) ? number_format($qrAmtSource, 0, '.', '') : money_round($qrAmtSource, 2);
                     echo '
                     <style>
                         @keyframes ppQrPop { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -6935,6 +7178,7 @@
                                             createToast({
                                                 title: data.title || "Verification Failed",
                                                 description: data.message || "Could not verify. Try again.",
+                                                type: (data.title && /waiting|pending/i.test(data.title)) ? "warning" : "error",
                                                 svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d63939" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 9v4" /><path d="M12 16v.01" /></svg>`,
                                                 timeout: 3000,
                                                 top: 20

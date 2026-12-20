@@ -628,12 +628,6 @@ if (!defined('Profess0rPay_INIT')) {
         document.getElementById('update-action-container').style.display = 'none';
         document.getElementById('update-progress-container').style.display = 'block';
 
-        function showToast(ok, title, desc) {
-            if (typeof createToast !== 'function') return;
-            var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + (ok ? '#2563eb' : '#dc2626') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/>' + (ok ? '<path d="M9 12l2 2l4 -4"/>' : '<path d="M12 9v4"/><path d="M12 16v.01"/>') + '</svg>';
-            createToast({ title: title, description: desc, svg: svg, timeout: 6000, top: 70 });
-        }
-
         function showError(msg) {
             var st = document.getElementById('update-status-text');
             var bar = document.getElementById('update-progress-bar');
@@ -755,6 +749,12 @@ if (!defined('Profess0rPay_INIT')) {
                 showError('Could not confirm the update. Reload the update page before retrying.');
             }
         });
+    }
+
+    function showToast(ok, title, desc) {
+        if (typeof createToast !== 'function') return;
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + (ok ? '#2563eb' : '#dc2626') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/>' + (ok ? '<path d="M9 12l2 2l4 -4"/>' : '<path d="M12 9v4"/><path d="M12 16v.01"/>') + '</svg>';
+        createToast({ title: title, description: desc, svg: svg, timeout: 6000, top: 70 });
     }
 
     window.startUpdateSequence = startUpdateSequence;

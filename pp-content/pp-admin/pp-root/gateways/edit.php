@@ -60,12 +60,14 @@
                     }
 
                     if(($gatewayInfo['gateway_type'] ?? '') == 'automation'){
+                        $isBkashMerchant = function_exists('pp_is_bkash_merchant_gateway') && pp_is_bkash_merchant_gateway($gatewayInfo);
                         $extraFields = [];
                         $extraFields[] = [
                             'name'  => 'verification_method',
                             'label' => 'Payment Verification Method',
                             'type'  => 'verification_radio',
-                            'value' => 'number_amount',
+                            'value' => $isBkashMerchant ? 'trxid' : 'number_amount',
+                            'is_bkash_merchant' => $isBkashMerchant,
                             'required' => true,
                             'full_width' => true,
                             '_tab' => 'verification'
@@ -372,13 +374,28 @@
                 }
                 break;
             case 'verification_radio':
-                $curVerVal = ($value === 'trxid') ? 'trxid' : 'number_amount';
+                $isBkashMerchantRadio = !empty($field['is_bkash_merchant']);
+                if ($isBkashMerchantRadio) {
+                    if ($value === 'number_amount') {
+                        $curVerVal = 'auto_amount';
+                    } else {
+                        $curVerVal = in_array($value, ['trxid', 'auto_amount'], true) ? $value : 'trxid';
+                    }
+                } else {
+                    $curVerVal = ($value === 'trxid') ? 'trxid' : 'number_amount';
+                }
                 $trxChecked = $curVerVal === 'trxid' ? 'checked' : '';
                 $numChecked = $curVerVal === 'number_amount' ? 'checked' : '';
+                $autoAmtChecked = $curVerVal === 'auto_amount' ? 'checked' : '';
                 $fName = htmlspecialchars($field['name'], ENT_QUOTES, 'UTF-8');
                 echo '<div class="gwe-radio-grid">';
-                echo '<label class="gwe-radio-card"><input type="radio" name="'.$fName.'" value="number_amount" '.$numChecked.'><span class="gwe-radio-dot"></span><span><span class="gwe-radio-title d-block">Verify using Phone Number</span><span class="gwe-radio-desc d-block">Customer pays from a phone number. Verified automatically using SMS.</span></span></label>';
+                if (!$isBkashMerchantRadio) {
+                    echo '<label class="gwe-radio-card"><input type="radio" name="'.$fName.'" value="number_amount" '.$numChecked.'><span class="gwe-radio-dot"></span><span><span class="gwe-radio-title d-block">Verify using Phone Number</span><span class="gwe-radio-desc d-block">Customer pays from a phone number. Verified automatically using SMS.</span></span></label>';
+                }
                 echo '<label class="gwe-radio-card"><input type="radio" name="'.$fName.'" value="trxid" '.$trxChecked.'><span class="gwe-radio-dot"></span><span><span class="gwe-radio-title d-block">Verify using Transaction ID</span><span class="gwe-radio-desc d-block">Customer completes payment and enters the transaction ID to verify.</span></span></label>';
+                if ($isBkashMerchantRadio) {
+                    echo '<label class="gwe-radio-card"><input type="radio" name="'.$fName.'" value="auto_amount" '.$autoAmtChecked.'><span class="gwe-radio-dot"></span><span><span class="gwe-radio-title d-block">Auto Verify without TrxID (Unique Amount)</span><span class="gwe-radio-desc d-block">Concurrent same-amount checkouts auto-increment by +৳1 (e.g. 100 → 101 → 102) so payments verify automatically without TrxID or sender number.</span></span></label>';
+                }
                 echo '</div>';
                 break;
             case 'bank_verification_radio':
@@ -869,7 +886,7 @@
                         <?php if ($hasAccountTab): ?>
                         <div class="gwe-tab-pane<?= $defaultTab === 'account' ? ' is-active' : '' ?>" data-gwe-pane="account">
                             <div class="row g-3">
-                                <?php if($isApi): ?>
+                                <?php if($isApi && !preg_match('/(?:^|-)paystation$/i', (string)($slug ?? ''))): ?>
                                 <div class="col-md-6">
                                     <label class="form-label">IPN URL</label>
                                     <div class="gwe-field-box">

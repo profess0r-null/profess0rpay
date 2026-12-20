@@ -552,5 +552,13 @@
 
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
+    window.ppOpenNotificationDetail = function (n) {
+        if (!n || !drawer) return;
+        if (!drawer.open) {
+            try { drawer.showModal(); } catch (_) { drawer.setAttribute('open', ''); }
+        }
+        openDetail(n);
+    };
+
     refresh();
 })();
