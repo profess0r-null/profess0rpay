@@ -117,7 +117,8 @@ function ppStoreCompanionReceipt(PDO $db, string $prefix, array $receipt, bool $
         try {
             if ($reconcile) {
                 reconcileByLongestChain($receipt['device_id'], $receipt['sender_key'], $receipt['type']);
-            } elseif (!$checkBalance && $receipt['type'] === 'Bank' && function_exists('pp_try_auto_verify_pending_bank_sms')) {
+            }
+            if (($receipt['status'] ?? '') === 'approved' && $receipt['type'] === 'Bank' && function_exists('pp_try_auto_verify_pending_bank_sms')) {
                 pp_try_auto_verify_pending_bank_sms($receipt['sender_key'], $receipt['number'], $receipt['amount'], $receipt['trx_id']);
             }
         } catch (Throwable $error) {

@@ -2596,7 +2596,7 @@
             $cutoff = gmdate('Y-m-d H:i:s', time() - $validHours * 3600);
             if ($receivedAt < $cutoff) continue;
             $receivedTs = strtotime($receivedAt . ' UTC');
-            $receivedGrace = $receivedTs ? gmdate('Y-m-d H:i:s', $receivedTs + 15) : $receivedAt;
+            $receivedGrace = $receivedTs ? gmdate('Y-m-d H:i:s', $receivedTs + 60) : $receivedAt;
             $orders = $db->prepare("SELECT t.*, c.expected_amount AS bank_amount,
                     c.processing_fee AS bank_fee, c.discount_amount AS bank_discount
                 FROM `{$db_prefix}transaction` t
@@ -2735,7 +2735,7 @@
         if ($created === '' || $created === '--') return false;
         $brandId = (string)($order['brand_id'] ?? '');
         $createdTs = strtotime($created . ' UTC');
-        $createdGrace = $createdTs ? gmdate('Y-m-d H:i:s', $createdTs - 15) : $created;
+        $createdGrace = $createdTs ? gmdate('Y-m-d H:i:s', $createdTs - 60) : $created;
         $stmt = connectDatabase()->prepare("SELECT number, amount, trx_id, message FROM `{$db_prefix}sms_data`
             WHERE sender_key = ? AND type = 'Bank' AND status = 'approved'
               AND (brand_id = ? OR brand_id = '--' OR brand_id = '')
