@@ -1087,34 +1087,46 @@
             }
         }
         /* Unified modern breadcrumb / page-path across entire admin portal */
-        .root-print .page-pretitle,
-        .root-print .sms-breadcrumb {
+        .root-print .page-pretitle {
             display: inline-flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 2px;
-            margin: 0 0 6px !important;
+            gap: 4px;
+            margin: 0 0 10px !important;
             padding: 0;
-            font-size: 12.5px !important;
+            font-size: 14px !important;
             font-weight: 500 !important;
-            line-height: 1.4 !important;
+            line-height: 1.45 !important;
             letter-spacing: 0 !important;
             text-transform: none !important;
             color: var(--pp-dark-muted, #64748b) !important;
         }
+        .root-print .page-pretitle:not(:has(.breadcrumb)),
         .root-print .page-pretitle .breadcrumb,
-        .root-print .breadcrumb.breadcrumb-arrow {
-            display: inline-flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 0;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: transparent !important;
-            font-size: 12.5px !important;
+        .root-print .breadcrumb.breadcrumb-arrow,
+        .root-print .sms-breadcrumb,
+        .root-print .pp-breadcrumb,
+        .root-print [class$="-crumb"] {
+            display: inline-flex !important;
+            align-items: center !important;
+            flex-wrap: wrap !important;
+            gap: 6px !important;
+            margin: 0 0 10px !important;
+            padding: 6px 13px !important;
+            background: #f8fafc !important;
+            border: 1px solid #e2e8f0 !important;
+            border-radius: 9px !important;
+            font-size: 14px !important;
             font-weight: 500 !important;
+            line-height: 1.4 !important;
             text-transform: none !important;
             letter-spacing: 0 !important;
+            color: var(--pp-dark-muted, #475569) !important;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, .03) !important;
+        }
+        .root-print .page-pretitle .breadcrumb {
+            margin: 0 !important;
+            gap: 2px !important;
         }
         .root-print .breadcrumb .breadcrumb-item {
             display: inline-flex;
@@ -1123,57 +1135,108 @@
             color: var(--pp-dark-muted, #64748b) !important;
         }
         .root-print .breadcrumb .breadcrumb-item + .breadcrumb-item::before {
-            content: "›" !important;
+            content: "" !important;
+            display: inline-block !important;
             float: none !important;
-            padding: 0 7px !important;
-            font-size: 14px !important;
-            line-height: 1 !important;
-            color: #94a3b8 !important;
+            width: 14px !important;
+            height: 14px !important;
+            margin: 0 6px !important;
+            padding: 0 !important;
+            background-color: #94a3b8 !important;
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") no-repeat center / contain;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") no-repeat center / contain;
             opacity: .75;
         }
+        .root-print [class$="-crumb"] svg,
+        .root-print .pp-breadcrumb svg,
+        .root-print .sms-breadcrumb svg {
+            width: 14px !important;
+            height: 14px !important;
+            color: #94a3b8 !important;
+            opacity: .8;
+            flex-shrink: 0;
+        }
         .root-print .breadcrumb .breadcrumb-item a,
-        .root-print .sms-breadcrumb a {
-            color: var(--pp-dark-muted, #64748b) !important;
+        .root-print .sms-breadcrumb a,
+        .root-print .pp-breadcrumb a,
+        .root-print [class$="-crumb"] a {
+            display: inline-flex !important;
+            align-items: center !important;
+            padding: 2px 7px !important;
+            margin: -2px -4px !important;
+            border-radius: 6px !important;
+            color: var(--pp-dark-muted, #475569) !important;
             text-decoration: none !important;
-            transition: color .14s ease;
+            transition: color .14s ease, background-color .14s ease !important;
         }
         .root-print .breadcrumb .breadcrumb-item a:hover,
-        .root-print .sms-breadcrumb a:hover {
+        .root-print .sms-breadcrumb a:hover,
+        .root-print .pp-breadcrumb a:hover,
+        .root-print [class$="-crumb"] a:hover {
             color: #2563eb !important;
+            background-color: rgba(37, 99, 235, .08) !important;
+        }
+        .root-print .breadcrumb .breadcrumb-item.active,
+        .root-print .breadcrumb .breadcrumb-item.active a,
+        .root-print [class$="-crumb"] > span:last-child,
+        .root-print .pp-breadcrumb > span:last-child,
+        .root-print .sms-breadcrumb-current,
+        .root-print .pp-crumb-cur,
+        .root-print .pp-bc-cur {
+            color: var(--pp-dark-ink, #0f172a) !important;
+            font-weight: 600 !important;
+            background-color: transparent !important;
         }
         .root-print .breadcrumb .breadcrumb-item.active,
         .root-print .breadcrumb .breadcrumb-item.active a {
-            color: var(--pp-dark-ink, #334155) !important;
-            font-weight: 600 !important;
             pointer-events: none;
         }
-        .root-print .pp-crumb-sep {
-            padding: 0 6px;
+        .root-print .pp-crumb-sep,
+        .root-print .pp-bc-sep,
+        .root-print .sms-breadcrumb-sep {
+            padding: 0 4px;
             font-size: 14px;
             line-height: 1;
             color: #94a3b8;
             opacity: .75;
             user-select: none;
         }
-        .root-print .pp-crumb-cur {
-            color: var(--pp-dark-ink, #334155);
-            font-weight: 600;
+        [data-bs-theme="dark"] .root-print .page-pretitle:not(:has(.breadcrumb)),
+        [data-bs-theme="dark"] .root-print .page-pretitle .breadcrumb,
+        [data-bs-theme="dark"] .root-print .breadcrumb.breadcrumb-arrow,
+        [data-bs-theme="dark"] .root-print .sms-breadcrumb,
+        [data-bs-theme="dark"] .root-print .pp-breadcrumb,
+        [data-bs-theme="dark"] .root-print [class$="-crumb"] {
+            background: rgba(255, 255, 255, .04) !important;
+            border-color: #27272a !important;
+            box-shadow: none !important;
         }
         [data-bs-theme="dark"] .root-print .page-pretitle,
         [data-bs-theme="dark"] .root-print .sms-breadcrumb,
+        [data-bs-theme="dark"] .root-print .pp-breadcrumb,
+        [data-bs-theme="dark"] .root-print [class$="-crumb"],
         [data-bs-theme="dark"] .root-print .breadcrumb .breadcrumb-item,
         [data-bs-theme="dark"] .root-print .breadcrumb .breadcrumb-item a,
-        [data-bs-theme="dark"] .root-print .sms-breadcrumb a {
-            color: #94a3b8 !important;
+        [data-bs-theme="dark"] .root-print .sms-breadcrumb a,
+        [data-bs-theme="dark"] .root-print .pp-breadcrumb a,
+        [data-bs-theme="dark"] .root-print [class$="-crumb"] a {
+            color: #a1a1aa !important;
         }
         [data-bs-theme="dark"] .root-print .breadcrumb .breadcrumb-item a:hover,
-        [data-bs-theme="dark"] .root-print .sms-breadcrumb a:hover {
+        [data-bs-theme="dark"] .root-print .sms-breadcrumb a:hover,
+        [data-bs-theme="dark"] .root-print .pp-breadcrumb a:hover,
+        [data-bs-theme="dark"] .root-print [class$="-crumb"] a:hover {
             color: #60a5fa !important;
+            background-color: rgba(96, 165, 250, .12) !important;
         }
         [data-bs-theme="dark"] .root-print .breadcrumb .breadcrumb-item.active,
         [data-bs-theme="dark"] .root-print .breadcrumb .breadcrumb-item.active a,
-        [data-bs-theme="dark"] .root-print .pp-crumb-cur {
-            color: #e4e4e7 !important;
+        [data-bs-theme="dark"] .root-print [class$="-crumb"] > span:last-child,
+        [data-bs-theme="dark"] .root-print .pp-breadcrumb > span:last-child,
+        [data-bs-theme="dark"] .root-print .sms-breadcrumb-current,
+        [data-bs-theme="dark"] .root-print .pp-crumb-cur,
+        [data-bs-theme="dark"] .root-print .pp-bc-cur {
+            color: #f4f4f5 !important;
         }
         /* Unified right-side Filter Offcanvas Drawer across entire admin portal */
         .offcanvas.offcanvas-end {
@@ -2527,6 +2590,7 @@
             { label: 'Update History', group: 'System', desc: 'View previous system updates & version logs', url: base + '/system-update/history', nav: 'nav-item-system-settings', kw: 'update history past versions backup changelog' },
             { label: 'Import / Export', group: 'System', desc: 'Import system packages, themes & backups', url: base + '/system-settings/import', nav: 'nav-item-system-settings', kw: 'import export backup restore zip package migration' },
             { label: 'System Logs', group: 'System', desc: 'Server logs, audit events & diagnostic records', url: base + '/system-logs', nav: 'nav-item-system-logs', kw: 'system logs errors debug audit webhook php log' },
+            { label: 'Webhook Delivery Logs', group: 'System', desc: 'Inspect webhook payloads, HTTP codes & resend failed webhooks', url: base + '/system-logs/webhooks', nav: 'nav-item-system-logs', kw: 'webhook ipn delivery logs retry resend failed http callback' },
             { label: 'Activities & Audit Log', group: 'System', desc: 'Admin actions, payment approvals & audit trail', url: base + '/activities', nav: 'nav-item-system-logs', kw: 'activities activity audit log history who approved actions trail' },
             { label: 'Login & Active Sessions', group: 'System', desc: 'Active sign-in sessions, IP addresses & devices', url: base + '/activities?view=sessions', nav: 'nav-item-activities', kw: 'sessions login history active devices ip revoke sign in security' },
 
@@ -4564,7 +4628,18 @@
                 btn.classList.toggle('is-primary', !danger);
             }
         });
+        $(document).on('keydown', '#model-bulkAction.pp-bulk-modal .pp-bulk-opt', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                $(this).trigger('click');
+            }
+        });
+        $(document).on('show.bs.modal', '#model-bulkAction.pp-bulk-modal', function () {
+            resetPpBulkModal(this);
+        });
         $(document).on('hidden.bs.modal', '#model-bulkAction.pp-bulk-modal', function () {
+            const confirmEl = document.querySelector('#my-action-confirmation-btn');
+            if (confirmEl && confirmEl.value) return;
             resetPpBulkModal(this);
         });
 

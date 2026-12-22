@@ -121,7 +121,7 @@ echo str_replace(
     <div class="container-xl ad-head" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-                <div class="page-pretitle">Extensions / Addons</div>
+                <div class="page-pretitle">Administration<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">Addons</span></div>
                 <h2 class="ad-title">Addons</h2>
             </div>
             <div class="col-auto ms-auto d-print-none">

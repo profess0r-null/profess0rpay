@@ -155,7 +155,7 @@ echo str_replace(
         <div class="row g-2 align-items-center">
             <div class="col">
 
-                <div class="page-pretitle">Gateways</div>
+                <div class="page-pretitle">Overview<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">Gateways</span></div>
                 <h2 class="page-title">Gateways</h2>
             </div>
 

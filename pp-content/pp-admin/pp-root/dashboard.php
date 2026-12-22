@@ -993,6 +993,107 @@
         })();
         </script>
         <?php endif; ?>
+        <?php
+            $ppShowCronWarn = false;
+            $ppCronWarnTitle = '';
+            $ppCronWarnDesc  = '';
+            if ($userRole === 'admin' && canAccessPage($permArr, 'system_settings', $userRole) && hasPermission($permArr, 'system_settings', 'manage_cron', $userRole) && trim((string)get_env('cron-dashboard-warning')) === 'enabled') {
+                $ppDashCronKey  = trim((string)get_env('cron-job'));
+                $ppDashCronLast = trim((string)get_env('last-cron-invocation'));
+                $ppDashKeyValid = (bool)preg_match('/^[a-f0-9]{16,64}$/Di', $ppDashCronKey);
+                $ppDashHasRun   = ($ppDashCronLast !== '' && $ppDashCronLast !== '--');
+                $ppDashLastTs   = $ppDashHasRun ? strtotime($ppDashCronLast . ' UTC') : false;
+                $ppDashAgeSec   = ($ppDashLastTs !== false && $ppDashLastTs > 0) ? max(0, time() - $ppDashLastTs) : null;
+
+                if (!$ppDashKeyValid) {
+                    $ppShowCronWarn  = true;
+                    $ppCronWarnTitle = 'Cron Job key is not configured';
+                    $ppCronWarnDesc  = 'Generate your cron key and set up the 1-minute cron job so webhooks and automatic verification run properly.';
+                } elseif (!$ppDashHasRun) {
+                    $ppShowCronWarn  = true;
+                    $ppCronWarnTitle = 'Cron Job has never run yet';
+                    $ppCronWarnDesc  = 'Webhooks, auto-verification, and buyer redirects require the 1-minute cron job. Verify your command uses the real key (not <CRON_KEY>).';
+                } elseif ($ppDashAgeSec !== null && $ppDashAgeSec > 300) {
+                    $ppShowCronWarn = true;
+                    if ($ppDashAgeSec < 3600) {
+                        $ppAgeTxt = max(1, (int)floor($ppDashAgeSec / 60)) . ' min ago';
+                    } elseif ($ppDashAgeSec < 86400) {
+                        $ppAgeTxt = max(1, (int)floor($ppDashAgeSec / 3600)) . ' hr ago';
+                    } else {
+                        $ppAgeTxt = max(1, (int)floor($ppDashAgeSec / 86400)) . ' day(s) ago';
+                    }
+                    $ppCronWarnTitle = 'Cron Job has not run recently (last run ' . $ppAgeTxt . ')';
+                    $ppCronWarnDesc  = 'Webhooks and checkout redirects may stall. Check your server cron setup and ensure it uses your real cron key.';
+                }
+            }
+        ?>
+        <?php if ($ppShowCronWarn): ?>
+        <style>
+            #pp-dash-cron-warn {
+                position: relative;
+                display: none;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                padding: 11px 14px;
+                margin-bottom: 14px;
+                border-radius: 10px;
+                background: #fffbeb;
+                border: 1px solid #fde68a;
+                color: #92400e;
+                box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+            }
+            [data-bs-theme="dark"] #pp-dash-cron-warn {
+                background: rgba(217, 119, 6, .12);
+                border-color: rgba(245, 158, 11, .35);
+                color: #fcd34d;
+            }
+            .pp-cw-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+            .pp-cw-ico { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: rgba(217, 119, 6, .15); color: #d97706; flex-shrink: 0; }
+            [data-bs-theme="dark"] .pp-cw-ico { color: #fbbf24; }
+            .pp-cw-text { min-width: 0; flex: 1; }
+            .pp-cw-title { font-size: 13.5px; font-weight: 700; line-height: 1.35; }
+            .pp-cw-desc { font-size: 12.5px; opacity: .9; line-height: 1.4; margin-top: 2px; }
+            .pp-cw-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+            @media (max-width: 640px) {
+                #pp-dash-cron-warn { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+                .pp-cw-main { align-items: flex-start; padding-right: 32px; }
+                .pp-cw-actions { width: 100%; }
+                #pp-dash-cron-btn { width: 100%; height: 34px !important; }
+                #pp-dash-cron-close { position: absolute; top: 10px; right: 10px; }
+            }
+        </style>
+        <div id="pp-dash-cron-warn" role="alert">
+            <div class="pp-cw-main">
+                <span class="pp-cw-ico">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg>
+                </span>
+                <div class="pp-cw-text">
+                    <div class="pp-cw-title"><?= htmlspecialchars($ppCronWarnTitle, ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="pp-cw-desc"><?= htmlspecialchars($ppCronWarnDesc, ENT_QUOTES, 'UTF-8') ?></div>
+                </div>
+            </div>
+            <div class="pp-cw-actions">
+                <button type="button" id="pp-dash-cron-btn" class="btn btn-sm" style="height:30px;padding:0 12px;border-radius:7px;background:#d97706;color:#fff;border:none;font-size:12.5px;font-weight:600;cursor:pointer;" onclick="load_content('Cron Job','<?= htmlspecialchars($adminBaseUrl . '/system-settings/cron-job', ENT_QUOTES, 'UTF-8') ?>','nav-item-system-settings')">Check Cron</button>
+                <button type="button" id="pp-dash-cron-close" aria-label="Dismiss cron warning" style="width:28px;height:28px;border-radius:7px;border:1px solid rgba(217,119,6,.35);background:transparent;color:inherit;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;line-height:1;">&times;</button>
+            </div>
+        </div>
+        <script>
+        (function(){
+            var el = document.getElementById('pp-dash-cron-warn');
+            if (!el) return;
+            try { if (sessionStorage.getItem('pp_cron_warn_dismissed') === '1') return; } catch (_) {}
+            el.style.display = 'flex';
+            var cls = document.getElementById('pp-dash-cron-close');
+            if (cls) {
+                cls.addEventListener('click', function(){
+                    el.style.display = 'none';
+                    try { sessionStorage.setItem('pp_cron_warn_dismissed', '1'); } catch (_) {}
+                });
+            }
+        })();
+        </script>
+        <?php endif; ?>
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Overview &middot; <?= htmlspecialchars($todayLabel, ENT_QUOTES, 'UTF-8') ?></div>

@@ -576,7 +576,7 @@
     <div class="container-xl" style="max-width: 1120px;">
         <div class="row g-2 align-items-center">
             <div class="col">
-                <div class="page-pretitle">Account</div>
+                <div class="page-pretitle">Account<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">My Account</span></div>
                 <h2 class="page-title">My Account</h2>
             </div>
         </div>

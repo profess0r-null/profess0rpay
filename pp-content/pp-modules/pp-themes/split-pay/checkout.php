@@ -279,7 +279,7 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
     <?php endif; ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Anek+Bangla:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         :root {
@@ -292,7 +292,7 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             --sp-line-soft: #f1f5f9;
         }
         body {
-            font-family: 'Inter', 'Anek Bangla', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'Inter', 'Hind Siliguri', -apple-system, BlinkMacSystemFont, sans-serif;
             min-height: 100vh;
             <?php if ($hasBgImage): ?>
             background-image: url('<?= htmlspecialchars($bgImage, ENT_QUOTES, 'UTF-8') ?>');
@@ -317,19 +317,19 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
 
         .sp-card {
             width: 100%;
-            max-width: 960px;
+            max-width: 1180px;
             background: #ffffff;
             border-radius: 22px;
             box-shadow: 0 24px 60px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
             display: grid;
-            grid-template-columns: 410px 1fr;
-            min-height: 610px;
+            grid-template-columns: 450px 1fr;
+            min-height: 700px;
             overflow: hidden;
         }
 
         /* LEFT SUMMARY PANEL */
         .sp-left {
-            padding: 36px 34px 28px;
+            padding: 40px 38px 30px;
             border-right: 1px solid var(--sp-line-soft);
             display: flex;
             flex-direction: column;
@@ -349,9 +349,9 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             min-width: 0;
         }
         .sp-logo {
-            width: 42px;
-            height: 42px;
-            border-radius: 10px;
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
             object-fit: contain;
             background: #f8fafc;
             border: 1px solid var(--sp-line-soft);
@@ -359,16 +359,16 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             flex: none;
         }
         .sp-brand-name {
-            font-size: 16.5px;
+            font-size: 19px;
             font-weight: 600;
             color: var(--sp-ink);
             line-height: 1.25;
         }
         .sp-trx-id {
-            font-size: 12px;
+            font-size: 13px;
             color: var(--sp-subtle);
             margin-top: 3px;
-            max-width: 185px;
+            max-width: 220px;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -376,16 +376,16 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
         }
         .sp-trx-id:hover { color: var(--sp-accent); }
         .sp-expiry {
-            font-size: 12px;
+            font-size: 13px;
             color: var(--sp-muted);
-            margin-top: 4px;
+            margin-top: 5px;
             font-variant-numeric: tabular-nums;
             font-weight: 500;
         }
         .sp-expiry.is-warn { color: #b45309; font-weight: 600; }
         .sp-expiry.is-danger { color: #dc2626; font-weight: 600; }
         .sp-top-amount {
-            font-size: 17.5px;
+            font-size: 20px;
             font-weight: 700;
             color: var(--sp-ink);
             white-space: nowrap;
@@ -395,9 +395,9 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
         .sp-totals {
             display: flex;
             flex-direction: column;
-            gap: 12px;
-            padding-bottom: 26px;
-            margin-bottom: 24px;
+            gap: 14px;
+            padding-bottom: 28px;
+            margin-bottom: 26px;
             border-bottom: 1px solid var(--sp-line-soft);
         }
         .sp-row {
@@ -405,7 +405,7 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             align-items: center;
             justify-content: space-between;
             gap: 12px;
-            font-size: 14.5px;
+            font-size: 16px;
             color: var(--sp-muted);
         }
         .sp-row .val {
@@ -414,8 +414,9 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             font-variant-numeric: tabular-nums;
         }
         .sp-row.total {
-            padding-top: 12px;
+            padding-top: 14px;
             border-top: 1px solid var(--sp-line-soft);
+            font-size: 17px;
             font-weight: 600;
             color: var(--sp-ink);
         }
@@ -425,17 +426,17 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
         }
 
         .sp-section-lbl {
-            font-size: 11.5px;
+            font-size: 12.5px;
             font-weight: 600;
             letter-spacing: 0.06em;
             text-transform: uppercase;
             color: var(--sp-subtle);
-            margin-bottom: 14px;
+            margin-bottom: 16px;
         }
         .sp-cust-list {
             display: flex;
             flex-direction: column;
-            gap: 12px;
+            gap: 14px;
             margin-bottom: 28px;
         }
         .sp-cust-row {
@@ -443,7 +444,7 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             align-items: baseline;
             justify-content: space-between;
             gap: 14px;
-            font-size: 14px;
+            font-size: 15px;
         }
         .sp-cust-row .k { color: var(--sp-muted); flex: none; }
         .sp-cust-row .v {
@@ -465,58 +466,58 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
         .sp-foot-btn {
             display: inline-flex;
             align-items: center;
-            gap: 7px;
+            gap: 8px;
             border: 0;
             background: transparent;
             font-family: inherit;
-            font-size: 14px;
+            font-size: 15px;
             font-weight: 500;
             color: var(--sp-muted);
             cursor: pointer;
-            padding: 5px 8px;
+            padding: 6px 10px;
             border-radius: 8px;
             transition: background .15s, color .15s;
         }
         .sp-foot-btn:hover { background: #f8fafc; color: var(--sp-ink); }
         .sp-foot-btn.lang { color: var(--sp-accent); font-weight: 600; }
-        .sp-foot-btn svg { width: 16px; height: 16px; flex: none; }
+        .sp-foot-btn svg { width: 18px; height: 18px; flex: none; }
 
         /* RIGHT PAYMENT PANEL */
         .sp-right {
-            padding: 36px 36px 28px;
+            padding: 40px 40px 30px;
             display: flex;
             flex-direction: column;
         }
         .sp-right-title {
-            font-size: 18px;
+            font-size: 21px;
             font-weight: 700;
             color: var(--sp-ink);
-            margin-bottom: 18px;
+            margin-bottom: 20px;
         }
 
         .sp-cats {
             display: flex;
             align-items: center;
-            gap: 7px;
+            gap: 9px;
             flex-wrap: wrap;
-            margin-bottom: 18px;
+            margin-bottom: 20px;
         }
         .sp-cat-btn {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            height: 36px;
-            padding: 0 11px;
-            border-radius: 10px;
+            gap: 8px;
+            height: 42px;
+            padding: 0 15px;
+            border-radius: 11px;
             border: 1px solid var(--sp-line);
             background: #ffffff;
             color: #475569;
             font-family: inherit;
-            font-size: 13px;
+            font-size: 14.5px;
             font-weight: 600;
             cursor: pointer;
             white-space: nowrap;
-            transition: border-color .15s, background .15s, color .15s;
+            transition: border-color .15s, background .15s, color .15s, box-shadow .15s;
         }
         .sp-cat-btn:hover { border-color: #cbd5e1; color: var(--sp-ink); }
         .sp-cat-btn.active {
@@ -524,16 +525,16 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             border-color: #93c5fd;
             color: var(--sp-accent);
         }
-        .sp-cat-btn svg { width: 16px; height: 16px; flex: none; }
+        .sp-cat-btn svg { width: 20px; height: 20px; flex: none; }
 
         .sp-gw-grid {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
             grid-auto-rows: max-content;
             align-content: start;
-            gap: 12px;
-            margin-bottom: 18px;
-            max-height: 365px;
+            gap: 14px;
+            margin-bottom: 20px;
+            max-height: 455px;
             overflow-y: auto;
             padding: 2px 2px 6px;
             scrollbar-width: thin;
@@ -561,32 +562,37 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
         .sp-gw-card.selected {
             border-color: var(--sp-accent);
             background: #f8fbff;
-            box-shadow: 0 0 0 2.5px rgba(37, 99, 235, 0.14);
+            box-shadow: inset 0 0 0 1px var(--sp-accent), 0 0 0 3px rgba(37, 99, 235, 0.14);
         }
         .sp-gw-logo-wrap {
-            height: 56px;
+            height: 74px;
             padding: 6px 10px;
             display: flex;
             align-items: center;
             justify-content: center;
         }
         .sp-gw-card img {
-            max-width: 108px;
-            max-height: 40px;
+            max-width: 144px;
+            max-height: 56px;
             object-fit: contain;
             display: block;
         }
         .sp-gw-name {
             width: 100%;
             border-top: 1px solid #eef2f6;
-            padding: 8px 6px;
-            font-size: 12px;
+            padding: 9px 8px;
+            font-size: 13.5px;
             font-weight: 500;
             color: #333333;
             line-height: 1.3;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            flex: 1;
             box-sizing: border-box;
         }
         .sp-gw-card.selected .sp-gw-name {
@@ -608,7 +614,7 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             justify-content: center;
             z-index: 2;
         }
-        .sp-gw-card.selected .sp-gw-check { display: inline-flex; }
+        .sp-gw-card.selected .sp-gw-check { display: none; }
         .sp-gw-badges {
             position: absolute;
             top: 0;
@@ -649,13 +655,13 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
 
         .sp-pay-btn {
             width: 100%;
-            height: 52px;
+            height: 54px;
             border: 0;
-            border-radius: 12px;
+            border-radius: 13px;
             background: #e2e8f0;
             color: #475569;
             font-family: inherit;
-            font-size: 15.5px;
+            font-size: 16.5px;
             font-weight: 600;
             cursor: not-allowed;
             transition: background .18s, color .18s, box-shadow .18s;
@@ -671,11 +677,11 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
 
         .sp-cancel-link {
             display: inline-block;
-            margin: 14px auto 0;
+            margin: 15px auto 0;
             background: none;
             border: 0;
             font-family: inherit;
-            font-size: 12.5px;
+            font-size: 13.5px;
             color: var(--sp-muted);
             text-decoration: underline;
             text-underline-offset: 3px;
@@ -776,6 +782,50 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
         }
         .sp-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+        #pp-block-loader {
+            position: fixed;
+            inset: 0;
+            z-index: 99998;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.62);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.16s ease, visibility 0.16s ease;
+        }
+        #pp-block-loader.is-active {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+            cursor: wait;
+        }
+        .pp-wc-spinner {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: #52525b;
+            position: relative;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+            animation: ppBlockSpin 0.85s linear infinite;
+        }
+        .pp-wc-spinner::after {
+            content: '';
+            position: absolute;
+            top: 6px;
+            left: 50%;
+            width: 8px;
+            height: 8px;
+            margin-left: -4px;
+            border-radius: 50%;
+            background: #ffffff;
+        }
+        @keyframes ppBlockSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
         .sp-mob-details-toggle {
             display: none;
         }
@@ -814,11 +864,14 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             .sp-foot-btn { font-size: 12px; padding: 5px 8px; }
             .sp-right { padding: 16px 16px 18px; }
             .sp-right-title { font-size: 16px; margin-bottom: 12px; }
-            .sp-cats { gap: 6px; margin-bottom: 14px; }
-            .sp-cat-btn { padding: 6px 11px; font-size: 12.5px; }
+            .sp-cats { gap: 8px; margin-bottom: 16px; }
+            .sp-cat-btn { height: 42px; padding: 0 14px; font-size: 14px; gap: 7px; border-radius: 11px; }
+            .sp-cat-btn svg { width: 19px; height: 19px; }
             .sp-gw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-            .sp-gw-card { padding: 12px 10px; min-height: 78px; border-radius: 12px; }
-            .sp-gw-name { font-size: 12px; }
+            .sp-gw-card { padding: 0; min-height: 0; border-radius: 12px; }
+            .sp-gw-logo-wrap { height: 64px; padding: 6px 8px; }
+            .sp-gw-card img { max-width: 120px; max-height: 48px; }
+            .sp-gw-name { font-size: 12.5px; padding: 8px 6px; }
             .sp-pay-btn { height: 48px; font-size: 15px; }
         }
     </style>
@@ -885,12 +938,10 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
                     <span class="k"><?= htmlspecialchars($T['email'], ENT_QUOTES, 'UTF-8') ?></span>
                     <span class="v"><?= $custEmail !== '' ? htmlspecialchars($custEmail, ENT_QUOTES, 'UTF-8') : '—' ?></span>
                 </div>
-                <?php if ($custPhone !== ''): ?>
                 <div class="sp-cust-row">
                     <span class="k"><?= htmlspecialchars($T['phone'], ENT_QUOTES, 'UTF-8') ?></span>
-                    <span class="v"><?= htmlspecialchars($custPhone, ENT_QUOTES, 'UTF-8') ?></span>
+                    <span class="v"><?= $custPhone !== '' ? htmlspecialchars($custPhone, ENT_QUOTES, 'UTF-8') : '—' ?></span>
                 </div>
-                <?php endif; ?>
             </div>
             </div>
 
@@ -915,24 +966,24 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
 
             <div class="sp-cats" role="tablist" aria-label="Payment categories">
                 <button type="button" class="sp-cat-btn active" data-cat="all" role="tab">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2" fill="currentColor" fill-opacity="0.14"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" fill="currentColor" fill-opacity="0.14"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2" fill="currentColor" fill-opacity="0.14"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2" fill="currentColor" fill-opacity="0.14"/><rect x="3" y="14" width="7" height="7" rx="2"/></svg>
                     <span><?= htmlspecialchars($T['all_options'], ENT_QUOTES, 'UTF-8') ?></span>
                 </button>
                 <?php if ($has_mfs): ?>
                 <button type="button" class="sp-cat-btn" data-cat="mfs" role="tab">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="2.5" width="13" height="19" rx="3" fill="currentColor" fill-opacity="0.12"/><path d="M9.5 6h5"/><path d="M10.5 18h3"/></svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5" fill="currentColor" fill-opacity="0.12"/><path d="M10 5h4"/><circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
                     <span><?= htmlspecialchars($T['mfs'], ENT_QUOTES, 'UTF-8') ?></span>
                 </button>
                 <?php endif; ?>
                 <?php if ($has_bank): ?>
                 <button type="button" class="sp-cat-btn" data-cat="bank" role="tab">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6H3z" fill="currentColor" fill-opacity="0.14"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8"/><path d="M3 20h18"/></svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18L12 3 3 10Z" fill="currentColor" fill-opacity="0.14"/><path d="M6 10v8M10 10v8M14 10v8M18 10v8"/><path d="M4 18h16"/><path d="M2 21h20"/></svg>
                     <span><?= htmlspecialchars($T['bank'], ENT_QUOTES, 'UTF-8') ?></span>
                 </button>
                 <?php endif; ?>
                 <?php if ($has_global): ?>
                 <button type="button" class="sp-cat-btn" data-cat="global" role="tab">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.12"/><ellipse cx="12" cy="12" rx="3.8" ry="9"/><path d="M3.5 12h17"/></svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5" fill="currentColor" fill-opacity="0.12"/><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"/><path d="M2.5 12h19"/></svg>
                     <span><?= htmlspecialchars($T['global'], ENT_QUOTES, 'UTF-8') ?></span>
                 </button>
                 <?php endif; ?>
@@ -959,6 +1010,8 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
                         <div class="sp-gw-card"
                              data-cat="<?= htmlspecialchars($gw['_cat'], ENT_QUOTES, 'UTF-8') ?>"
                              data-gw-id="<?= htmlspecialchars($gw['gateway_id'], ENT_QUOTES, 'UTF-8') ?>"
+                             data-gw-slug="<?= htmlspecialchars((string)($gw['slug'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                             data-gw-api="<?= (strtolower(trim((string)($gw['gateway_type'] ?? ''))) === 'api') ? '1' : '0' ?>"
                              data-gw-name="<?= htmlspecialchars($gw['_label'], ENT_QUOTES, 'UTF-8') ?>"
                              data-fix-disc="<?= htmlspecialchars((string)$fixD, ENT_QUOTES, 'UTF-8') ?>"
                              data-pct-disc="<?= htmlspecialchars((string)$pctD, ENT_QUOTES, 'UTF-8') ?>"
@@ -1098,12 +1151,48 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
     <?php endif; ?>
 
     <div class="sp-toast" id="sp-toast">Copied!</div>
+    <div id="pp-block-loader" aria-hidden="true" role="status"><div class="pp-wc-spinner"></div></div>
 
     <script>
     (function () {
         var CHECKOUT_URL = <?= json_encode($checkout_addr, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
         var TX_REF = <?= json_encode($txRef, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
         var selectedGw = '';
+        var selectedGwSlug = '';
+        var selectedGwApi = false;
+        var navBusy = false;
+        var blockLoader = document.getElementById('pp-block-loader');
+
+        window.addEventListener('pageshow', function (e) {
+            if (e.persisted || navBusy) {
+                navBusy = false;
+                if (blockLoader) blockLoader.classList.remove('is-active');
+            }
+        });
+
+        function navigateToGateway(gwId, gwSlug, isApi) {
+            if (!gwId || navBusy) return;
+            navBusy = true;
+            var url = CHECKOUT_URL + '?gateway=' + encodeURIComponent(gwId);
+            if (isApi && blockLoader) {
+                blockLoader.classList.add('is-active');
+                void blockLoader.offsetWidth;
+            }
+            if (gwSlug === 'bkash-paystation' && !document.querySelector('link[rel="preconnect"][href="https://payment.bkash.com"]')) {
+                var pc = document.createElement('link');
+                pc.rel = 'preconnect';
+                pc.href = 'https://payment.bkash.com';
+                pc.crossOrigin = 'anonymous';
+                document.head.appendChild(pc);
+            }
+            if (isApi && typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(function () {
+                    window.location.href = url;
+                });
+            } else {
+                window.location.href = url;
+            }
+        }
 
         function showToast(msg) {
             var el = document.getElementById('sp-toast');
@@ -1164,6 +1253,8 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
                 document.querySelectorAll('.sp-gw-card').forEach(function (c) { c.classList.remove('selected'); });
                 this.classList.add('selected');
                 selectedGw = this.getAttribute('data-gw-id') || '';
+                selectedGwSlug = this.getAttribute('data-gw-slug') || '';
+                selectedGwApi = this.getAttribute('data-gw-api') === '1';
 
                 var fixD = parseFloat(this.getAttribute('data-fix-disc') || '0') || 0;
                 var pctD = parseFloat(this.getAttribute('data-pct-disc') || '0') || 0;
@@ -1212,14 +1303,16 @@ $bgImage = $hasBgImage ? pp_theme_safe_bg_url($data['options']['background_image
             });
             card.addEventListener('dblclick', function () {
                 var gw = this.getAttribute('data-gw-id');
-                if (gw) location.href = CHECKOUT_URL + '?gateway=' + encodeURIComponent(gw);
+                var slug = this.getAttribute('data-gw-slug') || '';
+                var isApi = this.getAttribute('data-gw-api') === '1';
+                if (gw) navigateToGateway(gw, slug, isApi);
             });
         });
 
         if (payBtn) {
             payBtn.addEventListener('click', function () {
                 if (!selectedGw) return;
-                location.href = CHECKOUT_URL + '?gateway=' + encodeURIComponent(selectedGw);
+                navigateToGateway(selectedGw, selectedGwSlug, selectedGwApi);
             });
         }
 

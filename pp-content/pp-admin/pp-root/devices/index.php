@@ -238,7 +238,7 @@ echo str_replace(
         <div class="row g-2 align-items-center">
             <div class="col">
             
-                <div class="page-pretitle">Devices</div>
+                <div class="page-pretitle">MFS Automation<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">Devices</span></div>
                 <h2 class="page-title">Devices</h2>
             </div>
 
@@ -468,8 +468,10 @@ echo str_replace(
 #modal-createItem .pair-qr-box{text-align:center;padding:2px 0 4px}
 #modal-createItem .pair-qr{position:relative;display:grid;place-items:center;width:264px;min-height:264px;margin:0 auto;padding:14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 2px 12px rgba(15,23,42,.05)}
 #modal-createItem .loading-process{margin:0!important;padding:0!important;min-height:236px;width:100%;display:grid;place-items:center}
-#modal-createItem #qrcode{background:#ffffff!important;padding:0;border-radius:6px;line-height:0}
-#modal-createItem #qrcode :is(img,canvas){width:236px!important;height:236px!important;display:block}
+#modal-createItem #qrcode{position:relative;display:inline-block;background:#ffffff!important;padding:0;border-radius:6px;line-height:0}
+#modal-createItem #qrcode :is(img:not(.pair-qr-logo-img),canvas){width:236px!important;height:236px!important;display:block}
+#modal-createItem .pair-qr-logo{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:11px;background:#ffffff;padding:3px;border:2px solid #ffffff;box-shadow:0 2px 10px rgba(15,23,42,.18);display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:2}
+#modal-createItem .pair-qr-logo-img{width:100%!important;height:100%!important;object-fit:cover;border-radius:8px;display:block}
 #modal-createItem .pair-caption{font-size:13.5px;line-height:1.55;color:#475569;margin:16px auto 0;max-width:340px}
 #modal-createItem .pair-caption strong{font-weight:600;color:#0f172a}
 #modal-createItem .pair-inline-steps{display:none}
@@ -935,11 +937,24 @@ echo str_replace(
         if (!qrBox) return;
         qrBox.innerHTML = "";
         if (typeof QRCode === 'function') {
-            qr = new QRCode(qrBox, {
+            var qrOpts = {
                 text: text,
                 width: 236,
                 height: 236
-            });
+            };
+            if (QRCode.CorrectLevel && QRCode.CorrectLevel.H) {
+                qrOpts.correctLevel = QRCode.CorrectLevel.H;
+            }
+            qr = new QRCode(qrBox, qrOpts);
+            var qrLogoWrap = document.createElement('span');
+            qrLogoWrap.className = 'pair-qr-logo';
+            qrLogoWrap.setAttribute('aria-hidden', 'true');
+            var qrLogoImg = document.createElement('img');
+            qrLogoImg.className = 'pair-qr-logo-img';
+            qrLogoImg.src = <?php echo json_encode(rtrim($site_url, '/') . '/assets/images/pwa-icon-192.png', JSON_HEX_TAG | JSON_HEX_AMP); ?>;
+            qrLogoImg.alt = 'Profess0rPay';
+            qrLogoWrap.appendChild(qrLogoImg);
+            qrBox.appendChild(qrLogoWrap);
         }
     }
 

@@ -107,7 +107,7 @@
         $pp_gw_return_url = rtrim((string)pp_site_address(), '/') . '/';
     }
 
-    if (in_array($gateway_info['gateway']['slug'] ?? '', ['bkash-paystation', 'nagad-paystation', 'rocket-paystation', 'upay-paystation', 'pathaopay-paystation', 'tap-paystation'], true) && !isset($_GET['pp_callback']) && ($_GET['preview_loader'] ?? '') !== '1' && !$pp_gw_is_expired) {
+    if (in_array($gateway_info['gateway']['slug'] ?? '', ['paystation', 'visamastercard-paystation', 'bkash-paystation', 'nagad-paystation', 'rocket-paystation', 'upay-paystation', 'pathaopay-paystation', 'tap-paystation', 'cellfin-paystation'], true) && !isset($_GET['pp_callback']) && ($_GET['preview_loader'] ?? '') !== '1' && ($_GET['preview_verify'] ?? '') !== '1' && !$pp_gw_is_expired) {
         ob_start();
         pp_gateway_render($_GET['gateway'] ?? '', $data);
         $ppDirectOut = ob_get_clean();
@@ -229,7 +229,7 @@
     <?php
        echo pp_assets('head');
     ?>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Anek+Bangla:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <style>
         .container{
@@ -426,150 +426,70 @@
     ?>
     <link rel="stylesheet" href="<?= htmlspecialchars(pp_site_address(), ENT_QUOTES, 'UTF-8') ?>assets/css/pp-dark-mode.css?v=1">
 </head>
-<body style="<?= htmlspecialchars($bgStyle, ENT_QUOTES, 'UTF-8') ?>; font-family: 'Anek Bangla', 'Inter', sans-serif;" loading="lazy">
+<body style="<?= htmlspecialchars($bgStyle, ENT_QUOTES, 'UTF-8') ?>; font-family: 'Hind Siliguri', 'Inter', sans-serif;" loading="lazy">
     <?php
         $isApiRedirectGw = (($gateway_info['gateway']['gateway_type'] ?? '') === 'api')
             && !in_array($gateway_info['gateway']['slug'] ?? '', ['binance-personal', 'bybit-personal', 'nowpayments'], true);
         $gwPrimaryColor = $gateway_info['gateway']['primary_color'] ?? '#2563eb';
         $gwDisplayTitle = $gateway_info['gateway']['name'] ?? 'Payment Gateway';
         $gwLogoUrl = $gateway_info['gateway']['logo'] ?? '';
-        $isCallbackPhase = isset($_GET['pp_callback']);
+        $isPreviewVerify = ($_GET['preview_verify'] ?? '') === '1';
+        $isCallbackPhase = isset($_GET['pp_callback']) || $isPreviewVerify;
     ?>
     <?php if ($isApiRedirectGw): ?>
         <style>
             html, body {
                 margin: 0 !important;
                 padding: 0 !important;
-                background: var(--pp-dark-soft, #f4f6fa) !important;
-                background-image: radial-gradient(circle at 50% 0%, <?= htmlspecialchars($gwPrimaryColor, ENT_QUOTES, 'UTF-8') ?>14 0%, transparent 55%) !important;
+                background: var(--pp-dark-bg, #ffffff) !important;
+                background-image: none !important;
                 min-height: 100vh !important;
                 min-height: 100dvh !important;
                 display: flex !important;
                 flex-direction: column !important;
                 align-items: center !important;
                 justify-content: center !important;
-                font-family: 'Inter', 'Anek Bangla', sans-serif !important;
+                font-family: 'Inter', 'Hind Siliguri', sans-serif !important;
             }
             .loading-123412341234 { display: none !important; }
             .pp-api-loader-card {
-                position: relative;
-                width: calc(100% - 32px);
-                max-width: 392px;
-                margin: auto;
-                background: var(--pp-dark-surface, #ffffff);
-                border-radius: 18px;
-                padding: 32px 28px 22px;
-                text-align: center;
-                box-shadow: 0 20px 50px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
-                border: 1px solid var(--pp-dark-line, rgba(15, 23, 42, 0.07));
-                overflow: hidden;
-                box-sizing: border-box;
-                animation: ppApiCardIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-            }
-            .pp-api-loader-card::before {
-                content: '';
-                position: absolute;
-                top: 0; left: 0; right: 0;
-                height: 3.5px;
-                background: linear-gradient(90deg, <?= htmlspecialchars($gwPrimaryColor, ENT_QUOTES, 'UTF-8') ?>aa, <?= htmlspecialchars($gwPrimaryColor, ENT_QUOTES, 'UTF-8') ?>);
-            }
-            .pp-api-logo-wrap {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                background: #ffffff;
-                border: 1px solid rgba(15, 23, 42, 0.07);
-                border-radius: 12px;
-                padding: 10px 20px;
-                margin: 0 auto 22px;
-                box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
-            }
-            .pp-api-loader-logo {
-                height: 30px;
-                max-width: 140px;
-                object-fit: contain;
-                display: block;
-            }
-            .pp-api-spinner-wrap {
-                position: relative;
-                width: 54px;
-                height: 54px;
-                margin: 0 auto 18px;
                 display: flex;
+                flex-direction: column;
                 align-items: center;
                 justify-content: center;
+                text-align: center;
+                padding: 24px 20px;
+                max-width: 360px;
+                width: 100%;
+                box-sizing: border-box;
+                animation: ppApiFadeIn 0.18s ease-out;
             }
-            .pp-api-loader-ring {
-                position: absolute;
-                inset: 0;
-                border-radius: 50%;
-                border: 3px solid var(--pp-dark-line, #e2e8f0);
-                border-top-color: <?= htmlspecialchars($gwPrimaryColor, ENT_QUOTES, 'UTF-8') ?>;
-                animation: ppApiSpin 0.85s cubic-bezier(0.55, 0.2, 0.45, 0.8) infinite;
-            }
-            .pp-api-loader-lock {
-                color: <?= htmlspecialchars($gwPrimaryColor, ENT_QUOTES, 'UTF-8') ?>;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                opacity: 0.9;
+            .pp-api-lucide-spin {
+                width: 34px;
+                height: 34px;
+                color: var(--pp-dark-ink, #18181b);
+                margin-bottom: 16px;
+                animation: ppApiSpin 1s linear infinite;
             }
             .pp-api-loader-title {
-                font-size: 16.5px;
-                font-weight: 700;
-                letter-spacing: -0.02em;
-                color: var(--pp-dark-ink, #0f172a);
+                font-size: 16px;
+                font-weight: 600;
+                letter-spacing: -0.015em;
+                color: var(--pp-dark-ink, #09090b);
                 margin: 0 0 6px;
             }
             .pp-api-loader-sub {
-                font-size: 13px;
-                color: var(--pp-dark-muted, #64748b);
-                margin: 0 auto 22px;
-                max-width: 280px;
+                font-size: 13.5px;
+                font-weight: 400;
+                color: var(--pp-dark-muted, #71717a);
+                margin: 0;
                 line-height: 1.5;
             }
-            .pp-api-loader-bar {
-                width: 100%;
-                height: 4px;
-                border-radius: 999px;
-                background: var(--pp-dark-soft, #eef2f6);
-                overflow: hidden;
-                position: relative;
-            }
-            .pp-api-loader-bar::after {
-                content: '';
-                position: absolute;
-                top: 0; left: 0; bottom: 0;
-                width: 42%;
-                border-radius: 999px;
-                background: linear-gradient(90deg, transparent, <?= htmlspecialchars($gwPrimaryColor, ENT_QUOTES, 'UTF-8') ?>, transparent);
-                animation: ppApiSlide 1.3s ease-in-out infinite;
-            }
-            .pp-api-loader-trust {
-                margin-top: 18px;
-                padding-top: 14px;
-                border-top: 1px solid var(--pp-dark-line, #f1f5f9);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: 6px;
-                font-size: 11.5px;
-                font-weight: 500;
-                color: var(--pp-dark-muted, #64748b);
-            }
-            .pp-api-loader-trust svg {
-                color: #10b981;
-                flex-shrink: 0;
-            }
-            @keyframes ppApiCardIn {
-                from { opacity: 0; transform: translateY(8px) scale(0.98); }
-                to { opacity: 1; transform: translateY(0) scale(1); }
+            @keyframes ppApiFadeIn {
+                from { opacity: 0; transform: translateY(4px); }
+                to { opacity: 1; transform: translateY(0); }
             }
             @keyframes ppApiSpin { to { transform: rotate(360deg); } }
-            @keyframes ppApiSlide {
-                0% { left: -45%; }
-                100% { left: 105%; }
-            }
             .pp-api-output {
                 width: calc(100% - 32px);
                 max-width: 420px;
@@ -577,31 +497,27 @@
             }
             .pp-api-output:empty { display: none; }
         </style>
-        <div id="pp-api-loader-card" class="pp-api-loader-card">
-            <?php if (!empty($gwLogoUrl) && $gwLogoUrl !== '--'): ?>
-                <div class="pp-api-logo-wrap">
-                    <img class="pp-api-loader-logo" src="<?= htmlspecialchars($gwLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($gwDisplayTitle, ENT_QUOTES, 'UTF-8') ?>">
-                </div>
-            <?php endif; ?>
-            <div class="pp-api-spinner-wrap">
-                <div class="pp-api-loader-ring"></div>
-                <span class="pp-api-loader-lock">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-                </span>
-            </div>
-            <div class="pp-api-loader-title"><?= $isCallbackPhase ? 'Verifying Payment...' : 'Connecting to ' . htmlspecialchars($gwDisplayTitle, ENT_QUOTES, 'UTF-8') ?></div>
+        <div id="pp-api-loader-card" class="pp-api-loader-card" role="status" aria-live="polite">
+            <svg class="pp-api-lucide-spin" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2v4"/>
+                <path d="m16.2 7.8 2.9-2.9"/>
+                <path d="M18 12h4"/>
+                <path d="m16.2 16.2 2.9 2.9"/>
+                <path d="M12 18v4"/>
+                <path d="m4.9 19.1 2.9-2.9"/>
+                <path d="M2 12h4"/>
+                <path d="m4.9 4.9 2.9 2.9"/>
+            </svg>
+            <div class="pp-api-loader-title"><?= $isCallbackPhase ? 'Verifying payment...' : 'Redirecting to ' . htmlspecialchars($gwDisplayTitle, ENT_QUOTES, 'UTF-8') . '...' ?></div>
             <div class="pp-api-loader-sub"><?= $isCallbackPhase ? 'Please wait while we confirm your transaction.' : 'Securing your checkout session. Do not close this window.' ?></div>
-            <div class="pp-api-loader-bar"></div>
-            <div class="pp-api-loader-trust">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a12 12 0 0 0 8.5 3A12 12 0 0 1 12 21 12 12 0 0 1 3.5 6 12 12 0 0 0 12 3"/><path d="M9 12l2 2 4-4"/></svg>
-                <span>256-bit SSL Encrypted Checkout</span>
-            </div>
         </div>
         <div class="pp-api-output" id="pp-api-output">
             <?php
-                if (function_exists('ob_flush')) { @ob_flush(); }
-                if (function_exists('flush')) { @flush(); }
-                pp_gateway_render($_GET['gateway'] ?? '', $data);
+                if (!$isPreviewVerify) {
+                    if (function_exists('ob_flush')) { @ob_flush(); }
+                    if (function_exists('flush')) { @flush(); }
+                    pp_gateway_render($_GET['gateway'] ?? '', $data);
+                }
             ?>
         </div>
         <script>
@@ -827,7 +743,7 @@
             padding: 28px 24px 22px;
             text-align: center;
             box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24), 0 4px 16px rgba(15, 23, 42, 0.08);
-            font-family: 'Inter', 'Anek Bangla', sans-serif;
+            font-family: 'Inter', 'Hind Siliguri', sans-serif;
             animation: ppCancelPop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
             box-sizing: border-box;
         }

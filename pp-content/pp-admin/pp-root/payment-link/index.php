@@ -252,7 +252,7 @@ echo str_replace(
     <div class="container-xl" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-                <div class="page-pretitle">Payment Link</div>
+                <div class="page-pretitle">Overview<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">Payment Links</span></div>
                 <h2 class="page-title">Payment Link</h2>
             </div>
             <div class="col-auto ms-auto d-print-none">
@@ -544,7 +544,7 @@ echo str_replace(
                             <div class="pl-qr-frame">
                                 <div id="qrcode"></div>
                                 <span class="pl-qr-center-logo" aria-hidden="true">
-                                    <img id="default-qr-logo-img" src="<?php echo htmlspecialchars($hasCustomDefLogo ? $currentDefLogo : $fallbackLogo, ENT_QUOTES, 'UTF-8'); ?>" crossorigin="anonymous" alt="">
+                                    <img id="default-qr-logo-img" src="<?php echo htmlspecialchars(rtrim($site_url, '/') . '/assets/images/pwa-icon-192.png', ENT_QUOTES, 'UTF-8'); ?>" crossorigin="anonymous" alt="Profess0rPay">
                                 </span>
                             </div>
                             <p class="pl-qr-caption DefaultPaymentLinkText">Scan to pay in <?php echo htmlspecialchars($activeCurrency, ENT_QUOTES, 'UTF-8'); ?></p>
@@ -830,8 +830,6 @@ echo str_replace(
                     var img = document.getElementById('default-logo-img');
                     var fb = (img && img.getAttribute('data-fallback')) || '';
                     if (img) img.src = fb;
-                    var qrImg = document.getElementById('default-qr-logo-img');
-                    if (qrImg) qrImg.src = fb;
                     $('#default-logo-remove-btn').addClass('d-none');
                     setAutosaveState(false, 'Saved just now');
                     notice('success', res.title, res.message);
@@ -854,8 +852,6 @@ echo str_replace(
         reader.onload = function (e) {
             var img = document.getElementById('default-logo-img');
             if (img) img.src = e.target.result;
-            var qrImg = document.getElementById('default-qr-logo-img');
-            if (qrImg) qrImg.src = e.target.result;
         };
         reader.readAsDataURL(file);
 

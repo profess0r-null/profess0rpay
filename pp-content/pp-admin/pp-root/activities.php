@@ -89,7 +89,7 @@ echo str_replace(
     <div class="container-xl" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-                <div class="page-pretitle">Administration / Activities</div>
+                <div class="page-pretitle">Administration<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">Activities</span></div>
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     <h2 class="page-title mb-0" id="ls-title">Login &amp; Sessions</h2>
                     <span class="ls-summary-pill" id="ls-summary" aria-live="polite">Loading…</span>
@@ -117,6 +117,11 @@ echo str_replace(
                 onclick="load_content('System Logs','<?= htmlspecialchars($site_url . $path_admin . '/system-logs', ENT_QUOTES, 'UTF-8') ?>','nav-item-system-logs')">
                 <svg class="sms-solid-status-icon" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M3.25 3A2.25 2.25 0 0 0 1 5.25v9.5A2.25 2.25 0 0 0 3.25 17h13.5A2.25 2.25 0 0 0 19 14.75v-9.5A2.25 2.25 0 0 0 16.75 3H3.25Zm2.28 4.22a.75.75 0 0 0-1.06 1.06L6.19 10l-1.72 1.72a.75.75 0 1 0 1.06 1.06l2.25-2.25a.75.75 0 0 0 0-1.06L5.53 7.22Zm4.72 4.03a.75.75 0 0 0 0 1.5h4a.75.75 0 0 0 0-1.5h-4Z" clip-rule="evenodd"/></svg>
                 System Logs
+            </button>
+            <button type="button" role="tab" aria-pressed="false"
+                onclick="load_content('Webhook Logs','<?= htmlspecialchars($site_url . $path_admin . '/system-logs/webhooks', ENT_QUOTES, 'UTF-8') ?>','nav-item-system-logs')">
+                <svg class="sms-solid-status-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.232 4.232a2.5 2.5 0 0 1 3.536 3.536l-1.225 1.224a.75.75 0 0 0 1.061 1.06l1.224-1.224a4 4 0 0 0-5.656-5.656l-3 3a4 4 0 0 0 .225 5.865.75.75 0 0 0 .977-1.138 2.5 2.5 0 0 1-.142-3.667l3-3Z"/><path d="M11.603 7.963a.75.75 0 0 0-.977 1.138 2.5 2.5 0 0 1 .142 3.667l-3 3a2.5 2.5 0 0 1-3.536-3.536l1.225-1.224a.75.75 0 0 0-1.061-1.06l-1.224 1.224a4 4 0 1 0 5.656 5.656l3-3a4 4 0 0 0-.225-5.865Z"/></svg>
+                Webhook Logs
             </button>
             <?php } ?>
             <button type="button" role="tab" aria-pressed="false"

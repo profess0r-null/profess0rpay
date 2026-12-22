@@ -1039,6 +1039,216 @@
         return $results; 
     }
 
+    function sendIPNMultiDetailed(array $jobs): array {
+        $mh = curl_multi_init();
+        $handles = [];
+        $results = [];
+        foreach ($jobs as $job) {
+            $handle = ppPrepareWebhook($job['url'], $job['payload']);
+            if (is_int($handle)) {
+                $results[$job['id']] = [
+                    'code' => $handle,
+                    'body' => $handle === 0 ? 'Blocked or invalid destination URL (ensure HTTPS and active domain).' : '',
+                ];
+                continue;
+            }
+            curl_multi_add_handle($mh, $handle);
+            $handles[] = ['handle' => $handle, 'id' => $job['id'], 'url' => $job['url']];
+        }
+
+        if (!empty($handles)) {
+            do {
+                curl_multi_exec($mh, $running);
+                curl_multi_select($mh);
+            } while ($running > 0);
+        }
+
+        foreach ($handles as $item) {
+            $ch = $item['handle'];
+            $id = $item['id'];
+
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $rawBody = curl_multi_getcontent($ch);
+            $curlErr = curl_error($ch);
+            $body = is_string($rawBody) && $rawBody !== '' ? $rawBody : ($curlErr !== '' ? 'cURL error: ' . $curlErr : '');
+            if (strlen($body) > 4096) {
+                $body = substr($body, 0, 4096) . '… [truncated]';
+            }
+
+            if ($code < 200 || $code >= 300) {
+                if (!function_exists('ppLogWebhookFailure') && is_file(__DIR__ . '/pp-api-monitor.php')) {
+                    require_once __DIR__ . '/pp-api-monitor.php';
+                }
+                if (function_exists('ppLogWebhookFailure')) {
+                    ppLogWebhookFailure((string) $item['url'], $code);
+                }
+            }
+
+            $results[$id] = ['code' => $code, 'body' => $body];
+
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+        }
+
+        curl_multi_close($mh);
+
+        return $results;
+    }
+
+    function ppRecordWebhookDelivery(string $brandId, string $url, string $payloadJson, int $httpCode, string $responseBody = '', int $attempts = 1): void {
+        global $db_prefix;
+        $delivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($httpCode) : ($httpCode >= 200 && $httpCode < 300);
+        $status = $delivered ? 'completed' : 'pending';
+        $now = getCurrentDatetime('Y-m-d H:i:s');
+        $body = trim($responseBody);
+        if (strlen($body) > 4096) {
+            $body = substr($body, 0, 4096) . '… [truncated]';
+        }
+        $columns = ['ref', 'brand_id', 'payload', 'url', 'attempts', 'response_body', 'http_code', 'status', 'created_date', 'updated_date'];
+        $values = [
+            (string) rand(100000000, 999999999),
+            $brandId,
+            $payloadJson,
+            $url,
+            max(1, $attempts),
+            $body !== '' ? $body : '--',
+            (string) $httpCode,
+            $status,
+            $now,
+            $now,
+        ];
+        insertData($db_prefix . 'webhook_log', $columns, $values);
+    }
+
+    function ppCheckoutFraudClientIp(): string {
+        $ip = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+        if ($ip === '') $ip = '0.0.0.0';
+        return substr($ip, 0, 64);
+    }
+
+    function ppCheckoutFraudEnsureTable(PDO $pdo): string {
+        global $db_prefix;
+        $table = "`{$db_prefix}checkout_fraud_guard`";
+        static $ensured = false;
+        if (!$ensured) {
+            $pdo->exec("CREATE TABLE IF NOT EXISTS {$table} (
+                `id` int(11) NOT NULL AUTO_INCREMENT,
+                `ip_address` varchar(64) NOT NULL,
+                `tx_ref` varchar(64) NOT NULL DEFAULT '',
+                `trx_id` varchar(120) NOT NULL DEFAULT '',
+                `reason` varchar(40) NOT NULL DEFAULT 'failed_verify',
+                `brand_id` varchar(32) NOT NULL DEFAULT '',
+                `created_at` int(11) NOT NULL,
+                PRIMARY KEY (`id`),
+                KEY `idx_ip_time` (`ip_address`, `created_at`),
+                KEY `idx_ip_ref_time` (`ip_address`, `tx_ref`, `created_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            $ensured = true;
+        }
+        return $table;
+    }
+
+    function ppCheckoutFraudRecord(string $txRef, string $reason = 'failed_verify', string $brandId = '', string $trxId = ''): void {
+        global $db_prefix;
+        try {
+            $pdo = connectDatabase();
+            if (!$pdo) return;
+            $table = ppCheckoutFraudEnsureTable($pdo);
+            $ip = ppCheckoutFraudClientIp();
+            $now = time();
+            $ins = $pdo->prepare("INSERT INTO {$table} (ip_address, tx_ref, trx_id, reason, brand_id, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+            $ins->execute([$ip, substr($txRef, 0, 64), substr($trxId, 0, 120), substr($reason, 0, 40), substr($brandId, 0, 32), $now]);
+
+            // Opportunistic cleanup of entries older than 24 hours (~5% of writes)
+            if (mt_rand(1, 20) === 1) {
+                $pdo->prepare("DELETE FROM {$table} WHERE created_at < ?")->execute([$now - 86400]);
+            }
+
+            // Alert admin when an IP crosses the global fraud threshold
+            $stGlobal = $pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE ip_address = ? AND created_at >= ?");
+            $stGlobal->execute([$ip, $now - 1800]);
+            $globalCount = (int)$stGlobal->fetchColumn();
+            if ($globalCount === 12) {
+                if (function_exists('addNotification')) {
+                    addNotification(
+                        'Checkout Fraud Guard',
+                        "IP {$ip} temporarily blocked after {$globalCount} invalid/duplicate verification attempts (Order: {$txRef}).",
+                        'warning',
+                        ['brand_id' => $brandId, 'tx_ref' => $txRef]
+                    );
+                }
+                try {
+                    $logSt = $pdo->prepare("INSERT INTO `{$db_prefix}system_logs` (error_level, message, file_name, line_number, url, ip_address, created_at) VALUES ('WARNING', ?, 'checkout-fraud-guard', 0, ?, ?, NOW())");
+                    $logSt->execute(["Blocked IP {$ip} after {$globalCount} invalid/duplicate TrxID attempts (ref: {$txRef}, reason: {$reason})", (string)($_SERVER['REQUEST_URI'] ?? '/checkout'), $ip]);
+                } catch (Throwable $ignore) {}
+            }
+        } catch (Throwable $e) {}
+    }
+
+    function ppCheckoutFraudCheck(string $txRef, string $trxId = '', string $brandId = '', int $selfTxId = 0): ?array {
+        global $db_prefix;
+        try {
+            $pdo = connectDatabase();
+            if (!$pdo) return null;
+            $table = ppCheckoutFraudEnsureTable($pdo);
+            $ip = ppCheckoutFraudClientIp();
+            $now = time();
+
+            // 1. Global IP flood guard: max 12 failed/duplicate attempts per 30 min
+            $stG = $pdo->prepare("SELECT COUNT(*) AS cnt, MIN(created_at) AS oldest FROM {$table} WHERE ip_address = ? AND created_at >= ?");
+            $stG->execute([$ip, $now - 1800]);
+            $gRow = $stG->fetch(PDO::FETCH_ASSOC);
+            if ($gRow && (int)$gRow['cnt'] >= 12) {
+                $waitMin = max(1, (int)ceil((((int)$gRow['oldest'] + 1800) - $now) / 60));
+                return [
+                    'status'  => 'false',
+                    'title'   => 'Temporarily Blocked',
+                    'message' => "Too many invalid verification attempts from your network. Please wait {$waitMin} minute(s) and try again.",
+                ];
+            }
+
+            // 2. Per-order guard: max 5 failed/duplicate attempts per 15 min
+            if ($txRef !== '') {
+                $stO = $pdo->prepare("SELECT COUNT(*) AS cnt, MIN(created_at) AS oldest FROM {$table} WHERE ip_address = ? AND tx_ref = ? AND created_at >= ?");
+                $stO->execute([$ip, $txRef, $now - 900]);
+                $oRow = $stO->fetch(PDO::FETCH_ASSOC);
+                if ($oRow && (int)$oRow['cnt'] >= 5) {
+                    $waitMin = max(1, (int)ceil((((int)$oRow['oldest'] + 900) - $now) / 60));
+                    return [
+                        'status'  => 'false',
+                        'title'   => 'Too Many Attempts',
+                        'message' => "Too many failed attempts for this payment. Please wait {$waitMin} minute(s) before trying again.",
+                    ];
+                }
+            }
+
+            // 3. Duplicate TrxID guard across completed/pending transactions and used SMS records
+            $cleanTrx = preg_replace('/\s+/', '', trim($trxId));
+            if ($cleanTrx !== '' && $cleanTrx !== '--') {
+                $stDupTx = $pdo->prepare("SELECT id FROM `{$db_prefix}transaction` WHERE UPPER(trx_id) = UPPER(?) AND id <> ? AND status IN ('completed', 'pending') LIMIT 1");
+                $stDupTx->execute([$cleanTrx, $selfTxId]);
+                $dupTx = $stDupTx->fetchColumn();
+
+                $dupSms = false;
+                if (!$dupTx) {
+                    $stDupSms = $pdo->prepare("SELECT id FROM `{$db_prefix}sms_data` WHERE UPPER(trx_id) = UPPER(?) AND status = 'used' LIMIT 1");
+                    $stDupSms->execute([$cleanTrx]);
+                    $dupSms = (bool)$stDupSms->fetchColumn();
+                }
+
+                if ($dupTx || $dupSms) {
+                    ppCheckoutFraudRecord($txRef, 'duplicate_trxid', $brandId, $cleanTrx);
+                    return [
+                        'status'  => 'false',
+                        'title'   => 'Duplicate Transaction ID',
+                        'message' => 'This Transaction ID has already been used for another payment. Please enter a valid, unused Transaction ID.',
+                    ];
+                }
+            }
+        } catch (Throwable $e) {}
+        return null;
+    }
+
     function senderWhitelist(?string $sender = null, ?string $providerKey = null, string $mode = 'provider', ?string $providerName = null) {
         $providers = [
             'bkash' => [
@@ -1530,6 +1740,18 @@
                 ],
             ],
             'eastern_bank' => [
+                [
+                    'type'     => 'Bank',
+                    'priority' => 100,
+                    'pattern'  => '/A\/?C[#:\s]*([0-9*xX]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?).*?\bon\s+(\d{1,2}-[A-Za-z]{3}-\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)?).*?Balance(?:\s+is)?\s+(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['sender', 'amount', 'datetime', 'balance']
+                ],
+                [
+                    'type'     => 'Bank',
+                    'priority' => 95,
+                    'pattern'  => '/A\/?C[#:\s]*([0-9*xX]+)\s+(?:has\s+been\s+|is\s+)?credited\s+(?:with\s+|by\s+)?(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?).*?Balance(?:\s+is)?\s+(?:Tk\.?|BDT)\s*([\d,]+(?:\.\d{1,2})?)/is',
+                    'map'      => ['sender', 'amount', 'balance']
+                ],
                 [
                     'type'     => 'Bank',
                     'priority' => 90,
@@ -2373,14 +2595,17 @@
             $now = getCurrentDatetime();
             $cutoff = gmdate('Y-m-d H:i:s', time() - $validHours * 3600);
             if ($receivedAt < $cutoff) continue;
+            $receivedTs = strtotime($receivedAt . ' UTC');
+            $receivedGrace = $receivedTs ? gmdate('Y-m-d H:i:s', $receivedTs + 15) : $receivedAt;
             $orders = $db->prepare("SELECT t.*, c.expected_amount AS bank_amount,
                     c.processing_fee AS bank_fee, c.discount_amount AS bank_discount
                 FROM `{$db_prefix}transaction` t
                 LEFT JOIN $table c ON c.transaction_id = t.id AND c.gateway_id = ?
                 WHERE t.brand_id = ? AND t.created_date <= ?
                   AND ((t.status = 'initiated' AND t.gateway_id IN ('', '--', ?) AND c.expires_at >= ?)
-                    OR (t.status = 'pending' AND t.gateway_id = ? AND t.updated_date >= ?))");
-            $orders->execute([$gwId, $brandId, $receivedAt, $gwId, $now, $gwId, $cutoff]);
+                    OR (t.status = 'pending' AND t.gateway_id = ? AND t.updated_date >= ?))
+                ORDER BY t.id ASC");
+            $orders->execute([$gwId, $brandId, $receivedGrace, $gwId, $now, $gwId, $cutoff]);
 
             $brandRes  = json_decode(getData($db_prefix.'brands', 'WHERE brand_id = :bid', '* FROM', [':bid' => $brandId]), true);
             $tolerance = $brandRes['response'][0]['payment_tolerance'] ?? 0;
@@ -2410,6 +2635,8 @@
             ));
         }
 
+        // Security: never auto-match if multiple active orders share the exact same
+        // bank amount simultaneously (prevents one unpaid order stealing another's transfer).
         if (count($matchedCandidates) !== 1) return false;
 
         $txn = $matchedCandidates[0]['txn'];
@@ -2507,15 +2734,18 @@
         $created = $order['created_date'] ?? '';
         if ($created === '' || $created === '--') return false;
         $brandId = (string)($order['brand_id'] ?? '');
-        $stmt = connectDatabase()->prepare("SELECT number, amount, trx_id FROM `{$db_prefix}sms_data`
+        $createdTs = strtotime($created . ' UTC');
+        $createdGrace = $createdTs ? gmdate('Y-m-d H:i:s', $createdTs - 15) : $created;
+        $stmt = connectDatabase()->prepare("SELECT number, amount, trx_id, message FROM `{$db_prefix}sms_data`
             WHERE sender_key = ? AND type = 'Bank' AND status = 'approved'
               AND (brand_id = ? OR brand_id = '--' OR brand_id = '')
-              AND created_date >= ? ORDER BY id");
-        $stmt->execute([$senderKey, $brandId, $created]);
+              AND created_date >= ? ORDER BY id ASC");
+        $stmt->execute([$senderKey, $brandId, $createdGrace]);
         $match = null;
         while ($receipt = $stmt->fetch(PDO::FETCH_ASSOC)) {
             if (!pp_match_masked_account($account, $receipt['number'])
                 || !verifyPaymentTolerance($amount, $receipt['amount'], $tolerance)) continue;
+            if (!pp_bank_sms_date_matches_order($senderKey, (string)($receipt['message'] ?? ''), (string)$created)) continue;
             if ($match !== null) return false;
             $match = $receipt;
         }
@@ -3472,15 +3702,11 @@
 
                     $payload = json_encode($ipnData, JSON_UNESCAPED_UNICODE);
                     $jobs = [['id' => rand(), 'url' => $response_transaction_canceled['response'][0]['webhook_url'], 'payload' => json_decode($payload, true)]];
-                    $results = sendIPNMulti($jobs);
+                    $results = sendIPNMultiDetailed($jobs);
                     
                     foreach ($jobs as $job) {
-                        $code = $results[$job['id']] ?? 0;
-                        if(!ppWebhookDelivered($code)){
-                            $columns = ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'];
-                            $values = [rand(), $response_brand['response'][0]['brand_id'], $payload, $response_transaction_canceled['response'][0]['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-                            insertData($db_prefix.'webhook_log', $columns, $values);
-                        }
+                        $res = $results[$job['id']] ?? ['code' => 0, 'body' => ''];
+                        ppRecordWebhookDelivery((string)($response_brand['response'][0]['brand_id'] ?? ''), (string)$job['url'], (string)$payload, (int)$res['code'], (string)$res['body'], 1);
                     }
                 }
                                                                 
@@ -3651,20 +3877,11 @@
                         'payload' => json_decode($payload, true),
                     ]];
 
-                    $results = sendIPNMulti($jobs);
+                    $results = sendIPNMultiDetailed($jobs);
 
                     foreach ($jobs as $job) {
-                        $code = $results[$job['id']] ?? 0;
-                        $status = (ppWebhookDelivered($code)) ? 'completed' : 'pending';
-
-                        if($status == 'completed'){
-
-                        }else{
-                            $columns = ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'];
-                            $values = [rand(), $response_brand['response'][0]['brand_id'], $payload, $response_transaction['response'][0]['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-
-                            insertData($db_prefix.'webhook_log', $columns, $values);
-                        }
+                        $res = $results[$job['id']] ?? ['code' => 0, 'body' => ''];
+                        ppRecordWebhookDelivery((string)($response_brand['response'][0]['brand_id'] ?? ''), (string)$job['url'], (string)$payload, (int)$res['code'], (string)$res['body'], 1);
                     }
                 }
 
@@ -4074,6 +4291,24 @@
                 $isBelowMax = $hasNoMax ? true : (bccomp(money_round($convertedAmount), $max, 2) <= 0);
 
                 if ($isAboveMin && $isBelowMax) {
+                    static $gwTypeCache = [];
+                    $gwSlug = (string)($row['slug'] ?? '');
+                    if (!array_key_exists($gwSlug, $gwTypeCache)) {
+                        $gwTypeCache[$gwSlug] = '';
+                        $gwFile = __DIR__ . '/../pp-modules/pp-gateways/' . $gwSlug . '/class.php';
+                        if ($gwSlug !== '' && file_exists($gwFile)) {
+                            require_once $gwFile;
+                            $gwClass = str_replace(' ', '', ucwords(str_replace('-', ' ', $gwSlug))) . 'Gateway';
+                            if (class_exists($gwClass)) {
+                                $gwInst = new $gwClass();
+                                if (method_exists($gwInst, 'info')) {
+                                    $gwInfo = $gwInst->info();
+                                    $gwTypeCache[$gwSlug] = (string)($gwInfo['gateway_type'] ?? '');
+                                }
+                            }
+                        }
+                    }
+
                     $gatewayList[] = [
                         'gateway_id'           => $row['gateway_id'],
                         'slug'                 => $row['slug'],
@@ -4092,6 +4327,7 @@
                         'btn_color'            => $row['btn_color'],
                         'btn_text_color'       => $row['btn_text_color'],
                         'sort_order'           => $row['sort_order'] ?? 0,
+                        'gateway_type'         => $gwTypeCache[$gwSlug],
                     ];
                 }
             }
@@ -8350,8 +8586,10 @@ function sendCustomerEmailReceipt($ipnData, $brandData) {
     $safeGateway   = $e($ipnData['gateway'] ?? '—');
     $safeDate      = $e($ipnData['date'] ?? date('M d, Y h:i A'));
     $safeCurrency  = $e($ipnData['currency'] ?? 'BDT');
-    $safeTotal     = $e($ipnData['total'] ?? $ipnData['amount'] ?? '0.00');
-    $safeAmount    = $e($ipnData['amount'] ?? $safeTotal);
+    $totalNum      = (float)($ipnData['total'] ?? $ipnData['amount'] ?? 0);
+    $amountNum     = (float)($ipnData['amount'] ?? $totalNum);
+    $safeTotal     = $e(number_format($totalNum, 2));
+    $safeAmount    = $e(number_format($amountNum, 2));
     $feeNum        = (float)($ipnData['fee'] ?? 0);
     $discNum       = (float)($ipnData['discount_amount'] ?? 0);
     $safeFee       = $e(number_format($feeNum, 2));

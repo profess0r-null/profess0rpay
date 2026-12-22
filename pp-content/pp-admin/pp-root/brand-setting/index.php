@@ -127,7 +127,7 @@
 
 <div class="page-header d-print-none" aria-label="Page header">
     <div class="container-xl bs-head" style="max-width:none;">
-        <div class="page-pretitle">Brand Settings</div>
+        <div class="page-pretitle">Overview<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">Brand Settings</span></div>
         <h2 class="page-title mb-0">Brand Settings</h2>
     </div>
 </div>

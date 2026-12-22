@@ -62,7 +62,7 @@
     <div class="container-xl" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-                <div class="page-pretitle">Administration / System Settings</div>
+                <div class="page-pretitle">Administration<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">System Settings</span></div>
                 <h2 class="page-title mb-0">System Settings</h2>
             </div>
         </div>

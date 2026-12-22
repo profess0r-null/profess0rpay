@@ -2004,7 +2004,7 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                 
                                 
                                 $limit = get_env('geneal-application-settings-webhook_attempts_limit');
-                                $limit = ($limit === '' || $limit === '--') ? 1 : (int)$limit;
+                                $limit = ($limit === '' || $limit === '--' || (int)$limit < 1) ? 5 : (int)$limit;
 
                                 $response = json_decode(getData($db_prefix.'webhook_log','WHERE status="pending" AND attempts < '.$limit.' ORDER BY id ASC LIMIT 15'),true);
 
@@ -2022,10 +2022,12 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                     ];
                                 }
 
-                                $results = sendIPNMulti($jobs);
+                                $results = function_exists('sendIPNMultiDetailed') ? sendIPNMultiDetailed($jobs) : sendIPNMulti($jobs);
 
                                 foreach ($jobs as $job) {
-                                    $code = $results[$job['id']] ?? 0;
+                                    $resItem = $results[$job['id']] ?? ['code' => 0, 'body' => ''];
+                                    $code = is_array($resItem) ? (int)($resItem['code'] ?? 0) : (int)$resItem;
+                                    $respBody = is_array($resItem) ? (string)($resItem['body'] ?? '') : '';
                                     $status = (ppWebhookDelivered($code)) ? 'completed' : 'pending';
 
                                     if ($job['attempts'] >= $limit && !ppWebhookDelivered($code)) {
@@ -2035,7 +2037,7 @@ h1{font-size:20px;font-weight:600;color:#fc8181;margin-bottom:8px}
                                         }
                                     }
 
-                                    updateData($db_prefix.'webhook_log',['status', 'http_code', 'updated_date'],[$status, $code, getCurrentDatetime('Y-m-d H:i:s')],"id = '".$job['id']."'");
+                                    updateData($db_prefix.'webhook_log',['status', 'http_code', 'response_body', 'updated_date'],[$status, (string)$code, ($respBody !== '' ? $respBody : '--'), getCurrentDatetime('Y-m-d H:i:s')],"id = '".$job['id']."'");
                                 }
                                 
                                 

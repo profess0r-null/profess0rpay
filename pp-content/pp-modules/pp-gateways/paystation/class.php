@@ -72,8 +72,6 @@
         }
 
         function process_payment($data = []){
-            echo '<center><div class="spinner-border text-primary m-3 loading-123412341234" role="status"><span class="visually-hidden">Loading...</span></div></center>';
-
             $base_url = (($data['options']['mode'] ?? 'sandbox') === 'live') ? 'https://api.paystation.com.bd' : 'https://sandbox.paystation.com.bd';
 
             $curl = curl_init();
@@ -100,8 +98,8 @@
 
                 'checkout_items' => ($data['options']['checkout_items'] ?? ''),
 
-                'merchantId' => ($data['options']['merchant_id'] ?? ''),
-                'password' => ($data['options']['merchant_password'] ?? '')
+                'merchantId' => trim((string)($data['options']['merchant_id'] ?? '')),
+                'password' => trim((string)($data['options']['merchant_password'] ?? ''))
             );
 
             curl_setopt_array($curl, array(
@@ -125,7 +123,7 @@
             $response_curl = json_decode((string) $response, true);
 
             if(isset($response_curl['payment_url'])){
-               echo '<script>location.href=' . json_encode($response_curl['payment_url'], JSON_HEX_TAG) . ';</script>';
+               echo '<script>location.replace(' . json_encode($response_curl['payment_url'], JSON_HEX_TAG) . ');</script>';
             }else{
                 echo '<div class="alert alert-danger" role="alert">'.htmlspecialchars((string) $response, ENT_QUOTES, 'UTF-8').'</div> <style>.loading-123412341234{display: none;}</style>';
             }
@@ -150,7 +148,7 @@
                     return;
                 }
 
-                $header = array('merchantId:'.($data['options']['merchant_id'] ?? ''));
+                $header = array('merchantId:'.trim((string)($data['options']['merchant_id'] ?? '')));
                 $body = array('invoice_number' => $invoice_number);
 
                 $url = curl_init($base_url.'/transaction-status');

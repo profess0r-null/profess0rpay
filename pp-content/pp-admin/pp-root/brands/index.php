@@ -92,7 +92,7 @@ echo str_replace(
     <div class="container-xl" style="max-width:none;">
         <div class="row g-2 align-items-center">
             <div class="col">
-                <div class="page-pretitle">Brands</div>
+                <div class="page-pretitle">Overview<span class="pp-crumb-sep">&rsaquo;</span><span class="pp-crumb-cur">Brands</span></div>
                 <h2 class="page-title">Brands</h2>
             </div>
             <div class="col-auto ms-auto d-print-none">

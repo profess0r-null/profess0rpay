@@ -2607,6 +2607,33 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 }
             }
 
+            if($action == "cron-dashboard-warning-toggle"){
+                if($global_user_login == true){
+                    if (($global_user_response['response'][0]['role'] ?? '') !== 'admin') {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'This is an owner-only setting.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', $global_user_response['response'][0]['role'])
+                        || !hasPermission(json_decode($global_response_permission['response'][0]['permission'], true), 'system_settings', 'manage_cron', $global_user_response['response'][0]['role'])) {
+                        echo json_encode(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action. Please contact the admin.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+
+                    $enabled = (isset($_POST['enabled']) && ($_POST['enabled'] === '1' || $_POST['enabled'] === 'enabled' || $_POST['enabled'] === 'true'));
+                    set_env('cron-dashboard-warning', $enabled ? 'enabled' : 'disabled');
+
+                    echo json_encode([
+                        'status'     => 'true',
+                        'enabled'    => $enabled,
+                        'title'      => $enabled ? 'Dashboard Warning Enabled' : 'Dashboard Warning Disabled',
+                        'message'    => $enabled ? 'Dashboard will alert you if the cron job stops running.' : 'Cron warning banner is now hidden from Dashboard.',
+                        'csrf_token' => $new_csrf_token
+                    ]);
+                }else{
+                    echo json_encode(['status' => 'false', 'title' => 'Request Failed', 'message' => 'Invalid request', 'csrf_token' => $new_csrf_token]);
+                }
+            }
+
             if($action == "dashboard-transaction-statistics"){
                 if($global_user_login == true){
                     if (!canAccessPage(json_decode($global_response_permission['response'][0]['permission'], true), 'dashboard', $global_user_response['response'][0]['role'])) {
@@ -6037,6 +6064,134 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                 exit();
             }
 
+            if ($action == "webhook-log-resend") {
+                if ($global_user_login == true && ($global_user_response['response'][0]['role'] == 'admin' || empty($global_user_response['response'][0]['role']))) {
+                    $whId = intval($_POST['id'] ?? 0);
+                    $pdo = connectDatabase();
+                    if ($whId <= 0 || !$pdo) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Invalid Request', 'message' => 'Invalid webhook log ID.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $st = $pdo->prepare("SELECT * FROM `{$db_prefix}webhook_log` WHERE id = ? LIMIT 1");
+                    $st->execute([$whId]);
+                    $row = $st->fetch(PDO::FETCH_ASSOC);
+                    if (!$row) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Not Found', 'message' => 'Webhook log entry not found.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $payloadArr = json_decode((string)($row['payload'] ?? ''), true);
+                    if (!is_array($payloadArr)) {
+                        $payloadArr = [];
+                    }
+                    $jobs = [[
+                        'id'      => $row['id'],
+                        'url'     => (string)$row['url'],
+                        'payload' => $payloadArr,
+                    ]];
+                    $resMap = sendIPNMultiDetailed($jobs);
+                    $resItem = $resMap[$row['id']] ?? ['code' => 0, 'body' => ''];
+                    $code = (int)($resItem['code'] ?? 0);
+                    $respBody = (string)($resItem['body'] ?? '');
+                    $delivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($code) : ($code >= 200 && $code < 300);
+                    $newAttempts = ((int)($row['attempts'] ?? 0)) + 1;
+                    $limit = get_env('geneal-application-settings-webhook_attempts_limit');
+                    $limit = ($limit === '' || $limit === '--' || (int)$limit < 1) ? 5 : (int)$limit;
+                    $newStatus = $delivered ? 'completed' : ($newAttempts >= $limit ? 'canceled' : 'pending');
+                    $now = getCurrentDatetime('Y-m-d H:i:s');
+                    $up = $pdo->prepare("UPDATE `{$db_prefix}webhook_log` SET attempts = ?, http_code = ?, response_body = ?, status = ?, updated_date = ? WHERE id = ?");
+                    $up->execute([$newAttempts, (string)$code, ($respBody !== '' ? $respBody : '--'), $newStatus, $now, $whId]);
+                    echo ppAdminAuditJson([
+                        'status' => $delivered ? 'true' : 'false',
+                        'title' => $delivered ? 'Webhook Delivered' : 'Delivery Failed',
+                        'message' => $delivered
+                            ? 'Webhook accepted by destination (HTTP ' . $code . ').'
+                            : ($code === 0 ? 'Webhook blocked or unreachable (HTTP 0).' : 'Destination returned HTTP ' . $code . '.'),
+                        'http_code' => $code,
+                        'new_status' => $newStatus,
+                        'attempts' => $newAttempts,
+                        'response_body' => $respBody !== '' ? $respBody : '--',
+                        'updated_date' => $now,
+                        'csrf_token' => $new_csrf_token
+                    ]);
+                } else {
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                }
+                exit();
+            }
+
+            if ($action == "webhook-log-retry-pending") {
+                if ($global_user_login == true && ($global_user_response['response'][0]['role'] == 'admin' || empty($global_user_response['response'][0]['role']))) {
+                    $pdo = connectDatabase();
+                    if (!$pdo) {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Database connection failed.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $limit = get_env('geneal-application-settings-webhook_attempts_limit');
+                    $limit = ($limit === '' || $limit === '--' || (int)$limit < 1) ? 5 : (int)$limit;
+                    $st = $pdo->query("SELECT * FROM `{$db_prefix}webhook_log` WHERE status = 'pending' ORDER BY id ASC LIMIT 20");
+                    $rows = $st ? $st->fetchAll(PDO::FETCH_ASSOC) : [];
+                    if (empty($rows)) {
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Nothing Pending', 'message' => 'There are no pending webhooks to retry.', 'csrf_token' => $new_csrf_token]);
+                        exit();
+                    }
+                    $jobs = [];
+                    foreach ($rows as $r) {
+                        $p = json_decode((string)($r['payload'] ?? ''), true);
+                        $jobs[] = [
+                            'id'       => $r['id'],
+                            'url'      => (string)$r['url'],
+                            'payload'  => is_array($p) ? $p : [],
+                            'attempts' => ((int)($r['attempts'] ?? 0)) + 1,
+                        ];
+                    }
+                    $resMap = sendIPNMultiDetailed($jobs);
+                    $okCount = 0;
+                    $failCount = 0;
+                    $now = getCurrentDatetime('Y-m-d H:i:s');
+                    $up = $pdo->prepare("UPDATE `{$db_prefix}webhook_log` SET attempts = ?, http_code = ?, response_body = ?, status = ?, updated_date = ? WHERE id = ?");
+                    foreach ($jobs as $job) {
+                        $resItem = $resMap[$job['id']] ?? ['code' => 0, 'body' => ''];
+                        $code = (int)($resItem['code'] ?? 0);
+                        $respBody = (string)($resItem['body'] ?? '');
+                        $delivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($code) : ($code >= 200 && $code < 300);
+                        if ($delivered) { $okCount++; } else { $failCount++; }
+                        $newStatus = $delivered ? 'completed' : ($job['attempts'] >= $limit ? 'canceled' : 'pending');
+                        $up->execute([$job['attempts'], (string)$code, ($respBody !== '' ? $respBody : '--'), $newStatus, $now, $job['id']]);
+                    }
+                    echo ppAdminAuditJson([
+                        'status' => 'true',
+                        'title' => 'Retry Complete',
+                        'message' => "Processed " . count($jobs) . " pending webhooks: {$okCount} delivered, {$failCount} failed.",
+                        'csrf_token' => $new_csrf_token
+                    ]);
+                } else {
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                }
+                exit();
+            }
+
+            if ($action == "webhook-log-clear") {
+                if ($global_user_login == true && ($global_user_response['response'][0]['role'] == 'admin' || empty($global_user_response['response'][0]['role']))) {
+                    $pdo = connectDatabase();
+                    $scope = trim((string)($_POST['scope'] ?? 'completed'));
+                    if ($pdo) {
+                        if ($scope === 'all') {
+                            $pdo->exec("TRUNCATE TABLE `{$db_prefix}webhook_log`");
+                            $msg = 'All webhook delivery logs have been cleared.';
+                        } else {
+                            $pdo->exec("DELETE FROM `{$db_prefix}webhook_log` WHERE status = 'completed'");
+                            $msg = 'Completed webhook logs have been cleared.';
+                        }
+                        echo ppAdminAuditJson(['status' => 'true', 'title' => 'Logs Cleared', 'message' => $msg, 'csrf_token' => $new_csrf_token]);
+                    } else {
+                        echo ppAdminAuditJson(['status' => 'false', 'title' => 'Error', 'message' => 'Database connection failed.', 'csrf_token' => $new_csrf_token]);
+                    }
+                } else {
+                    echo ppAdminAuditJson(['status' => 'false', 'title' => 'Access denied', 'message' => 'You need permission to perform this action.', 'csrf_token' => $new_csrf_token]);
+                }
+                exit();
+            }
+
             if ($action == "toggle-device-payment-review") {
                 if ($global_user_login == true) {
                     $permArr = json_decode($global_response_permission['response'][0]['permission'], true);
@@ -7675,7 +7830,12 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                             echo ppAdminAuditJson(['status' => 'false', 'title' => 'No Webhook URL', 'message' => 'No webhook URL is configured for this transaction.', 'csrf_token' => $new_csrf_token]);
                             exit();
                         }
-                        $deliveryStatus = sendIPN($whUrl, $ipnData);
+                        $whPayloadJson = json_encode($ipnData, JSON_UNESCAPED_UNICODE);
+                        $whJobs = [['id' => 1, 'url' => $whUrl, 'payload' => $ipnData]];
+                        $whResMap = sendIPNMultiDetailed($whJobs);
+                        $whRes = $whResMap[1] ?? ['code' => 0, 'body' => ''];
+                        $deliveryStatus = (int)($whRes['code'] ?? 0);
+                        ppRecordWebhookDelivery((string)($response_brand['response'][0]['brand_id'] ?? ($global_response_brand['response'][0]['brand_id'] ?? '')), $whUrl, (string)$whPayloadJson, $deliveryStatus, (string)($whRes['body'] ?? ''), 1);
                     }
 
                     $delivered = isset($deliveryStatus) && $deliveryStatus >= 200 && $deliveryStatus < 300;
@@ -8457,6 +8617,8 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                     if (is_array($value)) {
                                         $value = json_encode($value);
+                                    } else {
+                                        $value = trim((string)$value);
                                     }
 
                                     $configData[$key] = $value;
@@ -9668,7 +9830,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                 "amount" => money_round($response_transaction2['response'][0]['amount']),
                                 "fee" => money_round($response_transaction2['response'][0]['processing_fee']),
                                 "discount_amount" => money_round($response_transaction2['response'][0]['discount_amount']),
-                                "total" => money_sub(money_add($response_transaction2['response'][0]['amount'], $response_transaction2['response'][0]['processing_fee']),$response_transaction2['response'][0]['discount_amount']),
+                                "total" => money_round(money_sub(money_add($response_transaction2['response'][0]['amount'], $response_transaction2['response'][0]['processing_fee']),$response_transaction2['response'][0]['discount_amount'])),
                                 "local_net_amount" => money_round($response_transaction2['response'][0]['local_net_amount']),
                                 "currency" => $response_transaction2['response'][0]['currency'],
                                 "local_currency" => $response_transaction2['response'][0]['local_currency'],
@@ -9690,16 +9852,11 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                     'url'     => $response_transaction2['response'][0]['webhook_url'],
                                     'payload' => json_decode($payload, true),
                                 ]];
-                                $results = sendIPNMulti($jobs);
+                                $results = sendIPNMultiDetailed($jobs);
 
                                 foreach ($jobs as $job) {
-                                    $code = (int)($results[$job['id']] ?? 0);
-                                    $delivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($code) : ($code >= 200 && $code < 300);
-                                    if(!$delivered){
-                                        $columns = ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'];
-                                        $values = [rand(), $response_brand['response'][0]['brand_id'], $payload, $response_transaction2['response'][0]['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-                                        insertData($db_prefix.'webhook_log', $columns, $values);
-                                    }
+                                    $res = $results[$job['id']] ?? ['code' => 0, 'body' => ''];
+                                    ppRecordWebhookDelivery((string)($response_brand['response'][0]['brand_id'] ?? ''), (string)$job['url'], (string)$payload, (int)$res['code'], (string)$res['body'], 1);
                                 }
                             }
 
@@ -9772,6 +9929,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
 
                                     // Server-side Checkout Session Expiry Guard (with 2-min grace for in-flight SMS)
                                     $verifyBrandId = $response_transaction['response'][0]['brand_id'] ?? '';
+                                    if (!$pollOnly && function_exists('ppCheckoutFraudCheck')) {
+                                        $ppFraudTrx = preg_replace('/\s+/', '', trim((string)($_POST['trxid'] ?? '')));
+                                        $ppFraudBlock = ppCheckoutFraudCheck(
+                                            (string)$transaction_id,
+                                            $ppFraudTrx,
+                                            (string)$verifyBrandId,
+                                            (int)($response_transaction['response'][0]['id'] ?? 0)
+                                        );
+                                        if (is_array($ppFraudBlock)) {
+                                            echo json_encode($ppFraudBlock);
+                                            exit();
+                                        }
+                                    }
                                     $verifyExpiryMin = intval(get_env('checkout_expiry_time', $verifyBrandId, '15'));
                                     $verifyCreated = $response_transaction['response'][0]['created_date'] ?? '';
                                     if ($verifyExpiryMin > 0 && !empty($verifyCreated) && ($response_transaction['response'][0]['status'] ?? '') === 'initiated') {
@@ -9952,6 +10122,9 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                         }
                                                     } else {
                                                         $txn_id = $response_transaction['response'][0]['id'];
+                                                        if (function_exists('ppCheckoutFraudRecord')) {
+                                                            ppCheckoutFraudRecord((string)$transaction_id, 'unmatched_number', (string)($response_transaction['response'][0]['brand_id'] ?? ''), (string)($_POST['trxid'] ?? ''));
+                                                        }
                                                         if (function_exists('ppAuthThrottle') && !ppAuthThrottle('verify-fail', $transaction_id.'|'.($_SERVER['REMOTE_ADDR'] ?? ''), 10, 900)) {
                                                             echo json_encode(['status' => "false", 'title' => 'Too Many Attempts', 'message' => 'Too many failed verification attempts. Please wait 15 minutes and try again.']);
                                                             exit;
@@ -10219,21 +10392,19 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                     'url'     => $response_transaction['response'][0]['webhook_url'],
                                                                     'payload' => json_decode($payload, true),
                                                                 ]];
-                                                                $results = sendIPNMulti($jobs);
+                                                                $results = sendIPNMultiDetailed($jobs);
                                                                 foreach ($jobs as $job) {
-                                                                    $code = (int)($results[$job['id']] ?? 0);
-                                                                    $delivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($code) : ($code >= 200 && $code < 300);
-                                                                    if(!$delivered){
-                                                                        $columns = ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'];
-                                                                        $values = [rand(), $response_transaction['response'][0]['brand_id'], $payload, $response_transaction['response'][0]['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')];
-                                                                        insertData($db_prefix.'webhook_log', $columns, $values);
-                                                                    }
+                                                                    $res = $results[$job['id']] ?? ['code' => 0, 'body' => ''];
+                                                                    ppRecordWebhookDelivery((string)($response_transaction['response'][0]['brand_id'] ?? ''), (string)$job['url'], (string)$payload, (int)$res['code'], (string)$res['body'], 1);
                                                                 }
                                                             }
 
                                                             echo json_encode(['status' => "true", 'title' => 'Transaction Verified', 'message' => 'The Transaction ID has been successfully verified.', 'redirect' => $site_url.$path_payment.'/'.$transaction_id, 'trxid' => $trxid, 'sender' => $sender_num]);
                                                         } else {
                                                             $txn_id = $response_transaction['response'][0]['id'];
+                                                            if (function_exists('ppCheckoutFraudRecord')) {
+                                                                ppCheckoutFraudRecord((string)$transaction_id, 'unmatched_trxid', (string)($response_transaction['response'][0]['brand_id'] ?? ''), (string)$trxid);
+                                                            }
                                                             if (function_exists('ppAuthThrottle') && !ppAuthThrottle('verify-fail', $transaction_id.'|'.($_SERVER['REMOTE_ADDR'] ?? ''), 10, 900)) {
                                                                 echo json_encode(['status' => "false", 'title' => 'Too Many Attempts', 'message' => 'Too many failed verification attempts. Please wait 15 minutes and try again.']);
                                                                 exit;
@@ -10467,13 +10638,10 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 'url'     => $txnRefreshed['webhook_url'],
                                                                 'payload' => json_decode($bqrPayload, true),
                                                             ]];
-                                                            $bqrResults = sendIPNMulti($bqrJobs);
+                                                            $bqrResults = sendIPNMultiDetailed($bqrJobs);
                                                             foreach ($bqrJobs as $bqrJob) {
-                                                                $bqrCode = (int)($bqrResults[$bqrJob['id']] ?? 0);
-                                                                $bqrDelivered = function_exists('ppWebhookDelivered') ? ppWebhookDelivered($bqrCode) : ($bqrCode >= 200 && $bqrCode < 300);
-                                                                if (!$bqrDelivered) {
-                                                                    insertData($db_prefix.'webhook_log', ['ref', 'brand_id', 'payload', 'url', 'created_date', 'updated_date'], [rand(), $brandId, $bqrPayload, $txnRefreshed['webhook_url'], getCurrentDatetime('Y-m-d H:i:s'), getCurrentDatetime('Y-m-d H:i:s')]);
-                                                                }
+                                                                $bqrRes = $bqrResults[$bqrJob['id']] ?? ['code' => 0, 'body' => ''];
+                                                                ppRecordWebhookDelivery((string)$brandId, (string)$bqrJob['url'], (string)$bqrPayload, (int)$bqrRes['code'], (string)$bqrRes['body'], 1);
                                                             }
                                                         }
 
@@ -10597,7 +10765,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 "amount" => money_round($response_transaction['response'][0]['amount']),
                                                                 "fee" => money_round($response_transaction['response'][0]['processing_fee']),
                                                                 "discount_amount" => money_round($response_transaction['response'][0]['discount_amount']),
-                                                                "total" => money_sub(money_add($response_transaction['response'][0]['amount'], $response_transaction['response'][0]['processing_fee']),$response_transaction['response'][0]['discount_amount']),
+                                                                "total" => money_round(money_sub(money_add($response_transaction['response'][0]['amount'], $response_transaction['response'][0]['processing_fee']),$response_transaction['response'][0]['discount_amount'])),
                                                                 "local_net_amount" => money_round($response_transaction['response'][0]['local_net_amount']),
                                                                 "currency" => $response_transaction['response'][0]['currency'],
                                                                 "local_currency" => $response_transaction['response'][0]['local_currency'],
@@ -10662,7 +10830,7 @@ aa021689e729dc2302b47e9bdc7d1a9f8b72f95f01530da35bf3b848b188d5b1
                                                                 "amount" => money_round($response_transaction['response'][0]['amount']),
                                                                 "fee" => money_round($response_transaction['response'][0]['processing_fee']),
                                                                 "discount_amount" => money_round($response_transaction['response'][0]['discount_amount']),
-                                                                "total" => money_sub(money_add($response_transaction['response'][0]['amount'], $response_transaction['response'][0]['processing_fee']),$response_transaction['response'][0]['discount_amount']),
+                                                                "total" => money_round(money_sub(money_add($response_transaction['response'][0]['amount'], $response_transaction['response'][0]['processing_fee']),$response_transaction['response'][0]['discount_amount'])),
                                                                 "local_net_amount" => money_round($response_transaction['response'][0]['local_net_amount']),
                                                                 "currency" => $response_transaction['response'][0]['currency'],
                                                                 "local_currency" => $response_transaction['response'][0]['local_currency'],

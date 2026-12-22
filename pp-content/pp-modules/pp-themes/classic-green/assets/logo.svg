@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none">
+  <rect width="480" height="300" rx="14" fill="#E5E7EB"/>
+  <!-- Centered Compact Card -->
+  <rect x="136" y="14" width="208" height="272" rx="10" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <!-- Top Merchant Box -->
+  <rect x="148" y="24" width="184" height="34" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <circle cx="164" cy="41" r="10" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <rect x="180" y="33" width="66" height="6.5" rx="3" fill="#1F2937"/>
+  <rect x="180" y="44" width="84" height="4.5" rx="2" fill="#9CA3AF"/>
+  <rect x="302" y="29" width="12" height="9" rx="2" fill="#006B4F"/>
+  <rect x="315" y="29" width="12" height="9" rx="2" fill="#F3F4F6"/>
+  <!-- 4-Icon Action Bar -->
+  <rect x="148" y="64" width="184" height="30" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <line x1="194" y1="70" x2="194" y2="88" stroke="#F3F4F6"/>
+  <line x1="240" y1="70" x2="240" y2="88" stroke="#F3F4F6"/>
+  <line x1="286" y1="70" x2="286" y2="88" stroke="#F3F4F6"/>
+  <circle cx="171" cy="75" r="5" stroke="#006B4F" stroke-width="1.4"/>
+  <rect x="160" y="84" width="22" height="3.5" rx="1.5" fill="#006B4F" fill-opacity="0.6"/>
+  <circle cx="217" cy="75" r="5" stroke="#006B4F" stroke-width="1.4"/>
+  <rect x="208" y="84" width="18" height="3.5" rx="1.5" fill="#006B4F" fill-opacity="0.6"/>
+  <circle cx="263" cy="75" r="5" stroke="#006B4F" stroke-width="1.4"/>
+  <rect x="252" y="84" width="22" height="3.5" rx="1.5" fill="#006B4F" fill-opacity="0.6"/>
+  <circle cx="309" cy="75" r="5" stroke="#006B4F" stroke-width="1.4"/>
+  <rect x="298" y="84" width="22" height="3.5" rx="1.5" fill="#006B4F" fill-opacity="0.6"/>
+  <!-- 3 Tabs -->
+  <rect x="148" y="102" width="184" height="20" rx="4" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="209" y="102" width="62" height="20" fill="#006B4F"/>
+  <rect x="166" y="110" width="26" height="4.5" rx="2" fill="#6B7280"/>
+  <rect x="225" y="110" width="30" height="4.5" rx="2" fill="#FFFFFF"/>
+  <rect x="285" y="110" width="32" height="4.5" rx="2" fill="#6B7280"/>
+  <!-- 3x3 Grayscale/Color Logo Grid -->
+  <rect x="158" y="134" width="44" height="24" rx="4" fill="#FDF2F8" stroke="#F472B6" stroke-width="1"/>
+  <circle cx="199" cy="136" r="5" fill="#16A34A"/>
+  <path d="M196.8 136l1.5 1.5 2.9-3" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="218" y="134" width="44" height="24" rx="4" fill="#F3F4F6"/>
+  <rect x="278" y="134" width="44" height="24" rx="4" fill="#F3F4F6"/>
+  <rect x="158" y="166" width="44" height="24" rx="4" fill="#F3F4F6"/>
+  <rect x="218" y="166" width="44" height="24" rx="4" fill="#F3F4F6"/>
+  <rect x="278" y="166" width="44" height="24" rx="4" fill="#F3F4F6"/>
+  <rect x="158" y="198" width="44" height="24" rx="4" fill="#F3F4F6"/>
+  <!-- Green Pay Button -->
+  <rect x="148" y="232" width="184" height="22" rx="4" fill="#006B4F"/>
+  <rect x="206" y="240" width="68" height="6" rx="3" fill="#FFFFFF"/>
+  <!-- Footer -->
+  <rect x="156" y="262" width="168" height="4" rx="2" fill="#D1D5DB"/>
+  <rect x="234" y="272" width="90" height="5" rx="2.5" fill="#006B4F" fill-opacity="0.45"/>
+</svg>

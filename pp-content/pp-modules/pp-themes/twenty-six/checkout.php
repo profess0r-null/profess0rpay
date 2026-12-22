@@ -118,7 +118,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <title>Invoice Canceled – <?php echo htmlspecialchars($c_shopName, ENT_QUOTES, 'UTF-8'); ?></title>
     <link rel="shortcut icon" href="<?php echo htmlspecialchars((string)$c_favicon, ENT_QUOTES, 'UTF-8'); ?>">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anek+Bangla:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -294,17 +294,63 @@
         #pp-top-progress.is-active #pp-top-progress-bar {
             width: 88%;
         }
+        #pp-block-loader {
+            position: fixed;
+            inset: 0;
+            z-index: 99998;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.62);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.16s ease, visibility 0.16s ease;
+        }
+        #pp-block-loader.is-active {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+            cursor: wait;
+        }
+        .pp-wc-spinner {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: #52525b;
+            position: relative;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+            animation: ppBlockSpin 0.85s linear infinite;
+        }
+        .pp-wc-spinner::after {
+            content: '';
+            position: absolute;
+            top: 6px;
+            left: 50%;
+            width: 8px;
+            height: 8px;
+            margin-left: -4px;
+            border-radius: 50%;
+            background: #ffffff;
+        }
+        @keyframes ppBlockSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
     </style>
     <div id="pp-top-progress" aria-hidden="true"><div id="pp-top-progress-bar"></div></div>
+    <div id="pp-block-loader" aria-hidden="true" role="status"><div class="pp-wc-spinner"></div></div>
     <script>
     (function () {
         var busy = false;
         var barWrap = document.getElementById('pp-top-progress');
         var bar = document.getElementById('pp-top-progress-bar');
+        var blockLoader = document.getElementById('pp-block-loader');
 
         function resetBar() {
             busy = false;
             if (barWrap) barWrap.classList.remove('is-active');
+            if (blockLoader) blockLoader.classList.remove('is-active');
             if (bar) {
                 bar.style.transition = 'none';
                 bar.style.width = '0%';
@@ -320,7 +366,13 @@
         window.ppGoGateway = function (url, slug, isApi) {
             if (busy) return;
             busy = true;
-            if (isApi && barWrap) barWrap.classList.add('is-active');
+            if (isApi) {
+                if (barWrap) barWrap.classList.add('is-active');
+                if (blockLoader) {
+                    blockLoader.classList.add('is-active');
+                    void blockLoader.offsetWidth;
+                }
+            }
             if (slug === 'bkash-paystation' && !document.querySelector('link[rel="preconnect"][href="https://payment.bkash.com"]')) {
                 var pc = document.createElement('link');
                 pc.rel = 'preconnect';
@@ -328,7 +380,13 @@
                 pc.crossOrigin = 'anonymous';
                 document.head.appendChild(pc);
             }
-            window.location.href = url;
+            if (isApi && typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(function () {
+                    window.location.href = url;
+                });
+            } else {
+                window.location.href = url;
+            }
         };
     })();
     </script>
@@ -541,7 +599,7 @@
     <?php
        echo pp_assets('head');
     ?>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Anek+Bangla:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <style>
         :root {
@@ -555,7 +613,7 @@
 
         body {
             background-color: var(--zini-bg) !important;
-            font-family: 'Anek Bangla', 'Inter', sans-serif;
+            font-family: 'Hind Siliguri', 'Inter', sans-serif;
             margin: 0;
             padding: 0;
             display: flex;
@@ -862,7 +920,7 @@
         }
         .gw-corner-badge {
             padding: 3px 8px;
-            font-family: 'Inter', 'Anek Bangla', sans-serif;
+            font-family: 'Inter', 'Hind Siliguri', sans-serif;
             font-size: 11px;
             font-weight: 700;
             line-height: 1.25;
@@ -1105,7 +1163,7 @@
             padding: 32px 26px;
             text-align: center;
             box-shadow: 0 20px 50px rgba(15, 23, 42, .22);
-            font-family: 'Inter', 'Anek Bangla', sans-serif;
+            font-family: 'Inter', 'Hind Siliguri', sans-serif;
         }
         .pp-expired-icon {
             width: 58px;
@@ -1178,7 +1236,7 @@
     ?>
     <link rel="stylesheet" href="<?= htmlspecialchars(pp_site_address(), ENT_QUOTES, 'UTF-8') ?>assets/css/pp-dark-mode.css?v=1">
 </head>
-<body style="font-family: 'Anek Bangla', 'Inter', sans-serif;">
+<body style="font-family: 'Hind Siliguri', 'Inter', sans-serif;">
     <?php
         $support = is_array($data['brand']['support']) ? $data['brand']['support'] : json_decode($data['brand']['support'] ?? '[]', true);
         $wa_num = !empty($support['whatsapp']) ? preg_replace('/[^0-9]/', '', $support['whatsapp']) : '';
@@ -1646,7 +1704,7 @@
             padding: 28px 24px 22px;
             text-align: center;
             box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24), 0 4px 16px rgba(15, 23, 42, 0.08);
-            font-family: 'Inter', 'Anek Bangla', sans-serif;
+            font-family: 'Inter', 'Hind Siliguri', sans-serif;
             animation: ppCancelPop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
             box-sizing: border-box;
         }
@@ -1857,17 +1915,63 @@
         #pp-top-progress.is-active #pp-top-progress-bar {
             width: 88%;
         }
+        #pp-block-loader {
+            position: fixed;
+            inset: 0;
+            z-index: 99998;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.62);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.16s ease, visibility 0.16s ease;
+        }
+        #pp-block-loader.is-active {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+            cursor: wait;
+        }
+        .pp-wc-spinner {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: #52525b;
+            position: relative;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+            animation: ppBlockSpin 0.85s linear infinite;
+        }
+        .pp-wc-spinner::after {
+            content: '';
+            position: absolute;
+            top: 6px;
+            left: 50%;
+            width: 8px;
+            height: 8px;
+            margin-left: -4px;
+            border-radius: 50%;
+            background: #ffffff;
+        }
+        @keyframes ppBlockSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
     </style>
     <div id="pp-top-progress" aria-hidden="true"><div id="pp-top-progress-bar"></div></div>
+    <div id="pp-block-loader" aria-hidden="true" role="status"><div class="pp-wc-spinner"></div></div>
     <script>
     (function () {
         var busy = false;
         var barWrap = document.getElementById('pp-top-progress');
         var bar = document.getElementById('pp-top-progress-bar');
+        var blockLoader = document.getElementById('pp-block-loader');
 
         function resetBar() {
             busy = false;
             if (barWrap) barWrap.classList.remove('is-active');
+            if (blockLoader) blockLoader.classList.remove('is-active');
             if (bar) {
                 bar.style.transition = 'none';
                 bar.style.width = '0%';
@@ -1883,7 +1987,13 @@
         window.ppGoGateway = function (url, slug, isApi) {
             if (busy) return;
             busy = true;
-            if (isApi && barWrap) barWrap.classList.add('is-active');
+            if (isApi) {
+                if (barWrap) barWrap.classList.add('is-active');
+                if (blockLoader) {
+                    blockLoader.classList.add('is-active');
+                    void blockLoader.offsetWidth;
+                }
+            }
             if (slug === 'bkash-paystation' && !document.querySelector('link[rel="preconnect"][href="https://payment.bkash.com"]')) {
                 var pc = document.createElement('link');
                 pc.rel = 'preconnect';
@@ -1891,7 +2001,13 @@
                 pc.crossOrigin = 'anonymous';
                 document.head.appendChild(pc);
             }
-            window.location.href = url;
+            if (isApi && typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(function () {
+                    window.location.href = url;
+                });
+            } else {
+                window.location.href = url;
+            }
         };
     })();
     </script>

@@ -1,11 +1,9 @@
 <?php if (!defined('Profess0rPay_INIT')) { http_response_code(403); exit; } ?>
 <main id="sms-workspace">
     <div class="sms-breadcrumb">
-        <span>SMS Data</span>
+        <span>MFS Automation</span>
         <svg class="sms-breadcrumb-sep" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-        <span>SMS Datas</span>
-        <svg class="sms-breadcrumb-sep" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-        <span class="sms-breadcrumb-current">List</span>
+        <span class="sms-breadcrumb-current">SMS Data</span>
     </div>
 
     <header class="sms-heading">

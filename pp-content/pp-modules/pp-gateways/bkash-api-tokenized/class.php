@@ -62,18 +62,6 @@
                     'required' => true,
                     'multiple' => false,
                 ],
-                [
-                    'name'  => 'auto_refund',
-                    'label' => 'Auto Refund API',
-                    'type'  => 'select',
-                    'options' => [
-                        'on'  => 'On',
-                        'off' => 'Off',
-                    ],
-                    'value' => 'on',
-                    'required' => false,
-                    'multiple' => false,
-                ],
             ];
         }
 

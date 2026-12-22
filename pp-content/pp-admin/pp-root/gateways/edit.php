@@ -270,7 +270,7 @@
 
     $isMfs = (($gatewayInfo['tab'] ?? '') === 'mfs');
     $isApi = (($gatewayInfo['gateway_type'] ?? '') === 'api');
-    $hasAccountTab = !empty($tabAccountFields) || $isApi;
+    $hasAccountTab = !empty($tabAccountFields);
     $hasVerificationTab = !empty($tabVerificationFields);
     $hasAdvancedTab = !empty($tabAdvancedFields);
     $hasMediaTab = !empty($tabMediaFields) || $isMfs;
@@ -886,18 +886,6 @@
                         <?php if ($hasAccountTab): ?>
                         <div class="gwe-tab-pane<?= $defaultTab === 'account' ? ' is-active' : '' ?>" data-gwe-pane="account">
                             <div class="row g-3">
-                                <?php if($isApi && !preg_match('/(?:^|-)paystation$/i', (string)($slug ?? ''))): ?>
-                                <div class="col-md-6">
-                                    <label class="form-label">IPN URL</label>
-                                    <div class="gwe-field-box">
-                                        <input type="text" value="<?php echo htmlspecialchars($site_url.'ipn/'.$ref, ENT_QUOTES, 'UTF-8'); ?>" readonly style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13.5px;">
-                                        <button class="gwe-copy-btn" type="button" onclick="copyContent('<?php echo htmlspecialchars($site_url.'ipn/'.$ref, ENT_QUOTES, 'UTF-8'); ?>', 'Copied!', 'IPN url copied successfully.')" title="Copy IPN URL" aria-label="Copy IPN URL">
-                                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
-                                        </button>
-                                    </div>
-                                    <span class="gwe-hint">Callback URL for your gateway provider.</span>
-                                </div>
-                                <?php endif; ?>
                                 <?php foreach ($tabAccountFields as $f) { gwe_render_field($f, $ref, $gwBrandId, $db_prefix, $gwCurrency); } ?>
                             </div>
                         </div>
@@ -1507,7 +1495,7 @@
         var pd = parseFloat($form.find('input[name="percentage_discount"]').val() || '0') || 0;
         var fc = parseFloat($form.find('input[name="fixed_charge"]').val() || '0') || 0;
         var pc = parseFloat($form.find('input[name="percentage_charge"]').val() || '0') || 0;
-        var sampleBase = 1000;
+        var sampleBase = 100;
         var $fpText = $('#gwe-fee-preview-text');
         var $fpPill = $('#gwe-fee-preview-pill');
         var $liveBadge = $('#gwe-live-badge');

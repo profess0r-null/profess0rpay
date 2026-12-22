@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none">
+  <rect width="480" height="300" rx="14" fill="#F3F4F6"/>
+  <rect x="44" y="26" width="392" height="248" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <line x1="240" y1="42" x2="240" y2="258" stroke="#E5E7EB" stroke-width="1"/>
+  <!-- Left Panel -->
+  <circle cx="72" cy="54" r="10" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <rect x="88" y="47" width="60" height="7" rx="3.5" fill="#111827"/>
+  <rect x="88" y="57" width="46" height="4.5" rx="2" fill="#9CA3AF"/>
+  <rect x="196" y="49" width="26" height="6" rx="3" fill="#9CA3AF"/>
+  <!-- Blue Amount Box -->
+  <rect x="60" y="74" width="162" height="44" rx="8" fill="#EFF6FF"/>
+  <rect x="114" y="83" width="54" height="5" rx="2.5" fill="#64748B"/>
+  <rect x="102" y="95" width="78" height="12" rx="4" fill="#0F172A"/>
+  <!-- Breakdown -->
+  <rect x="60" y="132" width="42" height="5" rx="2.5" fill="#6B7280"/>
+  <rect x="182" y="132" width="40" height="5" rx="2.5" fill="#374151"/>
+  <rect x="60" y="146" width="64" height="5" rx="2.5" fill="#6B7280"/>
+  <rect x="190" y="146" width="32" height="5" rx="2.5" fill="#374151"/>
+  <line x1="60" y1="160" x2="222" y2="160" stroke="#E5E7EB"/>
+  <rect x="60" y="168" width="52" height="6" rx="3" fill="#111827"/>
+  <rect x="178" y="168" width="44" height="6" rx="3" fill="#111827"/>
+  <!-- Offers / Details -->
+  <rect x="60" y="196" width="76" height="6" rx="3" fill="#111827"/>
+  <rect x="60" y="208" width="110" height="4.5" rx="2" fill="#9CA3AF"/>
+  <rect x="60" y="248" width="52" height="5" rx="2.5" fill="#0070F3"/>
+  <rect x="180" y="248" width="42" height="5" rx="2.5" fill="#0070F3"/>
+  <!-- Right Panel: 4 Category Tiles -->
+  <rect x="258" y="44" width="36" height="36" rx="7" fill="#0070F3"/>
+  <rect x="300" y="44" width="36" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="342" y="44" width="36" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="384" y="44" width="36" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="258" y="92" width="78" height="5.5" rx="2.5" fill="#6B7280"/>
+  <!-- 4x3 Gateway Grid -->
+  <rect x="258" y="106" width="36" height="30" rx="6" fill="#F8FBFF" stroke="#0070F3" stroke-width="1.5"/>
+  <rect x="300" y="106" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="342" y="106" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="384" y="106" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="258" y="142" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="300" y="142" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="342" y="142" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="384" y="142" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="258" y="178" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="300" y="178" width="36" height="30" rx="6" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <!-- Pay Button -->
+  <rect x="258" y="218" width="162" height="22" rx="6" fill="#0070F3"/>
+  <rect x="314" y="226" width="50" height="6" rx="3" fill="#FFFFFF"/>
+  <rect x="258" y="249" width="60" height="5" rx="2.5" fill="#9CA3AF"/>
+  <rect x="366" y="249" width="54" height="5" rx="2.5" fill="#9CA3AF"/>
+</svg>

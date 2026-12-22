@@ -165,8 +165,8 @@
                 'pay_with_charge' => ($data['options']['pay_with_charge'] ?? '0'),
                 'callback_url'    => pp_callback_url(),
                 'checkout_items'  => $checkoutItems,
-                'merchantId'      => ($data['options']['merchant_id'] ?? ''),
-                'password'        => ($data['options']['merchant_password'] ?? ''),
+                'merchantId'      => trim((string)($data['options']['merchant_id'] ?? '')),
+                'password'        => trim((string)($data['options']['merchant_password'] ?? '')),
             ];
 
             $curl = curl_init();
@@ -223,7 +223,7 @@
                 return;
             }
 
-            $header = ['merchantId:' . ($data['options']['merchant_id'] ?? '')];
+            $header = ['merchantId:' . trim((string)($data['options']['merchant_id'] ?? ''))];
             $body = ['invoice_number' => $invoice_number];
 
             $url = curl_init($base_url . '/transaction-status');

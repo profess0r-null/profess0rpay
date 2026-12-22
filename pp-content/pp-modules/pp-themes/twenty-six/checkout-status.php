@@ -174,11 +174,11 @@
     <?php echo pp_assets('head'); ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anek+Bangla:wght@400;500;600;700&display=swap" rel="stylesheet">    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">    
     <style>
         *, *::before, *::after { box-sizing: border-box; }
         body {
-            font-family: 'Inter', 'Anek Bangla', sans-serif;
+            font-family: 'Inter', 'Hind Siliguri', sans-serif;
             background-color: var(--pp-dark-soft, #f1f5f9);
             margin: 0;
             padding: 20px 14px;
@@ -244,7 +244,7 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            font-family: 'Anek Bangla', 'Inter', sans-serif;
+            font-family: 'Hind Siliguri', 'Inter', sans-serif;
         }
         .pp-rc-inv-row {
             display: flex;
@@ -352,7 +352,7 @@
             font-variant-numeric: tabular-nums;
         }
         .pp-rc-taka {
-            font-family: 'Anek Bangla', sans-serif;
+            font-family: 'Hind Siliguri', sans-serif;
             font-weight: 600;
             font-size: 0.76em;
             margin-right: 3px;
