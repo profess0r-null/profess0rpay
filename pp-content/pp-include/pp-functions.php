@@ -2628,16 +2628,14 @@
         }
 
         
-        if ($requiredRef !== null) {
-            $matchedCandidates = array_values(array_filter(
-                $matchedCandidates,
-                static fn(array $c): bool => ($c['txn']['ref'] ?? '') === $requiredRef
-            ));
-        }
-
-        // Security: never auto-match if multiple active orders share the exact same
-        // bank amount simultaneously (prevents one unpaid order stealing another's transfer).
+        // Security: ALWAYS reject if multiple active orders share the exact same
+        // bank amount simultaneously — check BEFORE filtering by $requiredRef so
+        // polling from one checkout tab can never bypass the ambiguity guard.
         if (count($matchedCandidates) !== 1) return false;
+
+        if ($requiredRef !== null && ($matchedCandidates[0]['txn']['ref'] ?? '') !== $requiredRef) {
+            return false;
+        }
 
         $txn = $matchedCandidates[0]['txn'];
         $gw  = $matchedCandidates[0]['gw'];
