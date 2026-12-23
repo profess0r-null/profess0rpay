@@ -225,6 +225,7 @@
                 'gala'=>'Gala','apt'=>'Aptos','arb'=>'Arbitrum','op'=>'Optimism','near'=>'NEAR',
                 'ftm'=>'Fantom','ton'=>'Toncoin','dai'=>'DAI','busd'=>'BUSD','zec'=>'Zcash',
                 'dash'=>'Dash','neo'=>'NEO','waves'=>'Waves','eos'=>'EOS','xtz'=>'Tezos',
+                'xno'=>'Nano','nano'=>'Nano',
             ];
             ?>
             <style>
