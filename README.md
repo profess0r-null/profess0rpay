@@ -129,6 +129,7 @@ Traditional payment gateways take a percentage of every sale, delay settlements,
 <p>
   <img src="https://img.shields.io/badge/Binance_Pay-F3BA2F?style=flat-square&logo=binance&logoColor=181A20" alt="Binance Pay" />
   <img src="https://img.shields.io/badge/Bybit-181A20?style=flat-square&logoColor=F7A600" alt="Bybit" />
+  <img src="https://img.shields.io/badge/Nano_(XNO)-209CE9?style=flat-square&logoColor=white" alt="Nano (XNO)" />
   <img src="https://img.shields.io/badge/Stripe-635BFF?style=flat-square&logo=stripe&logoColor=white" alt="Stripe" />
   <img src="https://img.shields.io/badge/PayPal-003087?style=flat-square&logo=paypal&logoColor=white" alt="PayPal" />
   <img src="https://img.shields.io/badge/Custom_Manual_Gateways-475569?style=flat-square&logoColor=white" alt="Custom Manual Gateways" />
